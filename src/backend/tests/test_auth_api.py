@@ -1096,6 +1096,198 @@ def test_decline_missing_project_invitation_returns_not_found(client, auth_heade
     assert response.json()["detail"] == "Project invitation not found"
 
 
+def test_unverified_user_cannot_decline_invitation_without_valid_token(client, auth_headers, session_factory):
+    from app.models import ProjectInvitation
+
+    project_response = client.post(
+        "/api/v1/projects",
+        json={"name": "Decline Guard Project", "description": "Decline token validation"},
+        headers=auth_headers,
+    )
+    assert project_response.status_code == 201
+    project_id = project_response.json()["data"]["id"]
+
+    first_invite = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        json={"user_email": "decline-target@example.com", "role": "reviewer"},
+        headers=auth_headers,
+    )
+    assert first_invite.status_code == 201
+    invitation_id = first_invite.json()["data"]["invitation"]["id"]
+    invite_token = first_invite.json()["data"]["invite_token"]
+    assert invite_token
+
+    register_response = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "decline-target@example.com",
+            "display_name": "Attacker",
+            "password": "redline123",
+        },
+    )
+    assert register_response.status_code == 201
+    csrf_headers = {"X-CSRF-Token": register_response.json()["data"]["csrf_token"]}
+
+    assert (
+        client.post(
+            f"/api/v1/auth/project-invitations/{invitation_id}/decline",
+            headers=csrf_headers,
+        ).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            f"/api/v1/auth/project-invitations/{invitation_id}/decline",
+            headers=csrf_headers,
+            json={"invite_token": "wrong-token"},
+        ).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            f"/api/v1/projects/{project_id}/invitations/{invitation_id}/decline",
+            headers=csrf_headers,
+        ).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            f"/api/v1/projects/{project_id}/invitations/{invitation_id}/decline",
+            headers=csrf_headers,
+            json={"invite_token": "wrong-token"},
+        ).status_code
+        == 404
+    )
+
+    with session_factory() as session:
+        invitation = session.get(ProjectInvitation, invitation_id)
+        assert invitation is not None
+        assert invitation.status == "pending"
+        assert invitation.invite_token_hash is not None
+
+    decline_with_token = client.post(
+        f"/api/v1/auth/project-invitations/{invitation_id}/decline",
+        headers=csrf_headers,
+        json={"invite_token": invite_token},
+    )
+    assert decline_with_token.status_code == 200
+    assert decline_with_token.json()["data"]["pending_project_invitations"] == []
+
+    with session_factory() as session:
+        invitation = session.get(ProjectInvitation, invitation_id)
+        assert invitation is not None
+        assert invitation.status == "declined"
+        assert invitation.invite_token_hash is None
+
+    assert (
+        client.post(
+            f"/api/v1/auth/project-invitations/{invitation_id}/accept",
+            headers=csrf_headers,
+            json={"invite_token": invite_token},
+        ).status_code
+        == 404
+    )
+
+    second_project = client.post(
+        "/api/v1/projects",
+        json={"name": "Second Decline Project", "description": "Project route decline with token"},
+        headers=auth_headers,
+    )
+    assert second_project.status_code == 201
+    second_project_id = second_project.json()["data"]["id"]
+
+    second_invite = client.post(
+        f"/api/v1/projects/{second_project_id}/members",
+        json={"user_email": "decline-target@example.com", "role": "reviewer"},
+        headers=auth_headers,
+    )
+    assert second_invite.status_code == 201
+    second_invitation_id = second_invite.json()["data"]["invitation"]["id"]
+    second_invite_token = second_invite.json()["data"]["invite_token"]
+
+    project_decline_with_token = client.post(
+        f"/api/v1/projects/{second_project_id}/invitations/{second_invitation_id}/decline",
+        headers=csrf_headers,
+        json={"invite_token": second_invite_token},
+    )
+    assert project_decline_with_token.status_code == 204
+
+    with session_factory() as session:
+        second_inv_row = session.get(ProjectInvitation, second_invitation_id)
+        assert second_inv_row is not None
+        assert second_inv_row.status == "declined"
+        assert second_inv_row.invite_token_hash is None
+
+
+def test_verified_user_can_decline_invitation_without_token_on_both_routes(
+    client,
+    auth_headers,
+    monkeypatch,
+):
+    from app.services import auth as auth_service
+
+    first_project = client.post(
+        "/api/v1/projects",
+        json={"name": "Verified Decline One", "description": "Auth route decline"},
+        headers=auth_headers,
+    )
+    second_project = client.post(
+        "/api/v1/projects",
+        json={"name": "Verified Decline Two", "description": "Project route decline"},
+        headers=auth_headers,
+    )
+    assert first_project.status_code == 201
+    assert second_project.status_code == 201
+    first_project_id = first_project.json()["data"]["id"]
+    second_project_id = second_project.json()["data"]["id"]
+
+    first_invite = client.post(
+        f"/api/v1/projects/{first_project_id}/members",
+        json={"user_email": "verified-decliner@example.com", "role": "reviewer"},
+        headers=auth_headers,
+    )
+    second_invite = client.post(
+        f"/api/v1/projects/{second_project_id}/members",
+        json={"user_email": "verified-decliner@example.com", "role": "reviewer"},
+        headers=auth_headers,
+    )
+    assert first_invite.status_code == 201
+    assert second_invite.status_code == 201
+    first_invitation_id = first_invite.json()["data"]["invitation"]["id"]
+    second_invitation_id = second_invite.json()["data"]["invitation"]["id"]
+
+    monkeypatch.setattr(
+        auth_service,
+        "verify_google_credential",
+        lambda credential: {
+            "sub": "google-sub-verified-decliner",
+            "email": "verified-decliner@example.com",
+            "email_verified": True,
+            "name": "Verified Decliner",
+        },
+        raising=False,
+    )
+    login_response = client.post("/api/v1/auth/google", json={"credential": "valid-token"})
+    assert login_response.status_code == 200
+    csrf_headers = {"X-CSRF-Token": login_response.json()["data"]["csrf_token"]}
+
+    auth_decline = client.post(
+        f"/api/v1/auth/project-invitations/{first_invitation_id}/decline",
+        headers=csrf_headers,
+    )
+    assert auth_decline.status_code == 200
+    assert [inv["id"] for inv in auth_decline.json()["data"]["pending_project_invitations"]] == [
+        second_invitation_id
+    ]
+
+    project_decline = client.post(
+        f"/api/v1/projects/{second_project_id}/invitations/{second_invitation_id}/decline",
+        headers=csrf_headers,
+    )
+    assert project_decline.status_code == 204
+    assert client.get("/api/v1/auth/my-invitations").json()["data"] == []
+
+
 def test_auth_routes_allow_localhost_cors_preflight(client):
     response = client.options(
         "/api/v1/auth/register",

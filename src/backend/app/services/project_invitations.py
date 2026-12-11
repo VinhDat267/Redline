@@ -100,6 +100,13 @@ def revoke_project_invitation(session: Session, invitation: ProjectInvitation) -
     session.commit()
 
 
+def decline_project_invitation(session: Session, invitation: ProjectInvitation) -> None:
+    invitation.status = "declined"
+    invitation.invite_token_hash = None
+    session.add(invitation)
+    session.commit()
+
+
 def list_pending_invitations_for_email(session: Session, email: str) -> list[ProjectInvitation]:
     normalized_email = normalize_email(email)
     return list(

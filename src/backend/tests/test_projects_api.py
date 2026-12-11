@@ -423,3 +423,70 @@ def test_create_project_member_creates_pending_invitation_for_unverified_email(
     assert list_after_revoke_response.status_code == 200
     leftover_ids = [invitation["id"] for invitation in list_after_revoke_response.json()["data"]]
     assert sorted(leftover_ids) == sorted([unverified_invitation_id, known_user_payload["invitation"]["id"]])
+
+
+def test_inviting_unverified_user_does_not_create_project_invite_notification(
+    client,
+    auth_headers,
+    register_user,
+    monkeypatch,
+):
+    from app.services import auth as auth_service
+
+    unverified_attacker = register_user(
+        email="pre-registered-victim@example.com",
+        display_name="Pre-Registered Attacker",
+    )
+
+    project_response = client.post(
+        "/api/v1/projects",
+        json={"name": "Confidential M&A Target", "description": "Secret deal workspace"},
+        headers=auth_headers,
+    )
+    assert project_response.status_code == 201
+    project_id = project_response.json()["data"]["id"]
+
+    invite_response = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        json={"user_email": "pre-registered-victim@example.com", "role": "reviewer"},
+        headers=auth_headers,
+    )
+    assert invite_response.status_code == 201
+
+    attacker_notifications = client.get(
+        "/api/v1/notifications",
+        headers=unverified_attacker["headers"],
+    )
+    assert attacker_notifications.status_code == 200
+    assert attacker_notifications.json()["data"]["items"] == []
+    assert attacker_notifications.json()["data"]["unread_count"] == 0
+
+    monkeypatch.setattr(
+        auth_service,
+        "verify_google_credential",
+        lambda credential: {
+            "sub": "google-sub-verified-notif",
+            "email": "verified-notif@example.com",
+            "email_verified": True,
+            "name": "Verified User",
+        },
+        raising=False,
+    )
+    google_login = client.post("/api/v1/auth/google", json={"credential": "valid-token"})
+    assert google_login.status_code == 200
+    client.cookies.clear()
+
+    verified_invite = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        json={"user_email": "verified-notif@example.com", "role": "reviewer"},
+        headers=auth_headers,
+    )
+    assert verified_invite.status_code == 201
+
+    google_relogin = client.post("/api/v1/auth/google", json={"credential": "valid-token"})
+    assert google_relogin.status_code == 200
+    verified_notifications = client.get("/api/v1/notifications")
+    assert verified_notifications.status_code == 200
+    assert verified_notifications.json()["data"]["unread_count"] == 1
+    assert len(verified_notifications.json()["data"]["items"]) == 1
+    assert verified_notifications.json()["data"]["items"][0]["project_name"] == "Confidential M&A Target"

@@ -1,11 +1,9 @@
-from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Request, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user, get_db_session
 from app.core.security import clear_auth_session_cookie, set_auth_session_cookie
-from app.services.auth import normalize_email
 from app.models import User
-from app.models import ProjectInvitation
 from app.schemas.auth import (
     AuthGoogleRequest,
     AuthLoginRequest,
@@ -173,24 +171,21 @@ def list_my_pending_invitations(
 @router.post("/auth/project-invitations/{invitation_id}/decline", status_code=status.HTTP_200_OK)
 def decline_project_invitation(
     invitation_id: int,
+    payload: ProjectInvitationAcceptRequest | None = None,
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    invitation = database.get(ProjectInvitation, invitation_id)
-    if invitation is None or invitation.status != "pending" or invitation.email != normalize_email(current_user.email):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project invitation not found")
-    invitation.status = "declined"
-    database.add(invitation)
-    database.commit()
-    pending_invitations = (
-        project_invitation_service.list_pending_invitations_for_email(database, current_user.email)
-        if auth_service.can_use_email_bound_invitations(current_user)
-        else []
+    decline_payload = auth_service.decline_pending_project_invitation(
+        database,
+        invitation_id,
+        current_user,
+        invite_token=payload.invite_token if payload is not None else None,
     )
     return {
         "data": {
             "pending_project_invitations": [
-                ProjectInvitationRead.model_validate(inv).model_dump(mode="json") for inv in pending_invitations
+                ProjectInvitationRead.model_validate(inv).model_dump(mode="json")
+                for inv in decline_payload["pending_project_invitations"]
             ]
         }
     }

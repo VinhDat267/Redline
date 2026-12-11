@@ -1,9 +1,9 @@
-from fastapi import APIRouter, Depends, HTTPException, Response, status
-from sqlalchemy import select as sa_select
+from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user, get_db_session
-from app.models import Project, ProjectInvitation, User
+from app.models import Project, User
+from app.schemas.auth import ProjectInvitationAcceptRequest
 from app.schemas.project import ProjectCreate, ProjectRead, ProjectUpdate
 from app.schemas.project_invitation import ProjectInvitationRead
 from app.schemas.project_member import (
@@ -13,6 +13,7 @@ from app.schemas.project_member import (
     ProjectMemberUpdate,
 )
 from app.services import analytics as analytics_service
+from app.services import auth as auth_service
 from app.services import project_access as project_access_service
 from app.services import project_invitations as project_invitation_service
 from app.services import projects as project_service
@@ -225,27 +226,22 @@ def delete_project_invitation(
 def decline_project_invitation(
     project_id: int,
     invitation_id: int,
+    payload: ProjectInvitationAcceptRequest | None = None,
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
     """Allow the invited user themselves to decline an invitation."""
-    inv = database.scalar(
-        sa_select(ProjectInvitation).where(
-            ProjectInvitation.id == invitation_id,
-            ProjectInvitation.project_id == project_id,
-            ProjectInvitation.email == current_user.email,
-            ProjectInvitation.status == "pending",
-        )
+    decline_payload = auth_service.decline_pending_project_invitation(
+        database,
+        invitation_id,
+        current_user,
+        project_id=project_id,
+        invite_token=payload.invite_token if payload is not None else None,
     )
-    if inv is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invitation not found")
-    inv.status = "declined"
-    database.add(inv)
-    database.commit()
     get_event_broker().publish(ProjectEvent(
         event_type=EVENT_INVITATION_DECLINED,
         project_id=project_id,
-        data={"invitation_id": invitation_id, "email": inv.email},
+        data={"invitation_id": invitation_id, "email": decline_payload["email"]},
         actor_user_id=current_user.id,
         actor_display_name=current_user.display_name,
     ))

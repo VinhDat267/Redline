@@ -6,6 +6,7 @@ from app.models import Document, Project, ProjectInvitation, ProjectMember, User
 from app.models.mixins import utcnow
 from app.schemas.project import ProjectCreate, ProjectUpdate
 from app.schemas.project_member import ProjectMemberCreate, ProjectMemberUpdate
+from app.services import auth as auth_service
 from app.services.auth import normalize_email
 from app.services import notifications as notification_service
 from app.services import project_access as project_access_service
@@ -180,8 +181,8 @@ def create_project_member(
         invited_by_user_id,
     )
 
-    # Send in-app notification if the user already has an active account
-    if user is not None:
+    # Send in-app notification only when the user can receive email-bound invitations
+    if user is not None and auth_service.can_use_email_bound_invitations(user):
         inviter = session.get(User, invited_by_user_id) if invited_by_user_id else None
         notification_service.create_notification(
             session,

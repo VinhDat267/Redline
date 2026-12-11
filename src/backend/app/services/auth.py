@@ -203,15 +203,21 @@ def build_session_payload(session: Session, user: User) -> dict[str, object]:
     }
 
 
-def accept_pending_project_invitation(
+def _get_actionable_invitation_for_user_or_404(
     session: Session,
     invitation_id: int,
     user: User,
     *,
+    project_id: int | None = None,
     invite_token: str | None = None,
-) -> dict[str, object]:
+) -> ProjectInvitation:
     invitation = session.get(ProjectInvitation, invitation_id)
-    if invitation is None or invitation.status != "pending" or invitation.email != normalize_email(user.email):
+    if (
+        invitation is None
+        or invitation.status != "pending"
+        or invitation.email != normalize_email(user.email)
+        or (project_id is not None and invitation.project_id != project_id)
+    ):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project invitation not found")
 
     if not _can_use_email_bound_invitations(user):
@@ -222,6 +228,23 @@ def accept_pending_project_invitation(
         if not hmac.compare_digest(provided_hash, invitation.invite_token_hash):
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project invitation not found")
 
+    return invitation
+
+
+def accept_pending_project_invitation(
+    session: Session,
+    invitation_id: int,
+    user: User,
+    *,
+    invite_token: str | None = None,
+) -> dict[str, object]:
+    invitation = _get_actionable_invitation_for_user_or_404(
+        session,
+        invitation_id,
+        user,
+        invite_token=invite_token,
+    )
+
     member = project_invitation_service.accept_project_invitation(session, invitation, user.id)
     pending_invitations = (
         project_invitation_service.list_pending_invitations_for_email(session, user.email)
@@ -230,5 +253,34 @@ def accept_pending_project_invitation(
     )
     return {
         "member": member,
+        "pending_project_invitations": pending_invitations,
+    }
+
+
+def decline_pending_project_invitation(
+    session: Session,
+    invitation_id: int,
+    user: User,
+    *,
+    project_id: int | None = None,
+    invite_token: str | None = None,
+) -> dict[str, object]:
+    invitation = _get_actionable_invitation_for_user_or_404(
+        session,
+        invitation_id,
+        user,
+        project_id=project_id,
+        invite_token=invite_token,
+    )
+    declined_email = invitation.email
+    project_invitation_service.decline_project_invitation(session, invitation)
+    pending_invitations = (
+        project_invitation_service.list_pending_invitations_for_email(session, user.email)
+        if _can_use_email_bound_invitations(user)
+        else []
+    )
+    return {
+        "invitation_id": invitation_id,
+        "email": declined_email,
         "pending_project_invitations": pending_invitations,
     }
