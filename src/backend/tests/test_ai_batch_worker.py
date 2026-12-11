@@ -514,3 +514,265 @@ def test_create_app_can_disable_ai_batch_worker(session_factory):
 
     with TestClient(application):
         assert getattr(application.state, "ai_batch_worker", None) is None
+
+
+def test_chunked_by_budget_measures_change_items_not_job_item_ids(
+    client,
+    auth_headers,
+    session_factory,
+):
+    from app.services import ai_batch_jobs as ai_batch_job_service
+
+    # First compare run creates ChangeItem IDs 1 & 2 with short content
+    _create_compare_run(
+        client,
+        auth_headers,
+        source_lines=["Short a.", "Short b."],
+        target_lines=["Short a1.", "Short b1."],
+    )
+    # Second compare run creates ChangeItem IDs 3 & 4 with large content (~1500 chars each)
+    large_a = "A" * 1500
+    large_b = "B" * 1500
+    second_compare_run_id = _create_compare_run(
+        client,
+        auth_headers,
+        source_lines=["Old A", "Old B"],
+        target_lines=[large_a, large_b],
+    )
+
+    with session_factory() as session:
+        created_job = ai_batch_job_service.create_compare_run_ai_batch_job(
+            session,
+            compare_run_id=second_compare_run_id,
+            actor_user_id=1,
+            force_regenerate=False,
+        )
+        session.commit()
+
+        job_items = list(
+            session.scalars(
+                select(AIBatchJobItem)
+                .where(AIBatchJobItem.job_id == created_job["job_id"])
+                .order_by(AIBatchJobItem.id)
+            )
+        )
+        assert len(job_items) == 2
+        assert [item.id for item in job_items] == [1, 2]
+        assert [item.change_item_id for item in job_items] == [3, 4]
+
+        batches = ai_batch_job_service._chunked_by_budget(
+            [item.id for item in job_items],
+            session,
+            max_chars=2000,
+            max_items=10,
+        )
+
+    assert batches == [[1], [2]]
+
+
+def test_requeued_job_preserves_terminal_items_and_finalizes_all_terminal_job(
+    client,
+    auth_headers,
+    session_factory,
+    monkeypatch,
+):
+    from app.services import ai_batch_jobs as ai_batch_job_service
+
+    compare_run_id = _create_compare_run(client, auth_headers)
+
+    with session_factory() as session:
+        created_job = ai_batch_job_service.create_compare_run_ai_batch_job(
+            session,
+            compare_run_id=compare_run_id,
+            actor_user_id=1,
+            force_regenerate=False,
+        )
+        session.commit()
+        job_id = created_job["job_id"]
+
+        items = list(
+            session.scalars(
+                select(AIBatchJobItem)
+                .where(AIBatchJobItem.job_id == job_id)
+                .order_by(AIBatchJobItem.id)
+            )
+        )
+        assert len(items) == 2
+        job = session.get(AIBatchJob, job_id)
+        assert job is not None
+
+        stale_time = utcnow() - timedelta(minutes=20)
+        job.status = "running"
+        job.last_heartbeat_at = stale_time
+        items[0].status = "generated"
+        items[0].provider_used = "gemini"
+        items[0].last_heartbeat_at = stale_time
+        items[1].status = "queued"
+        session.add_all([job, items[0], items[1]])
+        session.commit()
+        item1_id, item2_id = items[0].id, items[1].id
+        item2_change_id = items[1].change_item_id
+
+    # Requeue stale job: item 1 must stay "generated"
+    with session_factory() as session:
+        requeued = ai_batch_job_service.requeue_stale_ai_batch_jobs(
+            session,
+            item_stale_after=timedelta(minutes=5),
+            job_stale_after=timedelta(minutes=10),
+        )
+        session.commit()
+        assert requeued == 1
+        item1 = session.get(AIBatchJobItem, item1_id)
+        item2 = session.get(AIBatchJobItem, item2_id)
+        assert item1 is not None and item1.status == "generated"
+        assert item2 is not None and item2.status == "queued"
+
+    # Even if _process_batch_job_items is handed both item1 and item2, item1 must NOT be overwritten
+    called_change_ids: list[int] = []
+
+    class PartialStubAdapter:
+        def generate_ai_review_drafts_batch(self, payloads):
+            for p in payloads:
+                called_change_ids.append(int(p["change_item_id"]))
+                assert p["project_members"]
+                assert all("email" not in member for member in p["project_members"])
+            return [
+                NormalizedAIReviewDraft(
+                    suggested_assignee_user_id=1,
+                    recommended_review_status="open",
+                    explanation="Processed remaining item",
+                    risk_level="low",
+                    draft_comment=None,
+                    suggested_checks=None,
+                    confidence=0.8,
+                    generation_status="generated",
+                    provider_used="gemini",
+                    fallback_used=False,
+                    error_message=None,
+                )
+                for _ in payloads
+            ]
+
+    ai_batch_job_service._process_batch_job_items(
+        session_factory,
+        [item1_id, item2_id],
+        adapter=PartialStubAdapter(),
+    )
+
+    assert called_change_ids == [item2_change_id]
+    with session_factory() as session:
+        item1 = session.get(AIBatchJobItem, item1_id)
+        item2 = session.get(AIBatchJobItem, item2_id)
+        job = session.get(AIBatchJob, job_id)
+        assert item1 is not None and item1.status == "generated"
+        assert item1.provider_used == "gemini"
+        assert item2 is not None and item2.status == "generated"
+        assert job is not None and job.status == "completed"
+
+    # Now test a queued job whose items are ALL already "generated"
+    compare_run_id_2 = _create_compare_run(client, auth_headers)
+    with session_factory() as session:
+        job2_summary = ai_batch_job_service.create_compare_run_ai_batch_job(
+            session,
+            compare_run_id=compare_run_id_2,
+            actor_user_id=1,
+            force_regenerate=False,
+        )
+        session.commit()
+        job2_id = job2_summary["job_id"]
+        job2_items = list(
+            session.scalars(
+                select(AIBatchJobItem).where(AIBatchJobItem.job_id == job2_id)
+            )
+        )
+        for it in job2_items:
+            it.status = "generated"
+            it.provider_used = "gemini"
+            session.add(it)
+        session.commit()
+
+    class FailIfCalledAdapter:
+        def generate_ai_review_drafts_batch(self, payloads):
+            raise AssertionError("Adapter should not be called when all items are terminal")
+
+        def generate_ai_review_draft(self, payload):
+            raise AssertionError("Adapter should not be called when all items are terminal")
+
+    monkeypatch.setattr(ai_batch_job_service, "get_llm_adapter", lambda: FailIfCalledAdapter())
+
+    processed = ai_batch_job_service.process_next_ai_batch_job(session_factory, concurrency=1)
+    assert processed is True
+
+    with session_factory() as session:
+        job2 = session.get(AIBatchJob, job2_id)
+        assert job2 is not None
+        assert job2.status == "completed"
+        assert job2.completed_at is not None
+        assert job2.processed_count == 2
+        assert job2.generated_count == 2
+        assert job2.failed_count == 0
+
+
+def test_batch_job_sanitizes_internal_errors_and_worker_logs_exceptions(
+    client,
+    auth_headers,
+    session_factory,
+    monkeypatch,
+    caplog,
+):
+    import logging
+    from app.services import ai_batch_jobs as ai_batch_job_service
+    from app.services.ai_batch_worker import AIBatchWorker
+
+    compare_run_id = _create_compare_run(client, auth_headers)
+    with session_factory() as session:
+        created_job = ai_batch_job_service.create_compare_run_ai_batch_job(
+            session,
+            compare_run_id=compare_run_id,
+            actor_user_id=1,
+            force_regenerate=False,
+        )
+        session.commit()
+        job_id = created_job["job_id"]
+
+    class CrashingAdapter:
+        def generate_ai_review_drafts_batch(self, payloads):
+            raise RuntimeError("postgresql://dbadmin:supersecret@internal-db:5432/redline")
+
+    monkeypatch.setattr(ai_batch_job_service, "get_llm_adapter", lambda: CrashingAdapter())
+
+    with caplog.at_level(logging.ERROR):
+        processed = ai_batch_job_service.process_next_ai_batch_job(session_factory, concurrency=1)
+
+    assert processed is True
+    with session_factory() as session:
+        job = session.get(AIBatchJob, job_id)
+        items = list(session.scalars(select(AIBatchJobItem).where(AIBatchJobItem.job_id == job_id)))
+        assert job is not None
+        assert job.status == "completed_with_failures"
+        assert all(item.status == "failed" for item in items)
+        assert all(item.error_message and "supersecret" not in item.error_message for item in items)
+        assert all("postgresql://" not in (item.error_message or "") for item in items)
+    assert any("supersecret" in record.getMessage() or "supersecret" in caplog.text for record in caplog.records)
+
+    caplog.clear()
+    called = Event()
+
+    def crashing_process_next_job(next_session_factory, *, concurrency):
+        called.set()
+        raise RuntimeError("worker loop boom")
+
+    worker = AIBatchWorker(
+        session_factory,
+        concurrency=1,
+        poll_interval_seconds=60,
+        process_next_job=crashing_process_next_job,
+    )
+    with caplog.at_level(logging.ERROR):
+        worker.start()
+        worker.wake()
+        assert called.wait(timeout=2)
+        worker.stop()
+
+    assert "worker loop boom" in caplog.text
+

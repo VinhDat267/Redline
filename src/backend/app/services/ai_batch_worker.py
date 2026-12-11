@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import logging
 from threading import Event, Thread
 
 from sqlalchemy.orm import sessionmaker
 
 from app.services import ai_batch_jobs as ai_batch_job_service
+
+
+logger = logging.getLogger(__name__)
 
 
 class AIBatchWorker:
@@ -58,6 +62,7 @@ class AIBatchWorker:
                         concurrency=self._concurrency,
                     )
                 except Exception:
+                    logger.exception("AI batch worker iteration failed.")
                     processed = False
 
                 if not processed:

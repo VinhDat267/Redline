@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import logging
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
@@ -19,6 +20,13 @@ from app.services.llm_adapter import LLMAdapter
 
 ACTIVE_JOB_STATUSES = {"queued", "running"}
 TERMINAL_ITEM_STATUSES = {"generated", "failed", "skipped"}
+logger = logging.getLogger(__name__)
+
+
+def _sanitize_batch_error_message(exc: Exception, *, default_message: str) -> str:
+    if isinstance(exc, HTTPException) and isinstance(exc.detail, str) and exc.detail.strip():
+        return exc.detail.strip()[:255]
+    return default_message
 
 
 def get_llm_adapter() -> LLMAdapter:
@@ -197,46 +205,66 @@ def process_next_ai_batch_job(
             session.scalars(
                 select(AIBatchJobItem.id)
                 .where(AIBatchJobItem.job_id == job_id)
+                .where(AIBatchJobItem.status.notin_(TERMINAL_ITEM_STATUSES))
                 .order_by(AIBatchJobItem.id)
             )
         )
 
     try:
-        if settings.ai_review_batch_max_chars > 0:
-            with session_factory() as budget_session:
-                item_batches = _chunked_by_budget(
-                    item_ids, budget_session,
-                    max_chars=settings.ai_review_batch_max_chars,
-                    max_items=settings.ai_review_batch_size,
-                )
-        else:
-            item_batches = list(_chunked(item_ids, settings.ai_review_batch_size))
-        effective_concurrency = max(1, concurrency or 1)
+        if item_ids:
+            if settings.ai_review_batch_max_chars > 0:
+                with session_factory() as budget_session:
+                    item_batches = _chunked_by_budget(
+                        item_ids, budget_session,
+                        max_chars=settings.ai_review_batch_max_chars,
+                        max_items=settings.ai_review_batch_size,
+                    )
+            else:
+                item_batches = list(_chunked(item_ids, settings.ai_review_batch_size))
+            effective_concurrency = max(1, concurrency or 1)
 
-        if effective_concurrency == 1:
-            for batch_index, item_batch in enumerate(item_batches):
-                if batch_index > 0:
-                    time.sleep(settings.ai_batch_inter_item_delay)
-                _process_batch_job_items(session_factory, item_batch, adapter=adapter)
-        else:
-            def _run_batch(batch_tuple):
-                idx, items = batch_tuple
-                if idx > 0:
-                    time.sleep(settings.ai_batch_inter_item_delay * (idx % effective_concurrency))
-                _process_batch_job_items(session_factory, items, adapter=adapter)
+            if effective_concurrency == 1:
+                for batch_index, item_batch in enumerate(item_batches):
+                    if batch_index > 0:
+                        time.sleep(settings.ai_batch_inter_item_delay)
+                    _process_batch_job_items(session_factory, item_batch, adapter=adapter)
+            else:
+                def _run_batch(batch_tuple):
+                    idx, items = batch_tuple
+                    if idx > 0:
+                        time.sleep(settings.ai_batch_inter_item_delay * (idx % effective_concurrency))
+                    _process_batch_job_items(session_factory, items, adapter=adapter)
 
-            with ThreadPoolExecutor(max_workers=effective_concurrency) as pool:
-                futures = [pool.submit(_run_batch, (i, b)) for i, b in enumerate(item_batches)]
-                for future in as_completed(futures):
-                    future.result()
-    except Exception as exc:
+                with ThreadPoolExecutor(max_workers=effective_concurrency) as pool:
+                    futures = [pool.submit(_run_batch, (i, b)) for i, b in enumerate(item_batches)]
+                    for future in as_completed(futures):
+                        future.result()
+
         with session_factory() as session:
-            job = session.get(AIBatchJob, job_id)
+            _update_job_progress_locked(
+                session,
+                job_id,
+                now=utcnow(),
+                finalize_when_no_active_items=True,
+            )
+            session.commit()
+    except Exception as exc:
+        logger.exception("AI batch job %s failed during execution.", job_id)
+        with session_factory() as session:
+            job = session.scalar(
+                select(AIBatchJob)
+                .where(AIBatchJob.id == job_id)
+                .with_for_update()
+            )
             if job is not None:
+                now = utcnow()
                 job.status = "failed"
-                job.error_message = str(exc)
-                job.completed_at = utcnow()
-                job.last_heartbeat_at = utcnow()
+                job.error_message = _sanitize_batch_error_message(
+                    exc,
+                    default_message="AI batch job failed due to an internal error.",
+                )
+                job.completed_at = now
+                job.last_heartbeat_at = now
                 session.add(job)
                 session.commit()
         raise
@@ -261,6 +289,8 @@ def requeue_stale_ai_batch_jobs(
             .where(
                 (AIBatchJob.last_heartbeat_at.is_(None)) | (AIBatchJob.last_heartbeat_at < stale_job_cutoff)
             )
+            .order_by(AIBatchJob.id)
+            .with_for_update(skip_locked=True)
         )
     )
 
@@ -277,6 +307,8 @@ def requeue_stale_ai_batch_jobs(
                 (AIBatchJobItem.last_heartbeat_at.is_(None))
                 | (AIBatchJobItem.last_heartbeat_at < stale_item_cutoff)
             )
+            .order_by(AIBatchJobItem.id)
+            .with_for_update(skip_locked=True)
         )
     )
 
@@ -344,21 +376,29 @@ def _chunked_by_budget(
     max_chars: int,
     max_items: int,
 ) -> list[list[int]]:
-    """Chunk items by character budget, with max_items as hard cap per batch."""
+    """Chunk job items by ChangeItem character budget, with max_items as hard cap per batch."""
+    if not item_ids:
+        return []
+    safe_max_items = max(int(max_items or 1), 1)
     if max_chars <= 0:
-        return list(_chunked(item_ids, max_items))
+        return list(_chunked(item_ids, safe_max_items))
 
-    change_items_by_id: dict[int, ChangeItem] = {}
-    for ci in session.scalars(select(ChangeItem).where(ChangeItem.id.in_(item_ids))):
-        change_items_by_id[ci.id] = ci
+    change_items_by_job_item_id: dict[int, ChangeItem] = {}
+    rows = session.execute(
+        select(AIBatchJobItem.id, ChangeItem)
+        .join(ChangeItem, ChangeItem.id == AIBatchJobItem.change_item_id)
+        .where(AIBatchJobItem.id.in_(item_ids))
+    ).all()
+    for job_item_id, change_item in rows:
+        change_items_by_job_item_id[job_item_id] = change_item
 
     batches: list[list[int]] = []
     current_batch: list[int] = []
     current_chars = 0
     for item_id in item_ids:
-        ci = change_items_by_id.get(item_id)
+        ci = change_items_by_job_item_id.get(item_id)
         chars = _estimate_item_chars(ci) if ci else 500
-        if current_batch and (current_chars + chars > max_chars or len(current_batch) >= max_items):
+        if current_batch and (current_chars + chars > max_chars or len(current_batch) >= safe_max_items):
             batches.append(current_batch)
             current_batch = []
             current_chars = 0
@@ -394,6 +434,7 @@ def _process_batch_job_items(
             return
 
         now = utcnow()
+        active_job_item_ids = [job_item.id for job_item in job_items]
         for job_item in job_items:
             job_item.status = "running"
             job_item.attempt_count += 1
@@ -401,7 +442,11 @@ def _process_batch_job_items(
             job_item.last_heartbeat_at = now
             session.add(job_item)
 
-        job = session.get(AIBatchJob, job_items[0].job_id)
+        job = session.scalar(
+            select(AIBatchJob)
+            .where(AIBatchJob.id == job_items[0].job_id)
+            .with_for_update()
+        )
         if job is None:
             session.commit()
             return
@@ -427,20 +472,31 @@ def _process_batch_job_items(
             adapter=adapter,
         )
     except Exception as exc:
+        logger.exception(
+            "AI batch job %s failed while processing job items %s.",
+            job_context["job_id"],
+            active_job_item_ids,
+        )
+        sanitized_error = _sanitize_batch_error_message(
+            exc,
+            default_message="AI batch item generation failed due to an internal error.",
+        )
         item_results = {
             change_item_id: {
                 "status": "failed",
                 "provider_used": None,
                 "fallback_used": False,
-                "error_message": str(exc),
+                "error_message": sanitized_error,
             }
             for change_item_id in change_item_ids
         }
 
     with session_factory() as session:
-        job_items = _load_job_items(session, job_item_ids)
+        job_items = _load_job_items(session, active_job_item_ids)
         now = utcnow()
         for job_item in job_items:
+            if job_item.status in TERMINAL_ITEM_STATUSES:
+                continue
             result = item_results.get(
                 job_item.change_item_id,
                 {
@@ -458,18 +514,57 @@ def _process_batch_job_items(
             job_item.last_heartbeat_at = now
             session.add(job_item)
 
-        job = session.get(AIBatchJob, job_context["job_id"])
-        if job is not None:
-            _refresh_job_progress(session, job)
-            job.last_heartbeat_at = now
-            if job.processed_count >= job.requested_count:
-                job.completed_at = now
-                job.status = "completed_with_failures" if job.failed_count > 0 else "completed"
-            else:
-                job.status = "running"
-            session.add(job)
+        _update_job_progress_locked(
+            session,
+            int(job_context["job_id"]),
+            now=now,
+            finalize_when_no_active_items=False,
+        )
 
         session.commit()
+
+
+def _update_job_progress_locked(
+    session: Session,
+    job_id: int,
+    *,
+    now: datetime,
+    finalize_when_no_active_items: bool,
+) -> None:
+    job = session.scalar(
+        select(AIBatchJob)
+        .where(AIBatchJob.id == job_id)
+        .with_for_update()
+    )
+    if job is None:
+        return
+    _refresh_job_progress(session, job)
+    job.last_heartbeat_at = now
+    if job.status not in ACTIVE_JOB_STATUSES:
+        session.add(job)
+        return
+
+    has_active_items = True
+    if finalize_when_no_active_items:
+        remaining_active_item_id = session.scalar(
+            select(AIBatchJobItem.id)
+            .where(
+                AIBatchJobItem.job_id == job.id,
+                AIBatchJobItem.status.notin_(TERMINAL_ITEM_STATUSES),
+            )
+            .limit(1)
+        )
+        has_active_items = remaining_active_item_id is not None
+
+    if job.processed_count >= job.requested_count or not has_active_items:
+        job.completed_at = job.completed_at or now
+        if job.failed_count > 0 or job.processed_count < job.requested_count:
+            job.status = "completed_with_failures"
+        else:
+            job.status = "completed"
+    else:
+        job.status = "running"
+    session.add(job)
 
 
 def _load_active_job_items(session: Session, job_item_ids: list[int]) -> list[AIBatchJobItem]:

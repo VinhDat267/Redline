@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from typing import Iterable
 
 from fastapi import HTTPException, status
@@ -15,6 +16,8 @@ from app.services.llm_adapter import LLMAdapter, NormalizedRequirementCandidate
 CANDIDATE_STATUS_PENDING = "pending"
 CANDIDATE_STATUS_ACCEPTED = "accepted"
 CANDIDATE_STATUS_REJECTED = "rejected"
+MAX_EXTRACTION_BLOCK_CHARS = 40_000
+logger = logging.getLogger(__name__)
 
 
 def get_llm_adapter() -> LLMAdapter:
@@ -53,12 +56,6 @@ def generate_requirement_candidates(
             "error_message": None,
         }
 
-    if force_regenerate:
-        for candidate in existing_candidates:
-            if candidate.status == CANDIDATE_STATUS_PENDING:
-                session.delete(candidate)
-        session.flush()
-
     blocks = _load_parse_blocks(session, active_parse_run_id)
     if not blocks:
         raise HTTPException(
@@ -70,6 +67,20 @@ def generate_requirement_candidates(
     extraction_result = extraction_adapter.generate_requirement_candidates(
         _build_extraction_payload(version, active_parse_run_id, blocks)
     )
+    if extraction_result.error_message is not None:
+        return {
+            "summary": _build_summary(existing_candidates),
+            "candidates": existing_candidates,
+            "provider_used": extraction_result.provider_used,
+            "fallback_used": extraction_result.fallback_used,
+            "error_message": extraction_result.error_message,
+        }
+
+    if force_regenerate:
+        for candidate in existing_candidates:
+            if candidate.status == CANDIDATE_STATUS_PENDING:
+                session.delete(candidate)
+        session.flush()
 
     block_by_key = {block.block_key: block for block in blocks}
     created_or_updated = _upsert_candidates(
@@ -127,7 +138,7 @@ def accept_requirement_candidate(
             requirement_code=candidate.requirement_code,
             title=candidate.title,
             description=candidate.description,
-            source_section=candidate.source_section,
+            source_section=candidate.source_section[:255] if candidate.source_section else None,
             source_block_key=candidate.source_block_key,
             status="active",
         )
@@ -203,7 +214,43 @@ def _build_extraction_payload(
     version: DocumentVersion,
     parse_run_id: int,
     blocks: Iterable[DocumentBlock],
+    *,
+    max_chars: int = MAX_EXTRACTION_BLOCK_CHARS,
 ) -> dict[str, object]:
+    serialized_blocks: list[dict[str, object]] = []
+    remaining_chars = max(0, max_chars)
+    truncated = False
+
+    for block in blocks:
+        if remaining_chars <= 0:
+            truncated = True
+            break
+        content = block.normalized_content or ""
+        section_title = block.section_title[:255] if block.section_title else block.section_title
+        if len(content) > remaining_chars:
+            if serialized_blocks and remaining_chars < 200:
+                truncated = True
+                break
+            content = content[:remaining_chars]
+            truncated = True
+        serialized_blocks.append(
+            {
+                "block_id": block.id,
+                "block_key": block.block_key,
+                "block_type": block.block_type,
+                "section_title": section_title,
+                "content": content,
+            }
+        )
+        remaining_chars -= len(content)
+
+    if truncated:
+        logger.warning(
+            "Requirement extraction payload truncated to %d characters for document version %s.",
+            max_chars,
+            version.id,
+        )
+
     return {
         "document_version_id": version.id,
         "document_id": version.document_id,
@@ -212,16 +259,7 @@ def _build_extraction_payload(
             "Identify requirement candidates from parsed DOCX blocks. Prefer explicit requirement IDs, "
             "shall/must/should statements, obligations, and contract requirement tables."
         ),
-        "blocks": [
-            {
-                "block_id": block.id,
-                "block_key": block.block_key,
-                "block_type": block.block_type,
-                "section_title": block.section_title,
-                "content": block.normalized_content,
-            }
-            for block in blocks
-        ],
+        "blocks": serialized_blocks,
     }
 
 
@@ -268,10 +306,14 @@ def _upsert_candidates(
         if existing_candidate.status == CANDIDATE_STATUS_PENDING:
             existing_candidate.title = normalized_candidate.title[:255]
             existing_candidate.description = normalized_candidate.description
-            existing_candidate.source_section = normalized_candidate.source_section
+            existing_candidate.source_section = (
+                normalized_candidate.source_section.strip()[:255] or None
+                if normalized_candidate.source_section is not None
+                else None
+            )
             existing_candidate.document_block_id = block.id if block is not None else None
             existing_candidate.confidence = normalized_candidate.confidence
-            existing_candidate.provider_used = provider_used
+            existing_candidate.provider_used = provider_used[:100] if provider_used else None
             existing_candidate.fallback_used = fallback_used
             existing_candidate.error_message = error_message
             existing_candidate.raw_ai_payload = json.dumps(

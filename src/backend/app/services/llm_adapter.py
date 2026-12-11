@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 import logging
+import math
 import time
 from typing import Any, Callable, Iterable, Mapping
 
@@ -17,7 +18,9 @@ DEFAULT_TIMEOUT_SECONDS = 60.0
 DEFAULT_MAX_RETRIES = 5
 DEFAULT_RETRY_BASE_DELAY = 2.0
 DEFAULT_RATE_LIMIT_FLOOR_DELAY = 8.0
+MAX_RETRY_DELAY_SECONDS = 30.0
 ALLOWED_REVIEW_STATUSES = {"open", "in_review"}
+ALLOWED_RISK_LEVELS = {"low", "medium", "high"}
 
 
 class ProviderRetryableError(Exception):
@@ -438,22 +441,38 @@ class LLMAdapter:
         raise last_exc  # type: ignore[misc]
 
     def _compute_retry_delay(self, exc: ProviderRetryableError, attempt: int) -> float:
-        """Compute delay before retrying, respecting Retry-After for rate-limits."""
-        backoff_delay = self.retry_base_delay * (2 ** (attempt - 1))
+        """Compute bounded delay before retrying, respecting finite Retry-After hints."""
+        safe_base = (
+            self.retry_base_delay
+            if math.isfinite(self.retry_base_delay) and self.retry_base_delay >= 0
+            else DEFAULT_RETRY_BASE_DELAY
+        )
+        exponent = min(max(attempt - 1, 0), 30)
+        backoff_delay = min(safe_base * (2 ** exponent), MAX_RETRY_DELAY_SECONDS)
         if isinstance(exc, ProviderRateLimitError):
-            # For rate limits use at least the floor delay or retry_after hint
-            floor = DEFAULT_RATE_LIMIT_FLOOR_DELAY
-            if exc.retry_after is not None and exc.retry_after > 0:
-                return max(exc.retry_after, floor)
-            return max(backoff_delay, floor)
+            # For rate limits use at least the floor delay or bounded retry_after hint
+            floor = min(DEFAULT_RATE_LIMIT_FLOOR_DELAY, MAX_RETRY_DELAY_SECONDS)
+            retry_after = exc.retry_after
+            if retry_after is not None and not math.isnan(retry_after) and retry_after > 0:
+                if not math.isfinite(retry_after):
+                    return MAX_RETRY_DELAY_SECONDS
+                return min(max(retry_after, floor), MAX_RETRY_DELAY_SECONDS)
+            return min(max(backoff_delay, floor), MAX_RETRY_DELAY_SECONDS)
         return backoff_delay
 
     def _sleep_with_cancel(self, delay: float, should_cancel: Callable[[], bool] | None) -> None:
+        if math.isnan(delay) or delay <= 0:
+            safe_delay = 0.0
+        elif not math.isfinite(delay):
+            safe_delay = MAX_RETRY_DELAY_SECONDS
+        else:
+            safe_delay = min(delay, MAX_RETRY_DELAY_SECONDS)
+
         if should_cancel is None:
-            time.sleep(delay)
+            time.sleep(safe_delay)
             return
 
-        deadline = time.monotonic() + max(delay, 0.0)
+        deadline = time.monotonic() + safe_delay
         while True:
             self._raise_if_cancelled(should_cancel)
             remaining = deadline - time.monotonic()
@@ -486,8 +505,12 @@ class LLMAdapter:
         if not self.settings.ai_gemini_api_key:
             raise ProviderRetryableError("Gemini provider is not configured.")
 
+        system_prompt = self._build_system_prompt_for_task(task_type)
         user_prompt = self._build_prompt_for_task(payload, task_type)
         request_payload = {
+            "systemInstruction": {
+                "parts": [{"text": system_prompt}],
+            },
             "contents": [
                 {
                     "role": "user",
@@ -504,9 +527,11 @@ class LLMAdapter:
         )
         response_json = self._post_json(
             url,
-            headers={"Content-Type": "application/json"},
+            headers={
+                "Content-Type": "application/json",
+                "x-goog-api-key": self.settings.ai_gemini_api_key,
+            },
             json_body=request_payload,
-            params={"key": self.settings.ai_gemini_api_key},
             provider_name="gemini",
         )
         text = self._extract_gemini_text(response_json)
@@ -588,14 +613,19 @@ class LLMAdapter:
 
     @staticmethod
     def _parse_retry_after(response: httpx.Response) -> float | None:
-        """Extract Retry-After header value in seconds, if present."""
+        """Extract Retry-After header value in seconds, if present and valid."""
         raw = response.headers.get("retry-after")
         if raw is None:
             return None
         try:
-            return float(raw)
+            value = float(raw)
         except (TypeError, ValueError):
             return None
+        if math.isnan(value) or value <= 0:
+            return None
+        if not math.isfinite(value):
+            return MAX_RETRY_DELAY_SECONDS
+        return min(value, MAX_RETRY_DELAY_SECONDS)
 
     def _normalize_result(
         self,
@@ -617,7 +647,7 @@ class LLMAdapter:
             suggested_assignee_user_id=suggested_assignee_user_id,
             recommended_review_status=recommended_review_status,
             explanation=explanation,
-            risk_level=self._normalize_optional_text(raw_response.get("risk_level")),
+            risk_level=self._normalize_risk_level(raw_response.get("risk_level")),
             draft_comment=self._normalize_optional_text(raw_response.get("draft_comment")),
             suggested_checks=self._normalize_suggested_checks(raw_response.get("suggested_checks")),
             confidence=self._normalize_confidence(raw_response.get("confidence")),
@@ -640,26 +670,33 @@ class LLMAdapter:
             raise ProviderRetryableError("AI batch output is missing a reviews array.")
 
         reviews_by_change_item_id: dict[int, Mapping[str, Any]] = {}
-        positional_reviews: list[Mapping[str, Any]] = []
         for raw_review in raw_reviews:
             if not isinstance(raw_review, Mapping):
                 raise ProviderRetryableError("AI batch output contains a non-object review.")
-            positional_reviews.append(raw_review)
             raw_change_item_id = raw_review.get("change_item_id")
-            if isinstance(raw_change_item_id, int):
-                reviews_by_change_item_id[raw_change_item_id] = raw_review
+            if not self._is_strict_int(raw_change_item_id):
+                raise ProviderRetryableError(
+                    "AI batch output contains a review with an invalid or missing change_item_id."
+                )
+            if raw_change_item_id in reviews_by_change_item_id:
+                raise ProviderRetryableError(
+                    f"AI batch output contains duplicate change_item_id {raw_change_item_id}."
+                )
+            reviews_by_change_item_id[raw_change_item_id] = raw_review
 
-        if len(positional_reviews) < len(payloads):
+        if len(reviews_by_change_item_id) < len(payloads):
             raise ProviderRetryableError("AI batch output returned fewer reviews than requested.")
 
         normalized_results: list[NormalizedAIReviewDraft] = []
-        for payload_index, payload in enumerate(payloads):
-            raw_change_item_id = payload.get("change_item_id")
-            raw_review = None
-            if isinstance(raw_change_item_id, int):
-                raw_review = reviews_by_change_item_id.get(raw_change_item_id)
+        for payload in payloads:
+            expected_change_item_id = payload.get("change_item_id")
+            if not self._is_strict_int(expected_change_item_id):
+                raise ProviderRetryableError("AI batch request payload is missing a valid change_item_id.")
+            raw_review = reviews_by_change_item_id.get(expected_change_item_id)
             if raw_review is None:
-                raw_review = positional_reviews[payload_index]
+                raise ProviderRetryableError(
+                    f"AI batch output is missing review for change_item_id {expected_change_item_id}."
+                )
 
             normalized_results.append(
                 self._normalize_result(
@@ -901,22 +938,28 @@ class LLMAdapter:
             return [self._to_json_safe(item) for item in sorted(value)]
         return value
 
+    @staticmethod
+    def _is_strict_int(value: Any) -> bool:
+        return isinstance(value, int) and not isinstance(value, bool)
+
     def _normalize_valid_assignee_ids(self, value: Any) -> set[int]:
         if not isinstance(value, (list, tuple, set)):
             return set()
-        normalized: set[int] = set()
-        for item in value:
-            if isinstance(item, int):
-                normalized.add(item)
-        return normalized
+        return {item for item in value if self._is_strict_int(item)}
 
     def _normalize_review_status(self, value: Any) -> str:
         if isinstance(value, str) and value in ALLOWED_REVIEW_STATUSES:
             return value
         return "open"
 
+    def _normalize_risk_level(self, value: Any) -> str | None:
+        if not isinstance(value, str):
+            return None
+        normalized = value.strip().lower()
+        return normalized if normalized in ALLOWED_RISK_LEVELS else None
+
     def _normalize_assignee(self, value: Any, valid_assignee_ids: set[int]) -> int | None:
-        if not isinstance(value, int):
+        if not self._is_strict_int(value):
             return None
         if value not in valid_assignee_ids:
             return None
@@ -1030,11 +1073,13 @@ class LLMAdapter:
         return candidates
 
     def _normalize_confidence(self, value: Any) -> float | None:
-        if value is None:
+        if value is None or isinstance(value, bool):
             return None
         try:
             numeric_value = float(value)
         except (TypeError, ValueError):
+            return None
+        if not math.isfinite(numeric_value):
             return None
         return max(0.0, min(1.0, numeric_value))
 

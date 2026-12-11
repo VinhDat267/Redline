@@ -481,3 +481,186 @@ def test_adapter_exhausts_retries_then_falls_back():
         "generativelanguage.googleapis.com",
         "api.openai.com",
     ]
+
+
+def test_gemini_uses_header_api_key_and_system_instruction():
+    recorded_requests: list[httpx.Request] = []
+    recorded_post_kwargs: list[dict[str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        recorded_requests.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {
+                                    "text": json.dumps(
+                                        {
+                                            "suggested_assignee_user_id": 1,
+                                            "recommended_review_status": "in_review",
+                                            "explanation": "Header auth and systemInstruction verified.",
+                                            "risk_level": "medium",
+                                            "confidence": 0.9,
+                                        }
+                                    )
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+        )
+
+    transport = httpx.MockTransport(handler)
+
+    class RecordingClient:
+        def __init__(self, *, timeout: float) -> None:
+            self._client = httpx.Client(transport=transport, timeout=timeout)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            self._client.close()
+
+        def post(self, url, *, headers=None, json=None, params=None):
+            recorded_post_kwargs.append(
+                {
+                    "url": url,
+                    "headers": headers,
+                    "json": json,
+                    "params": params,
+                }
+            )
+            return self._client.post(url, headers=headers, json=json, params=params)
+
+    adapter = LLMAdapter(
+        settings=_build_ai_settings(),
+        client_factory=RecordingClient,
+    )
+
+    result = adapter.generate_ai_review_draft(_sample_payload())
+
+    assert result.generation_status == "generated"
+    assert len(recorded_requests) == 1
+    assert len(recorded_post_kwargs) == 1
+    req = recorded_requests[0]
+    post_call = recorded_post_kwargs[0]
+    assert req.headers.get("x-goog-api-key") == "gemini-test-key"
+    assert post_call["params"] is None
+    assert "key" not in req.url.params
+    assert "key=" not in str(req.url)
+    body = post_call["json"]
+    assert isinstance(body, dict)
+    assert "systemInstruction" in body
+    assert "Redline AI Review Copilot" in body["systemInstruction"]["parts"][0]["text"]
+
+
+def test_compute_retry_delay_caps_huge_and_infinite_retry_after():
+    from app.services.llm_adapter import MAX_RETRY_DELAY_SECONDS, ProviderRateLimitError
+
+    adapter = LLMAdapter(settings=_build_ai_settings(), retry_base_delay=2.0)
+
+    assert MAX_RETRY_DELAY_SECONDS == 30.0
+    assert adapter._compute_retry_delay(ProviderRateLimitError("429", retry_after=86400.0), 1) == 30.0
+    assert adapter._compute_retry_delay(ProviderRateLimitError("429", retry_after=float("inf")), 1) == 30.0
+
+    nan_delay = adapter._compute_retry_delay(ProviderRateLimitError("429", retry_after=float("nan")), 1)
+    neg_inf_delay = adapter._compute_retry_delay(ProviderRateLimitError("429", retry_after=float("-inf")), 1)
+    neg_delay = adapter._compute_retry_delay(ProviderRateLimitError("429", retry_after=-10.0), 1)
+    assert 0.0 < nan_delay <= 30.0
+    assert 0.0 < neg_inf_delay <= 30.0
+    assert 0.0 < neg_delay <= 30.0
+
+    # Exponential backoff itself should also cap at MAX_RETRY_DELAY_SECONDS
+    assert adapter._compute_retry_delay(ProviderRateLimitError("429", retry_after=None), 10) == 30.0
+
+
+def test_batch_normalization_rejects_bool_ids_and_mismatched_change_item_id():
+    from app.services.llm_adapter import ProviderRetryableError
+
+    adapter = LLMAdapter(settings=_build_ai_settings())
+    payloads = [
+        _sample_payload(valid_assignee_ids={1, 2}),
+        {
+            **_sample_payload(valid_assignee_ids={1, 2}),
+            "change_item_id": 102,
+        },
+    ]
+
+    # Out-of-order with mismatched/missing ID must NOT fall back to positional assignment
+    with pytest.raises(ProviderRetryableError):
+        adapter._normalize_batch_results(
+            {
+                "reviews": [
+                    {
+                        "change_item_id": 102,
+                        "explanation": "Item B review",
+                        "recommended_review_status": "open",
+                    },
+                    {
+                        "change_item_id": 999,
+                        "explanation": "Unknown item review",
+                        "recommended_review_status": "open",
+                    },
+                ]
+            },
+            payloads=payloads,
+            provider_used="gemini",
+            fallback_used=False,
+        )
+
+    # Boolean change_item_id must NOT match integer ID 1
+    with pytest.raises(ProviderRetryableError):
+        adapter._normalize_batch_results(
+            {
+                "reviews": [
+                    {
+                        "change_item_id": True,
+                        "explanation": "Bool ID should fail",
+                        "recommended_review_status": "open",
+                    },
+                ]
+            },
+            payloads=[{**_sample_payload(valid_assignee_ids={1, 2}), "change_item_id": 1}],
+            provider_used="gemini",
+            fallback_used=False,
+        )
+
+    # Valid IDs with out-of-order responses match by change_item_id and sanitize fields
+    results = adapter._normalize_batch_results(
+        {
+            "reviews": [
+                {
+                    "change_item_id": 102,
+                    "suggested_assignee_user_id": True,
+                    "recommended_review_status": "in_review",
+                    "explanation": "Review for 102",
+                    "risk_level": "critical",
+                    "confidence": "NaN",
+                },
+                {
+                    "change_item_id": 101,
+                    "suggested_assignee_user_id": 2,
+                    "recommended_review_status": "open",
+                    "explanation": "Review for 101",
+                    "risk_level": "HIGH",
+                    "confidence": 0.75,
+                },
+            ]
+        },
+        payloads=payloads,
+        provider_used="gemini",
+        fallback_used=False,
+    )
+    assert [item.explanation for item in results] == ["Review for 101", "Review for 102"]
+    assert results[0].suggested_assignee_user_id == 2
+    assert results[0].risk_level == "high"
+    assert results[0].confidence == 0.75
+    assert results[1].suggested_assignee_user_id is None
+    assert results[1].risk_level is None
+    assert results[1].confidence is None
+
