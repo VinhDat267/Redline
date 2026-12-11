@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import DateTime, ForeignKey, Index, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.vector_config import EMBEDDING_DIMENSIONS
@@ -11,7 +11,15 @@ from app.models.types import EmbeddingVectorType
 
 class DocumentBlock(Base):
     __tablename__ = "document_blocks"
-    __table_args__ = (UniqueConstraint("parse_run_id", "block_key", name="uq_document_block_parse_run_key"),)
+    __table_args__ = (
+        UniqueConstraint("parse_run_id", "block_key", name="uq_document_block_parse_run_key"),
+        Index(
+            "ix_document_blocks_embedding_vector_hnsw",
+            "embedding_vector",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding_vector": "halfvec_cosine_ops"},
+        ).ddl_if(dialect="postgresql"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     document_version_id: Mapped[int] = mapped_column(

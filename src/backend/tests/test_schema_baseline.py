@@ -1,4 +1,10 @@
+from pgvector.sqlalchemy import HALFVEC
 from sqlalchemy import inspect
+from sqlalchemy.dialects import postgresql
+
+from app.core.vector_config import EMBEDDING_DIMENSIONS
+from app.models.document_block import DocumentBlock
+from app.models.types import EmbeddingVectorType
 
 
 def test_full_erd_baseline_tables_exist(session_factory):
@@ -173,3 +179,42 @@ def test_ai_requirement_candidate_table_preserves_suggestion_boundary(session_fa
         "decided_at",
         "rejection_reason",
     } <= candidate_columns
+
+
+def test_phase1_security_and_ratelimit_columns_exist(session_factory):
+    with session_factory() as session:
+        inspector = inspect(session.bind)
+        user_cols = {c["name"] for c in inspector.get_columns("users")}
+        invite_cols = {c["name"] for c in inspector.get_columns("project_invitations")}
+        invite_indexes = {idx["name"] for idx in inspector.get_indexes("project_invitations")}
+        bucket_cols = {c["name"] for c in inspector.get_columns("auth_rate_limit_buckets")}
+        bucket_indexes = {idx["name"] for idx in inspector.get_indexes("auth_rate_limit_buckets")}
+        doc_block_indexes = {idx["name"] for idx in inspector.get_indexes("document_blocks")}
+
+    assert "email_verified" in user_cols
+    assert "invite_token_hash" in invite_cols
+    assert "ix_project_invitations_invite_token_hash" in invite_indexes
+    assert "expires_at_epoch" in bucket_cols
+    assert "ix_auth_rate_limit_buckets_expires_at_epoch" in bucket_indexes
+    assert "ix_document_blocks_embedding_vector_hnsw" not in doc_block_indexes
+
+
+def test_document_block_embedding_vector_uses_halfvec_and_hnsw_index():
+    vector_type = EmbeddingVectorType(EMBEDDING_DIMENSIONS)
+    pg_impl = vector_type.load_dialect_impl(postgresql.dialect())
+
+    assert isinstance(pg_impl, HALFVEC)
+    assert pg_impl.dim == EMBEDDING_DIMENSIONS
+    assert EmbeddingVectorType.comparator_factory is HALFVEC.comparator_factory
+
+    hnsw_indexes = {
+        idx.name: idx
+        for idx in DocumentBlock.__table__.indexes
+        if idx.name == "ix_document_blocks_embedding_vector_hnsw"
+    }
+    assert "ix_document_blocks_embedding_vector_hnsw" in hnsw_indexes
+    hnsw_index = hnsw_indexes["ix_document_blocks_embedding_vector_hnsw"]
+    assert hnsw_index.dialect_options["postgresql"]["using"] == "hnsw"
+    assert hnsw_index.dialect_options["postgresql"]["ops"] == {
+        "embedding_vector": "halfvec_cosine_ops"
+    }
