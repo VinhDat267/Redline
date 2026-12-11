@@ -21,6 +21,7 @@ from app.services import auth as auth_service
 from app.services import auth_rate_limit
 from app.services import avatar as avatar_service
 from app.services import project_invitations as project_invitation_service
+from app.services.project_events import get_event_broker
 
 
 router = APIRouter(tags=["auth"])
@@ -93,6 +94,7 @@ def logout_user(
     current_user.token_version += 1
     database.add(current_user)
     database.commit()
+    get_event_broker().disconnect_user(current_user.id)
     clear_auth_session_cookie(response)
     return None
 
@@ -126,6 +128,7 @@ def change_current_user_password(
         current_user.id,
     )
     user = auth_service.change_current_user_password(database, current_user, payload)
+    get_event_broker().disconnect_user(user.id)
     session_payload = auth_service.build_session_payload(database, user)
     set_auth_session_cookie(response, str(session_payload["token"]))
     return {

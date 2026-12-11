@@ -97,13 +97,15 @@ def delete_project(
     project_name = project.name  # capture before delete detaches
     project_service.delete_project(database, project)
     # Publish AFTER successful commit to avoid broadcasting stale events on DB failure
-    get_event_broker().publish(ProjectEvent(
+    broker = get_event_broker()
+    broker.publish(ProjectEvent(
         event_type=EVENT_PROJECT_DELETED,
         project_id=project_id,
         data={"name": project_name},
         actor_user_id=current_user.id,
         actor_display_name=current_user.display_name,
     ))
+    broker.disconnect_project(project_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -183,13 +185,15 @@ def delete_project_member(
         actor_display_name=current_user.display_name,
         actor_role=actor_membership.role,
     )
-    get_event_broker().publish(ProjectEvent(
+    broker = get_event_broker()
+    broker.publish(ProjectEvent(
         event_type=EVENT_MEMBER_REMOVED,
         project_id=project_id,
         data={"member_id": member_id, "user_id": member_user_id, "email": member_email},
         actor_user_id=current_user.id,
         actor_display_name=current_user.display_name,
     ))
+    broker.disconnect_user(member_user_id, project_id=project_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
