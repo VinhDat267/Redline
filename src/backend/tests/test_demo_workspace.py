@@ -1,8 +1,8 @@
 import json
 import shutil
 
-from app.core.config import BACKEND_ROOT
-from app.models import Document, DocumentParseRun, DocumentTable, DocumentVersion
+from app.core.config import BACKEND_ROOT, settings
+from app.models import Document, DocumentParseRun, DocumentTable, DocumentVersion, Project, ProjectMember
 
 
 def test_seeded_demo_docx_versions_can_be_reparsed(
@@ -172,3 +172,78 @@ def test_demo_seed_reparses_legacy_placeholder_parser_truth(
         assert parsed_snapshot["demo_seed_fingerprint"]
     finally:
         shutil.rmtree(uploads_dir, ignore_errors=True)
+
+
+def test_non_owner_member_cannot_overwrite_shared_demo_workspace(
+    monkeypatch,
+    tmp_path,
+    client,
+    auth_headers,
+    register_user,
+    add_project_member_for_test,
+    session_factory,
+):
+    uploads_dir = BACKEND_ROOT / "uploads" / "pytest-demo-workspace" / tmp_path.name
+    shutil.rmtree(uploads_dir, ignore_errors=True)
+    monkeypatch.setattr("app.services.demo.settings.uploads_dir", str(uploads_dir))
+
+    try:
+        owner_seed_response = client.post("/api/v1/demo/seed", headers=auth_headers)
+        assert owner_seed_response.status_code == 200
+        owner_project_id = owner_seed_response.json()["data"]["project"]["id"]
+
+        custom_description = "Owner customized demo workspace description"
+        patch_response = client.patch(
+            f"/api/v1/projects/{owner_project_id}",
+            json={"description": custom_description},
+            headers=auth_headers,
+        )
+        assert patch_response.status_code == 200
+
+        reviewer = register_user(email="demo-reviewer@example.com", display_name="Demo Reviewer")
+        add_project_member_for_test(owner_project_id, reviewer["user"]["id"], role="reviewer")
+
+        reviewer_seed_response = client.post("/api/v1/demo/seed", headers=reviewer["headers"])
+        assert reviewer_seed_response.status_code == 200
+        reviewer_project_id = reviewer_seed_response.json()["data"]["project"]["id"]
+
+        assert reviewer_project_id != owner_project_id
+
+        owner_detail = client.get(f"/api/v1/projects/{owner_project_id}", headers=auth_headers)
+        assert owner_detail.status_code == 200
+        assert owner_detail.json()["data"]["description"] == custom_description
+
+        owner_on_reviewer_project = client.get(
+            f"/api/v1/projects/{reviewer_project_id}",
+            headers=auth_headers,
+        )
+        assert owner_on_reviewer_project.status_code == 404
+
+        with session_factory() as session:
+            reviewer_on_owner = (
+                session.query(ProjectMember)
+                .filter(
+                    ProjectMember.project_id == owner_project_id,
+                    ProjectMember.user_id == reviewer["user"]["id"],
+                )
+                .one()
+            )
+            reviewer_on_own = (
+                session.query(ProjectMember)
+                .filter(
+                    ProjectMember.project_id == reviewer_project_id,
+                    ProjectMember.user_id == reviewer["user"]["id"],
+                )
+                .one()
+            )
+            assert reviewer_on_owner.role == "reviewer"
+            assert reviewer_on_own.role == "owner"
+    finally:
+        shutil.rmtree(uploads_dir, ignore_errors=True)
+
+
+def test_demo_seed_blocked_when_disabled(monkeypatch, client, auth_headers):
+    monkeypatch.setattr(settings, "demo_seed_enabled", False)
+
+    response = client.post("/api/v1/demo/seed", headers=auth_headers)
+    assert response.status_code == 403

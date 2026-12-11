@@ -2,8 +2,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import Document, Project, ProjectInvitation, ProjectMember, User
-from app.models.mixins import utcnow
+from app.models import Document, Project, ProjectMember, User
 from app.schemas.project import ProjectCreate, ProjectUpdate
 from app.schemas.project_member import ProjectMemberCreate, ProjectMemberUpdate
 from app.services import auth as auth_service
@@ -92,70 +91,12 @@ def create_project_member(
 ) -> dict[str, object]:
     project = get_project_or_404(session, project_id)
 
-    # A. Programmatic Direct Addition (e.g. by user_id in tests / admin actions)
-    if payload.user_id is not None:
-        user = session.get(User, payload.user_id)
-        if user is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
-
-        existing_member = session.scalar(
-            select(ProjectMember).where(
-                ProjectMember.project_id == project_id,
-                ProjectMember.user_id == user.id,
-            )
-        )
-        if existing_member is not None:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Member already exists")
-
-        member = ProjectMember(project_id=project_id, user_id=user.id, role=payload.role)
-        session.add(member)
-        session.flush()
-
-        # Direct notification
-        inviter = session.get(User, invited_by_user_id) if invited_by_user_id else None
-        notification_service.create_notification(
-            session,
-            user_id=user.id,
-            notification_type=NOTIF_PROJECT_INVITE,
-            title=f"You've been added to \"{project.name}\"",
-            body=f"{inviter.display_name if inviter else 'Someone'} added you as a member.",
-            project_id=project_id,
-            project_name=project.name,
-            actor_display_name=inviter.display_name if inviter else None,
-        )
-
-        # Update any pending invitations (same atomic commit)
-        pending_invitations = session.scalars(
-            select(ProjectInvitation).where(
-                ProjectInvitation.project_id == project_id,
-                ProjectInvitation.email == normalize_email(user.email),
-                ProjectInvitation.status == "pending",
-            )
-        ).all()
-        for pending_invitation in pending_invitations:
-            pending_invitation.status = "accepted"
-            pending_invitation.invite_token_hash = None
-            pending_invitation.accepted_at = utcnow()
-            session.add(pending_invitation)
-
-        # Single atomic commit for member + notification + invitation updates
-        session.commit()
-        session.refresh(member)
-
-        return {
-            "result_type": "member_added",
-            "member": member,
-            "invitation": None,
-            "invite_token": None,
-            "message": "Project member added.",
-        }
-
-    # B. Email Invitation Flow (Always creates a pending invitation requiring Accept/Decline)
+    # Email Invitation Flow (Always creates a pending invitation requiring Accept/Decline)
     if payload.user_email is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Email is required to invite a user")
 
     # Prevent privilege escalation: "owner" role can't be assigned via invite
-    if payload.role and payload.role.strip().lower() == "owner":
+    if payload.role and project_access_service.normalize_project_role(payload.role) == "owner":
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot assign owner role via invitation")
 
     normalized_email = normalize_email(payload.user_email)
@@ -207,9 +148,28 @@ def create_project_member(
     }
 
 
-def update_project_member(session: Session, member: ProjectMember, payload: ProjectMemberUpdate) -> ProjectMember:
+def update_project_member(
+    session: Session,
+    member: ProjectMember,
+    payload: ProjectMemberUpdate,
+    actor_role: str | None = None,
+) -> ProjectMember:
     updates = payload.model_dump(exclude_unset=True)
-    if "role" in updates and _is_owner_role(member.role) and not _is_owner_role(updates["role"]):
+    current_role = project_access_service.normalize_project_role(member.role)
+    next_role = (
+        project_access_service.normalize_project_role(updates["role"])
+        if "role" in updates
+        else current_role
+    )
+    if (
+        (current_role == "owner" or next_role == "owner")
+        and project_access_service.normalize_project_role(actor_role) != "owner"
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only project owners can grant or modify owner access",
+        )
+    if "role" in updates and current_role == "owner" and next_role != "owner":
         _ensure_project_keeps_owner(session, member)
     for field_name, value in updates.items():
         setattr(member, field_name, value)
@@ -223,8 +183,14 @@ def delete_project_member(
     session: Session,
     member: ProjectMember,
     actor_display_name: str | None = None,
+    actor_role: str | None = None,
 ) -> None:
-    if _is_owner_role(member.role):
+    if project_access_service.normalize_project_role(member.role) == "owner":
+        if project_access_service.normalize_project_role(actor_role) != "owner":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only project owners can remove a project owner",
+            )
         _ensure_project_keeps_owner(session, member)
 
     # Fetch project name before delete
@@ -249,15 +215,12 @@ def delete_project_member(
     session.commit()
 
 
-def _is_owner_role(role: str | None) -> bool:
-    return (role or "").strip().lower() == "owner"
-
-
 def _ensure_project_keeps_owner(session: Session, member: ProjectMember) -> None:
+    session.scalar(select(Project).where(Project.id == member.project_id).with_for_update())
     owner_count = session.scalar(
         select(func.count(ProjectMember.id)).where(
             ProjectMember.project_id == member.project_id,
-            func.lower(ProjectMember.role) == "owner",
+            func.lower(func.trim(ProjectMember.role)) == "owner",
         )
     )
     if (owner_count or 0) <= 1:

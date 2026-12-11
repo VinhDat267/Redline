@@ -93,7 +93,7 @@ def delete_project(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    project = project_access_service.ensure_project_admin_or_403(database, project_id, current_user.id)
+    project = project_access_service.ensure_project_owner_or_403(database, project_id, current_user.id)
     project_name = project.name  # capture before delete detaches
     project_service.delete_project(database, project)
     # Publish AFTER successful commit to avoid broadcasting stale events on DB failure
@@ -147,8 +147,14 @@ def update_project_member(
     database: Session = Depends(get_db_session),
 ):
     project_access_service.ensure_project_admin_or_403(database, project_id, current_user.id)
+    actor_membership = project_access_service.get_project_membership_or_404(database, project_id, current_user.id)
     member = project_service.get_project_member_or_404(database, project_id, member_id)
-    member = project_service.update_project_member(database, member, payload)
+    member = project_service.update_project_member(
+        database,
+        member,
+        payload,
+        actor_role=actor_membership.role,
+    )
     get_event_broker().publish(ProjectEvent(
         event_type=EVENT_MEMBER_ADDED,
         project_id=project_id,
@@ -167,10 +173,16 @@ def delete_project_member(
     database: Session = Depends(get_db_session),
 ):
     project_access_service.ensure_project_admin_or_403(database, project_id, current_user.id)
+    actor_membership = project_access_service.get_project_membership_or_404(database, project_id, current_user.id)
     member = project_service.get_project_member_or_404(database, project_id, member_id)
     member_user_id = member.user_id
     member_email = getattr(member, "user_email", None)  # capture before delete detaches
-    project_service.delete_project_member(database, member, actor_display_name=current_user.display_name)
+    project_service.delete_project_member(
+        database,
+        member,
+        actor_display_name=current_user.display_name,
+        actor_role=actor_membership.role,
+    )
     get_event_broker().publish(ProjectEvent(
         event_type=EVENT_MEMBER_REMOVED,
         project_id=project_id,

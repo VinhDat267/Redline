@@ -10,7 +10,7 @@ from app.core.config import settings
 from app.core.vector_config import EMBEDDING_DIMENSIONS
 from app.core.security import build_demo_password_hash, create_access_token
 from app.main import create_app
-from app.models import Base, User
+from app.models import Base, ProjectMember, User
 
 
 @pytest.fixture(autouse=True)
@@ -123,3 +123,16 @@ def seeded_users(session_factory):
         for user in users:
             session.refresh(user)
         return users
+
+
+@pytest.fixture()
+def add_project_member_for_test(session_factory):
+    def _add_member(project_id: int, user_id: int, role: str = "reviewer") -> int:
+        with session_factory() as session:
+            member = ProjectMember(project_id=project_id, user_id=user_id, role=role)
+            session.add(member)
+            session.commit()
+            session.refresh(member)
+            return member.id
+
+    return _add_member
