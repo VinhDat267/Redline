@@ -145,7 +145,9 @@ class Settings(BaseSettings):
         if not uploads_path.is_absolute():
             self.uploads_dir = str(BACKEND_ROOT / uploads_path)
 
-        normalized_environment = self.environment.strip().lower() or "local"
+        normalized_environment = self.environment.strip().lower()
+        if not normalized_environment:
+            raise ValueError("REDLINE_ENVIRONMENT must not be blank")
         auth_secret = self.auth_secret.strip()
         auth_cookie_samesite = self.auth_cookie_samesite.strip().lower()
         upload_storage_backend = self.upload_storage_backend.strip().lower()

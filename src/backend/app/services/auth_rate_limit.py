@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+from ipaddress import ip_address
 
 from fastapi import HTTPException, Request, status
 from sqlalchemy.orm import Session
@@ -18,13 +19,23 @@ def get_client_ip(request: Request) -> str:
         if forwarded_for:
             parts = [part.strip() for part in forwarded_for.split(",") if part.strip()]
             if parts:
-                if len(parts) >= trusted_hops:
-                    return parts[-trusted_hops]
-                return parts[0]
+                candidate = parts[-trusted_hops] if len(parts) >= trusted_hops else parts[0]
+                forwarded_ip = _normalize_client_ip(candidate)
+                if forwarded_ip is not None:
+                    return forwarded_ip
 
-    if request.client and request.client.host:
-        return request.client.host
-    return "unknown"
+    peer_ip = _normalize_client_ip(request.client.host) if request.client else None
+    return peer_ip or "unknown"
+
+
+def _normalize_client_ip(host: str) -> str | None:
+    # IPv6 zone identifiers are interface-local and can extend past the address length.
+    if len(host) > 45 or "%" in host:
+        return None
+    try:
+        return str(ip_address(host))
+    except ValueError:
+        return None
 
 
 def enforce_password_login_rate_limit(session: Session, client_ip: str, email: str) -> None:

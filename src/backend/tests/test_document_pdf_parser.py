@@ -1,7 +1,10 @@
 from pathlib import Path
+from types import SimpleNamespace
 
 import fitz
+import pytest
 
+from app.core.config import settings
 from app.services import document_pdf_parser
 
 
@@ -184,7 +187,6 @@ def test_encrypted_pdf_fails_fast(tmp_path: Path):
     file_path = tmp_path / "encrypted.pdf"
     _write_encrypted_pdf(file_path)
 
-    import pytest
     with pytest.raises(ValueError, match="PDF is password-protected"):
         document_pdf_parser.build_pdf_document_draft(file_path)
 
@@ -246,10 +248,15 @@ def test_hyphenation_normalization_in_parsing(tmp_path: Path):
     assert "representative" in block.normalized_content
 
 
-def test_pdf_parser_caps_max_pages_and_huge_mediabox(monkeypatch, tmp_path: Path):
-    import pytest
-    from app.core.config import settings
+@pytest.mark.parametrize("width, height", [(float("inf"), 792), (612, float("nan"))])
+def test_pdf_parser_rejects_non_finite_mediabox_dimensions(width, height):
+    page = SimpleNamespace(rect=SimpleNamespace(width=width, height=height))
 
+    with pytest.raises(ValueError, match="invalid page dimensions"):
+        document_pdf_parser._ensure_pixmap_within_bounds(page, 0, 1.0, settings)
+
+
+def test_pdf_parser_caps_max_pages_and_huge_mediabox(monkeypatch, tmp_path: Path):
     # 1. Max pages cap
     multi_page_path = tmp_path / "too-many-pages.pdf"
     _write_text_pdf(

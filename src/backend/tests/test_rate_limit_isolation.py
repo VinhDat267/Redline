@@ -211,6 +211,38 @@ def test_get_client_ip_respects_trusted_proxy_hops(monkeypatch):
     assert auth_rate_limit.get_client_ip(req_no_client) == "unknown"
 
 
+@pytest.mark.parametrize(
+    "forwarded_host",
+    [b"invalid-host", b"x" * 600, b"fe80::1%zone"],
+    ids=["invalid", "overlong", "scoped-ipv6"],
+)
+def test_get_client_ip_falls_back_for_invalid_forwarded_address(monkeypatch, forwarded_host):
+    monkeypatch.setattr(settings, "trusted_proxy_hops", 1)
+    request = _make_request(
+        headers=[(b"x-forwarded-for", forwarded_host)],
+        client=("192.0.2.10", 443),
+    )
+
+    assert auth_rate_limit.get_client_ip(request) == "192.0.2.10"
+
+
+def test_get_client_ip_normalizes_forwarded_ipv6(monkeypatch):
+    monkeypatch.setattr(settings, "trusted_proxy_hops", 1)
+    request = _make_request(
+        headers=[(b"x-forwarded-for", b"2001:0DB8:0:0:0:0:0:1")],
+        client=("192.0.2.10", 443),
+    )
+
+    assert auth_rate_limit.get_client_ip(request) == "2001:db8::1"
+
+
+def test_get_client_ip_uses_unknown_for_invalid_socket_host(monkeypatch):
+    monkeypatch.setattr(settings, "trusted_proxy_hops", 0)
+    request = _make_request(headers=[], client=("invalid-host", 443))
+
+    assert auth_rate_limit.get_client_ip(request) == "unknown"
+
+
 def test_chat_endpoints_check_access_before_consuming_ai_rate_limit(
     client,
     auth_headers,

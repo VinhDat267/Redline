@@ -78,7 +78,12 @@ def _ensure_pixmap_within_bounds(
     parser_settings: Settings,
 ) -> None:
     rect = page.rect
-    if rect.width <= 0 or rect.height <= 0:
+    if (
+        not math.isfinite(rect.width)
+        or not math.isfinite(rect.height)
+        or rect.width <= 0
+        or rect.height <= 0
+    ):
         raise _PdfResourceLimitError(
             f"PDF page {page_index + 1} has invalid page dimensions."
         )

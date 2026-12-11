@@ -6,6 +6,12 @@ from app.core.config import BACKEND_ROOT, Settings
 REPO_ROOT = BACKEND_ROOT.parents[1]
 
 
+@pytest.mark.parametrize("environment", ["", "   "])
+def test_blank_environment_fails_closed(environment):
+    with pytest.raises(ValidationError, match="REDLINE_ENVIRONMENT must not be blank"):
+        Settings(_env_file=None, environment=environment)
+
+
 def test_non_local_environment_names_fail_closed_with_default_secret():
     for env_name in ("uat", "heroku"):
         with pytest.raises(ValidationError, match="REDLINE_AUTH_SECRET"):
