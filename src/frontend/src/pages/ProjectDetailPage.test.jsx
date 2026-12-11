@@ -407,12 +407,13 @@ describe("ProjectDetailPage", () => {
 
       if (url.endsWith("/api/v1/projects/1/members") && method === "POST") {
         const body = JSON.parse(init.body);
+        expect(body.role).toBe("reviewer");
         if (body.user_email === "existing-reviewer@example.com") {
           const createdMember = {
             id: 2,
             project_id: 1,
             user_id: 2,
-            role: "member",
+            role: "reviewer",
             joined_at: "2026-03-26T09:00:00Z",
             user_display_name: "Existing Reviewer",
             user_email: "existing-reviewer@example.com"
@@ -437,7 +438,7 @@ describe("ProjectDetailPage", () => {
           id: 91,
           project_id: 1,
           email: "future-user@example.com",
-          role: "member"
+          role: "reviewer"
         });
         invitations = [createdInvitation];
         return Promise.resolve(

@@ -143,6 +143,7 @@ describe("ContractChatPage", () => {
   beforeEach(() => {
     vi.stubGlobal("fetch", vi.fn());
     window.localStorage.clear();
+    window.sessionStorage.clear();
     Element.prototype.scrollIntoView = vi.fn();
   });
 
@@ -1096,6 +1097,9 @@ describe("ContractChatPage", () => {
     expect(await screen.findByText("The liability cap")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /stop/i }));
     expect((await screen.findAllByTestId("bubble-stopped-badge")).length).toBeGreaterThan(0);
+    expect(window.sessionStorage.getItem("redline.contractChat.partial.1.10.701")).toBeTruthy();
+    expect(window.localStorage.getItem("redline.contractChat.partial.10.701")).toBeNull();
+    expect(window.localStorage.getItem("redline.contractChat.partial.1.10.701")).toBeNull();
 
     firstRender.unmount();
     renderContractChat();
@@ -1207,8 +1211,8 @@ describe("ContractChatPage", () => {
   });
 
   test("shows session status badges and citation evidence panel", async () => {
-    window.localStorage.setItem(
-      "redline.contractChat.partial.10.702",
+    window.sessionStorage.setItem(
+      "redline.contractChat.partial.1.10.702",
       JSON.stringify({
         id: "attempt-901",
         attempt_id: 901,

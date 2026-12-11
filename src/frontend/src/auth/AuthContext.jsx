@@ -18,6 +18,7 @@ import { ACTIVE_PROJECT_CLEAR_EVENT, ACTIVE_PROJECT_STORAGE_KEY } from "../conte
 
 export const AUTH_STORAGE_KEY = "redline.week7.session";
 export const AUTH_LOGOUT_EVENT_KEY = `${AUTH_STORAGE_KEY}.logout`;
+const CONTRACT_CHAT_PARTIAL_PREFIX = "redline.contractChat.partial.";
 const AuthContext = createContext(null);
 
 function getSessionCsrfToken(value, { allowLegacyToken = false } = {}) {
@@ -98,6 +99,28 @@ function clearStoredActiveProject() {
   window.dispatchEvent(new Event(ACTIVE_PROJECT_CLEAR_EVENT));
 }
 
+function clearCachedContractChatPartials() {
+  for (const storage of [window.localStorage, window.sessionStorage]) {
+    try {
+      if (!storage) {
+        continue;
+      }
+      const keysToRemove = [];
+      for (let index = 0; index < storage.length; index += 1) {
+        const key = storage.key(index);
+        if (key && key.startsWith(CONTRACT_CHAT_PARTIAL_PREFIX)) {
+          keysToRemove.push(key);
+        }
+      }
+      for (const key of keysToRemove) {
+        storage.removeItem(key);
+      }
+    } catch {
+      // Ignore storage errors in restricted environments
+    }
+  }
+}
+
 export function AuthProvider({ children, initialSession = null }) {
   const [initialAuthState] = useState(() => {
     const normalizedInitialSession = initialSession
@@ -115,9 +138,11 @@ export function AuthProvider({ children, initialSession = null }) {
   const [isAuthReady, setIsAuthReady] = useState(initialAuthState.isAuthReady);
   const [liveInvitations, setLiveInvitations] = useState(null); // null = use session data
   const sessionCsrfRef = useRef(getSessionCsrfToken(session));
+  const sessionUserIdRef = useRef(session?.user?.id ?? null);
 
   useEffect(() => {
     sessionCsrfRef.current = getSessionCsrfToken(session);
+    sessionUserIdRef.current = session?.user?.id ?? null;
   }, [session]);
 
   useEffect(() => {
@@ -160,8 +185,12 @@ export function AuthProvider({ children, initialSession = null }) {
         }
 
         if (!sessionCsrfRef.current || sessionCsrfRef.current === storedCsrfToken) {
+          sessionCsrfRef.current = null;
+          sessionUserIdRef.current = null;
+          clearCachedContractChatPartials();
           writeStoredSession(null);
           startTransition(() => {
+            setLiveInvitations(null);
             setSession(null);
             setIsAuthReady(true);
           });
@@ -192,8 +221,12 @@ export function AuthProvider({ children, initialSession = null }) {
         return;
       }
 
+      sessionCsrfRef.current = null;
+      sessionUserIdRef.current = null;
+      clearCachedContractChatPartials();
       writeStoredSession(null);
       startTransition(() => {
+        setLiveInvitations(null);
         setSession(null);
         setIsAuthReady(true);
       });
@@ -211,9 +244,13 @@ export function AuthProvider({ children, initialSession = null }) {
       throw new Error("Invalid authentication session");
     }
 
+    sessionCsrfRef.current = getSessionCsrfToken(normalizedSession);
+    sessionUserIdRef.current = normalizedSession.user?.id ?? null;
     clearStoredActiveProject();
+    clearCachedContractChatPartials();
     writeStoredSession(normalizedSession);
     startTransition(() => {
+      setLiveInvitations(null);
       setSession(normalizedSession);
       setIsAuthReady(true);
     });
@@ -358,27 +395,37 @@ export function AuthProvider({ children, initialSession = null }) {
     if (csrfToken) {
       logoutUser(csrfToken).catch(() => { });
     }
+    sessionCsrfRef.current = null;
+    sessionUserIdRef.current = null;
     clearStoredActiveProject();
+    clearCachedContractChatPartials();
     writeStoredSession(null);
     broadcastLogout();
     startTransition(() => {
+      setLiveInvitations(null);
       setSession(null);
       setIsAuthReady(true);
     });
   }
 
   const csrfToken = getSessionCsrfToken(session);
+  const currentUserId = session?.user?.id ?? null;
 
   // Poll backend every 30s for new invitations (handles invite received after login)
   const pollInvitations = useCallback(async () => {
     if (!csrfToken) return;
+    const requestCsrfToken = csrfToken;
+    const requestUserId = currentUserId;
     try {
-      const invites = await listMyPendingInvitations(csrfToken);
+      const invites = await listMyPendingInvitations(requestCsrfToken);
+      if (sessionCsrfRef.current !== requestCsrfToken || sessionUserIdRef.current !== requestUserId) {
+        return;
+      }
       setLiveInvitations(Array.isArray(invites) ? invites : []);
     } catch {
       // silent – keep showing last known state
     }
-  }, [csrfToken]);
+  }, [csrfToken, currentUserId]);
 
   useEffect(() => {
     if (!csrfToken) return;

@@ -33,11 +33,39 @@ function getStreamStatusLabel(s) { return STREAM_STATUS_LABELS[s] ?? "Answering"
 function getStreamStatusIcon(s) { return STREAM_STATUS_ICONS[s] ?? "✍️"; }
 function isAbortError(e) { return e?.name === "AbortError" || e?.message === "Aborted"; }
 function isStreamingEnabled() { return import.meta.env.VITE_CONTRACT_CHAT_STREAMING_ENABLED !== "false"; }
-function partialKey(cId, sId) { return `redline.contractChat.partial.${cId}.${sId}`; }
+function partialKey(userId, cId, sId) {
+  if (!userId || !cId || !sId) return null;
+  return `redline.contractChat.partial.${userId}.${cId}.${sId}`;
+}
 function serializePartial(m) { return { ...m, streaming: false, stopped: Boolean(m.stopped), failed: Boolean(m.failed), updated_at: new Date().toISOString() }; }
-function readPartial(cId, sId) { try { const v = JSON.parse(window.localStorage.getItem(partialKey(cId, sId)) || "null"); return v?.role === "assistant" && v.content ? { ...v, streaming: false } : null; } catch { return null; } }
-function writePartial(cId, m) { if (m?.session_id && m.content?.trim() && (m.stopped || m.failed)) localStorage.setItem(partialKey(cId, m.session_id), JSON.stringify(serializePartial(m))); }
-function clearPartial(cId, sId) { if (sId) localStorage.removeItem(partialKey(cId, sId)); }
+function readPartial(userId, cId, sId) {
+  const key = partialKey(userId, cId, sId);
+  if (!key) return null;
+  try {
+    const v = JSON.parse(window.sessionStorage.getItem(key) || "null");
+    return v?.role === "assistant" && v.content ? { ...v, streaming: false } : null;
+  } catch {
+    return null;
+  }
+}
+function writePartial(userId, cId, m) {
+  const key = partialKey(userId, cId, m?.session_id);
+  if (!key || !m?.content?.trim() || !(m.stopped || m.failed)) return;
+  try {
+    window.sessionStorage.setItem(key, JSON.stringify(serializePartial(m)));
+  } catch {
+    // Ignore storage write errors
+  }
+}
+function clearPartial(userId, cId, sId) {
+  const key = partialKey(userId, cId, sId);
+  if (!key) return;
+  try {
+    window.sessionStorage.removeItem(key);
+  } catch {
+    // Ignore storage remove errors
+  }
+}
 function draftLabel(d) { return d?.draft_label || d?.version_label || (d?.id ? `Draft ${d.id}` : "Draft"); }
 function compareRunLabel(r) { return `${draftLabel(r?.source_version ?? r?.source_draft)} -> ${draftLabel(r?.target_version ?? r?.target_draft)}`; }
 function compareRunPairKey(r) {
@@ -156,6 +184,8 @@ export function ContractChatPage() {
   const { logout, token, user } = useAuth();
   const { contractId: rawContractId } = useParams();
   const contractId = decodeId(rawContractId);
+  const userIdRef = useRef(user?.id ?? null);
+  userIdRef.current = user?.id ?? null;
   const streamAbortRef = useRef(null);
   const activeAttemptRef = useRef(null);
   const stopRequestedRef = useRef(false);
@@ -216,7 +246,7 @@ export function ContractChatPage() {
           const msgs = await listContractChatMessages(token, contractId, latest.id);
           if (!ok) return;
           setMessages(msgs);
-          setStreamingAnswer(readPartial(contractId, latest.id));
+          setStreamingAnswer(readPartial(userIdRef.current, contractId, latest.id));
           setSelectedDraftId(c => c || String(latest.draft_id));
         }
       } catch (e) {
@@ -300,7 +330,7 @@ export function ContractChatPage() {
     setStreamingAnswer(cur => {
       if (!cur || cur.attempt_id !== attemptId) return cur;
       const next = fn(cur);
-      if (next?.stopped || next?.failed) writePartial(contractId, next);
+      if (next?.stopped || next?.failed) writePartial(userIdRef.current, contractId, next);
       return next;
     });
   }
@@ -321,7 +351,7 @@ export function ContractChatPage() {
     const aid = attempt.attempt.id;
     const ac = new AbortController();
     if (appendUserMessage) setMessages(c => [...c, attempt.user_message]);
-    clearPartial(contractId, attempt.session_id);
+    clearPartial(userIdRef.current, contractId, attempt.session_id);
     setStreamingAnswer(buildStreamAns(attempt, normalizedQuery, Number(draftId), replaceMessageId));
     streamAbortRef.current = ac; activeAttemptRef.current = aid; stopRequestedRef.current = false;
     try {
@@ -338,7 +368,7 @@ export function ContractChatPage() {
           if (event === "cancelled") updateStream(aid, c => ({ ...c, streaming: false, stopped: true, status: "cancelled", status_label: getStreamStatusLabel("cancelled") }));
           if (event === "error") updateStream(aid, c => ({ ...c, streaming: false, failed: true, status: "error", status_label: getStreamStatusLabel("error") }));
           if (event === "done") {
-            clearPartial(contractId, attempt.session_id);
+            clearPartial(userIdRef.current, contractId, attempt.session_id);
             setMessages(c => [...c, data.assistant_message]);
             setStreamingAnswer(c => c?.attempt_id === aid ? null : c);
           }
@@ -368,7 +398,7 @@ export function ContractChatPage() {
       const session = await ensureSession();
       if (!isStreamingEnabled()) {
         const ex = await sendContractChatMessage(token, contractId, session.id, { query: q });
-        clearPartial(contractId, session.id);
+        clearPartial(userIdRef.current, contractId, session.id);
         setMessages(c => [...c, ex.user_message, ex.assistant_message]);
         setQuery(""); return;
       }
@@ -419,7 +449,7 @@ export function ContractChatPage() {
         }
       }
       const msgs = await listContractChatMessages(token, contractId, sid);
-      setMessages(msgs); setStreamingAnswer(readPartial(contractId, sid)); setError("");
+      setMessages(msgs); setStreamingAnswer(readPartial(userIdRef.current, contractId, sid)); setError("");
     } catch (e) { if (e instanceof ApiError && e.status === 401) { logout(); return; } setError(e.message); }
   }
 

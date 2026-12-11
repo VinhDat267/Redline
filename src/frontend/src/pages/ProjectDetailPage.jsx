@@ -810,7 +810,7 @@ export function ProjectDetailPage() {
     setError("");
     setFeedback("");
     try {
-      const result = await createProjectMember(token, projectId, { user_email: email, role: "member" });
+      const result = await createProjectMember(token, projectId, { user_email: email, role: "reviewer" });
 
       if (result.result_type === "member_added") {
         const memberPayload = await listProjectMembers(token, projectId);

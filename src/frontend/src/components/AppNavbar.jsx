@@ -923,6 +923,7 @@ export function AppNavbar() {
         {/* Right side */}
         <div className="flex items-center gap-3">
           <NotificationBell
+            key={user?.id ?? "anon"}
             invitations={pendingProjectInvitations}
             onAccept={acceptPendingProjectInvitation}
             onDecline={declinePendingProjectInvitation}

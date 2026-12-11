@@ -427,4 +427,145 @@ describe("AuthProvider session security", () => {
     const stored = JSON.parse(window.sessionStorage.getItem(AUTH_STORAGE_KEY));
     expect(stored.user.avatar_url).toBeNull();
   });
+
+  test("clears liveInvitations and cached contract chat partials on logout and session switch", async () => {
+    function SessionIsolationProbe() {
+      const { isAuthenticated, login, logout, pendingProjectInvitations, user } = useAuth();
+
+      return (
+        <div>
+          <output data-testid="probe-auth">{isAuthenticated ? `in:${user?.id}` : "out"}</output>
+          <output data-testid="probe-invites">{JSON.stringify(pendingProjectInvitations)}</output>
+          <button
+            type="button"
+            onClick={() => login({ email: "user-a@example.com", password: "secret" })}
+          >
+            Login User A
+          </button>
+          <button
+            type="button"
+            onClick={() => login({ email: "user-b@example.com", password: "secret" })}
+          >
+            Login User B
+          </button>
+          <button type="button" onClick={logout}>
+            Logout Probe
+          </button>
+        </div>
+      );
+    }
+
+    let activeEmail = null;
+    let userBInvitesResolve;
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+
+      if (url.includes("/api/v1/auth/login") && method === "POST") {
+        const body = JSON.parse(init.body || "{}");
+        activeEmail = body.email;
+        if (body.email === "user-a@example.com") {
+          return Promise.resolve(
+            jsonResponse({
+              data: {
+                csrf_token: "csrf-user-a",
+                user: { id: 1, email: "user-a@example.com", display_name: "User A", is_active: true },
+                pending_project_invitations: []
+              }
+            })
+          );
+        }
+        return Promise.resolve(
+          jsonResponse({
+            data: {
+              csrf_token: "csrf-user-b",
+              user: { id: 2, email: "user-b@example.com", display_name: "User B", is_active: true },
+              pending_project_invitations: []
+            }
+          })
+        );
+      }
+
+      if (url.includes("/api/v1/auth/my-invitations") && method === "GET") {
+        if (activeEmail === "user-a@example.com") {
+          return Promise.resolve(
+            jsonResponse({
+              data: [
+                { id: 99, project_id: 50, project_name: "Secret Project A", role: "reviewer" }
+              ]
+            })
+          );
+        }
+        return new Promise((resolve) => {
+          userBInvitesResolve = resolve;
+        });
+      }
+
+      if (url.includes("/api/v1/auth/logout") && method === "POST") {
+        return Promise.resolve(jsonResponse({ ok: true }));
+      }
+
+      return Promise.reject(new Error(`Unhandled request: ${url} ${method}`));
+    });
+
+    render(
+      <AuthProvider>
+        <SessionIsolationProbe />
+      </AuthProvider>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /login user a/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("probe-auth")).toHaveTextContent("in:1");
+      expect(screen.getByTestId("probe-invites")).toHaveTextContent("Secret Project A");
+    });
+
+    window.localStorage.setItem("redline.contractChat.partial.1.2", "Confidential clause text");
+    window.sessionStorage.setItem("redline.contractChat.partial.1.10.2", "Confidential session text");
+
+    fireEvent.click(screen.getByRole("button", { name: /logout probe/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("probe-auth")).toHaveTextContent("out");
+    });
+
+    expect(screen.getByTestId("probe-invites")).not.toHaveTextContent("Secret Project A");
+    expect(window.localStorage.getItem("redline.contractChat.partial.1.2")).toBeNull();
+    expect(window.sessionStorage.getItem("redline.contractChat.partial.1.10.2")).toBeNull();
+
+    // Log in User B while User B's invitation poll is still pending: User A's invite must not leak
+    fireEvent.click(screen.getByRole("button", { name: /login user b/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("probe-auth")).toHaveTextContent("in:2");
+    });
+    expect(screen.getByTestId("probe-invites")).not.toHaveTextContent("Secret Project A");
+
+    await act(async () => {
+      userBInvitesResolve?.(jsonResponse([]));
+    });
+
+    // Also verify direct session switch (User A -> User B without explicit logout)
+    fireEvent.click(screen.getByRole("button", { name: /login user a/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("probe-auth")).toHaveTextContent("in:1");
+      expect(screen.getByTestId("probe-invites")).toHaveTextContent("Secret Project A");
+    });
+
+    window.localStorage.setItem("redline.contractChat.partial.1.2", "Confidential clause text");
+    window.sessionStorage.setItem("redline.contractChat.partial.1.10.2", "Confidential session text");
+
+    fireEvent.click(screen.getByRole("button", { name: /login user b/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("probe-auth")).toHaveTextContent("in:2");
+    });
+
+    expect(screen.getByTestId("probe-invites")).not.toHaveTextContent("Secret Project A");
+    expect(window.localStorage.getItem("redline.contractChat.partial.1.2")).toBeNull();
+    expect(window.sessionStorage.getItem("redline.contractChat.partial.1.10.2")).toBeNull();
+
+    await act(async () => {
+      userBInvitesResolve?.(jsonResponse([]));
+    });
+  });
 });
