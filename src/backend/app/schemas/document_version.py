@@ -2,7 +2,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
-from app.schemas.common import ReadModel
+from app.schemas.common import ReadModel, normalize_label
 
 
 class DocumentVersionUpdate(BaseModel):
@@ -16,12 +16,7 @@ class DocumentVersionUpdate(BaseModel):
     def normalize_version_label(cls, value: str | None) -> str | None:
         if value is None:
             return None
-        normalized = value.strip()
-        if not normalized:
-            raise ValueError("Version label is required")
-        if len(normalized) > 100:
-            raise ValueError("Version label must be 100 characters or fewer")
-        return normalized
+        return normalize_label(value, label_name="Version label")
 
 
 class DocumentVersionRead(ReadModel):

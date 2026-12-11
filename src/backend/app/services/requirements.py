@@ -40,6 +40,11 @@ def create_requirement(session: Session, project_id: int, payload: RequirementCr
 
 def update_requirement(session: Session, requirement: Requirement, payload: RequirementUpdate) -> Requirement:
     updates = payload.model_dump(exclude_unset=True)
+    if "title" in updates and updates["title"] is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Title cannot be null",
+        )
     for field_name, value in updates.items():
         setattr(requirement, field_name, value)
     session.add(requirement)

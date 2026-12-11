@@ -2056,6 +2056,31 @@ def test_partial_patch_contract_and_draft_preserve_omitted_fields(client, auth_h
     )
     assert null_label_response.status_code == 422
 
+    for invalid_label in ("   ", "", "x" * 101):
+        invalid_label_response = client.patch(
+            f"/api/v1/contract-drafts/{draft_id}",
+            json={"draft_label": invalid_label},
+            headers=auth_headers,
+        )
+        assert invalid_label_response.status_code == 422
+
+    persisted_draft_response = client.get(
+        f"/api/v1/contract-drafts/{draft_id}",
+        headers=auth_headers,
+    )
+    assert persisted_draft_response.status_code == 200
+    assert persisted_draft_response.json()["data"]["draft_label"] == "v1.1"
+    assert persisted_draft_response.json()["data"]["notes"] == "Updated draft notes"
+
+    trimmed_label_response = client.patch(
+        f"/api/v1/contract-drafts/{draft_id}",
+        json={"draft_label": "  v1.2  "},
+        headers=auth_headers,
+    )
+    assert trimmed_label_response.status_code == 200
+    assert trimmed_label_response.json()["data"]["draft_label"] == "v1.2"
+    assert trimmed_label_response.json()["data"]["notes"] == "Updated draft notes"
+
 
 def test_export_review_report_supports_vietnamese_and_blocks_header_injection(client, auth_headers):
     from urllib.parse import unquote
