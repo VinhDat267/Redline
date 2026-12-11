@@ -456,10 +456,10 @@ def create_contract_chat_attempt(
     database: Session = Depends(get_db_session),
 ):
     _ensure_contract_chat_streaming_enabled()
-    ai_rate_limit.enforce_ai_chat_attempt_rate_limit(database, current_user.id)
     contract = project_access_service.ensure_document_access_or_404(database, contract_id, current_user.id)
     chat_session = contract_chat_service.get_chat_session_or_404(database, chat_session_id)
     draft = project_access_service.ensure_document_version_access_or_404(database, payload.draft_id, current_user.id)
+    ai_rate_limit.enforce_ai_chat_attempt_rate_limit(database, current_user.id)
     contract_chat_service.ensure_chat_session_compare_run_is_current(database, chat_session)
     result, created = contract_chat_attempt_service.create_attempt(
         database,
@@ -566,9 +566,9 @@ def create_contract_chat_message(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    ai_rate_limit.enforce_ai_chat_rate_limit(database, current_user.id)
     contract = project_access_service.ensure_document_access_or_404(database, contract_id, current_user.id)
     chat_session = contract_chat_service.get_chat_session_or_404(database, chat_session_id)
+    ai_rate_limit.enforce_ai_chat_rate_limit(database, current_user.id)
     exchange = contract_chat_service.create_chat_exchange(
         database,
         contract=contract,
@@ -595,9 +595,9 @@ def stream_contract_chat_message(
     database: Session = Depends(get_db_session),
 ):
     _ensure_contract_chat_streaming_enabled()
-    ai_rate_limit.enforce_ai_chat_rate_limit(database, current_user.id)
     contract = project_access_service.ensure_document_access_or_404(database, contract_id, current_user.id)
     chat_session = contract_chat_service.get_chat_session_or_404(database, chat_session_id)
+    ai_rate_limit.enforce_ai_chat_rate_limit(database, current_user.id)
     answer = contract_chat_service.generate_chat_answer(
         database,
         contract=contract,

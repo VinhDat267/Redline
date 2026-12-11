@@ -1,28 +1,34 @@
 import hashlib
 import hmac
-from time import time
-from typing import Iterable
 
 from fastapi import HTTPException, Request, status
-from sqlalchemy import delete, select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.models.auth_rate_limit_bucket import AuthRateLimitBucket
+from app.services.rate_limit_store import hit_rate_limit_buckets
 
 
 AUTH_RATE_LIMIT_MESSAGE = "Too many authentication attempts. Try again later."
 
 
 def get_client_ip(request: Request) -> str:
+    trusted_hops = settings.trusted_proxy_hops
+    if trusted_hops > 0:
+        forwarded_for = request.headers.get("x-forwarded-for")
+        if forwarded_for:
+            parts = [part.strip() for part in forwarded_for.split(",") if part.strip()]
+            if parts:
+                if len(parts) >= trusted_hops:
+                    return parts[-trusted_hops]
+                return parts[0]
+
     if request.client and request.client.host:
         return request.client.host
     return "unknown"
 
 
 def enforce_password_login_rate_limit(session: Session, client_ip: str, email: str) -> None:
-    retry_after = _hit_database_rate_limit(
+    retry_after = hit_rate_limit_buckets(
         session,
         (
             f"auth:login:ip:{client_ip}",
@@ -35,7 +41,7 @@ def enforce_password_login_rate_limit(session: Session, client_ip: str, email: s
 
 
 def enforce_register_rate_limit(session: Session, client_ip: str, email: str) -> None:
-    retry_after = _hit_database_rate_limit(
+    retry_after = hit_rate_limit_buckets(
         session,
         (
             f"auth:register:ip:{client_ip}",
@@ -48,7 +54,7 @@ def enforce_register_rate_limit(session: Session, client_ip: str, email: str) ->
 
 
 def enforce_password_change_rate_limit(session: Session, client_ip: str, user_id: int) -> None:
-    retry_after = _hit_database_rate_limit(
+    retry_after = hit_rate_limit_buckets(
         session,
         (
             f"auth:password-change:user:{user_id}",
@@ -61,7 +67,7 @@ def enforce_password_change_rate_limit(session: Session, client_ip: str, user_id
 
 
 def enforce_google_login_rate_limit(session: Session, client_ip: str) -> None:
-    retry_after = _hit_database_rate_limit(
+    retry_after = hit_rate_limit_buckets(
         session,
         (f"auth:google:ip:{client_ip}",),
         max_attempts=settings.auth_google_rate_limit_max_attempts,
@@ -71,7 +77,7 @@ def enforce_google_login_rate_limit(session: Session, client_ip: str) -> None:
 
 
 def enforce_avatar_upload_rate_limit(session: Session, client_ip: str, user_id: int) -> None:
-    retry_after = _hit_database_rate_limit(
+    retry_after = hit_rate_limit_buckets(
         session,
         (
             f"auth:avatar-upload:user:{user_id}",
@@ -94,80 +100,6 @@ def _email_bucket_key(scope: str, email: str) -> str:
         hashlib.sha256,
     ).hexdigest()
     return f"{scope}:email-hmac-sha256:{digest}"
-
-
-def _hit_database_rate_limit(
-    session: Session,
-    keys: Iterable[str],
-    *,
-    max_attempts: int,
-    window_seconds: int,
-    retry_on_integrity_error: bool = True,
-) -> int | None:
-    limit = max(1, int(max_attempts))
-    window = max(1, int(window_seconds))
-    now_epoch = int(time())
-    window_start = now_epoch - (now_epoch % window)
-    key_list = list(keys)
-    if not key_list:
-        return None
-
-    try:
-        session.execute(
-            delete(AuthRateLimitBucket).where(
-                AuthRateLimitBucket.window_start_epoch < window_start - window
-            )
-        )
-
-        buckets: list[tuple[str, AuthRateLimitBucket | None]] = []
-        retry_after = 0
-        for key in key_list:
-            bucket = session.scalar(
-                select(AuthRateLimitBucket)
-                .where(AuthRateLimitBucket.bucket_key == key)
-                .with_for_update()
-            )
-            if bucket is not None and bucket.window_start_epoch != window_start:
-                bucket.window_start_epoch = window_start
-                bucket.attempt_count = 0
-                bucket.updated_at_epoch = now_epoch
-
-            if bucket is not None and bucket.attempt_count >= limit:
-                retry_after = max(retry_after, window - (now_epoch - bucket.window_start_epoch))
-
-            buckets.append((key, bucket))
-
-        if retry_after > 0:
-            return max(1, retry_after)
-
-        for key, bucket in buckets:
-            if bucket is None:
-                session.add(
-                    AuthRateLimitBucket(
-                        bucket_key=key,
-                        window_start_epoch=window_start,
-                        attempt_count=1,
-                        updated_at_epoch=now_epoch,
-                    )
-                )
-            else:
-                bucket.attempt_count += 1
-                bucket.updated_at_epoch = now_epoch
-
-        session.commit()
-    except IntegrityError:
-        session.rollback()
-        if not retry_on_integrity_error:
-            raise
-        return _hit_database_rate_limit(
-            session,
-            key_list,
-            max_attempts=max_attempts,
-            window_seconds=window_seconds,
-            retry_on_integrity_error=False,
-        )
-
-    return None
 
 
 def _raise_if_limited(retry_after: int | None) -> None:
