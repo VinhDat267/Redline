@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import func, select, text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from app.core.config import settings
 from app.core.vector_config import EMBEDDING_DIMENSIONS
@@ -66,51 +67,89 @@ def reembed_document_blocks(
     limit: int | None = None,
     dry_run: bool = False,
     allow_fallback: bool = False,
+    should_cancel: Callable[[], bool] | None = None,
 ) -> ReembedSummary:
     provider = rag_service.configured_embedding_provider_name()
+    uses_postgres = rag_service._session_uses_postgres(session)
     query = select(DocumentBlock).order_by(DocumentBlock.id)
     if not force:
         query = query.where(
-            (DocumentBlock.embedding_provider.is_(None))
-            | (DocumentBlock.embedding_vector.is_(None))
-            | (DocumentBlock.embedding_vector_json.is_(None))
-            | (DocumentBlock.embedding_provider != provider)
+            rag_service.stale_block_filter(provider, uses_postgres=uses_postgres)
+        )
+        if uses_postgres:
+            query = query.options(defer(DocumentBlock.embedding_vector_json))
+    else:
+        query = query.options(
+            defer(DocumentBlock.embedding_vector),
+            defer(DocumentBlock.embedding_vector_json),
         )
     if limit is not None:
         query = query.limit(limit)
 
     scanned = updated = skipped = failed = 0
     errors: list[str] = []
+    pending_blocks: list[DocumentBlock] = []
 
     for block in session.scalars(query):
         scanned += 1
-        if not force and _block_has_current_embedding(block, provider):
+        if not force and rag_service.block_has_current_embedding(
+            block,
+            provider,
+            require_vector_json=not uses_postgres,
+        ):
             skipped += 1
             continue
+        pending_blocks.append(block)
 
+    for batch in rag_service.iter_embedding_batches(pending_blocks):
+        if should_cancel is not None and should_cancel():
+            raise rag_service.RetrievalCancelled()
+        texts = [rag_service.block_embedding_text(block) for block in batch]
         try:
-            next_provider, vector, vector_json = rag_service.build_block_embedding_payload(block)
+            payloads = rag_service.build_text_embedding_payloads(texts)
         except Exception as exc:  # pragma: no cover - exact provider failures vary by HTTP client
-            failed += 1
-            errors.append(f"block {block.id}: {exc}")
+            for block in batch:
+                failed += 1
+                errors.append(f"block {block.id}: {exc}")
             continue
 
-        if next_provider != provider and not allow_fallback:
-            failed += 1
-            errors.append(
-                f"block {block.id}: embedding provider returned {next_provider}, expected {provider}"
-            )
+        if len(payloads) != len(batch):
+            for block in batch:
+                failed += 1
+                errors.append(
+                    f"block {block.id}: embedding batch returned {len(payloads)} items, expected {len(batch)}"
+                )
             continue
 
-        updated += 1
-        if dry_run:
-            continue
+        for block, (next_provider, vector, vector_json) in zip(batch, payloads, strict=True):
+            if next_provider != provider:
+                has_remote_embedding = (
+                    block.embedding_provider is not None
+                    and block.embedding_provider != "local-hash"
+                )
+                if not allow_fallback or (
+                    provider != "local-hash"
+                    and next_provider == "local-hash"
+                    and has_remote_embedding
+                ):
+                    failed += 1
+                    errors.append(
+                        f"block {block.id}: embedding provider returned {next_provider}, expected {provider}"
+                    )
+                    continue
 
-        block.embedding_provider = next_provider
-        block.embedding_vector = vector
-        block.embedding_vector_json = vector_json
-        block.embedding_generated_at = datetime.now(UTC).replace(tzinfo=None)
-        session.add(block)
+            updated += 1
+            if dry_run:
+                continue
+
+            block.embedding_provider = next_provider
+            block.embedding_vector = vector
+            block.embedding_vector_json = None if uses_postgres else vector_json
+            block.embedding_generated_at = datetime.now(UTC).replace(tzinfo=None)
+            session.add(block)
+
+    if should_cancel is not None and should_cancel():
+        raise rag_service.RetrievalCancelled()
 
     if not dry_run:
         session.commit()
@@ -128,14 +167,19 @@ def reembed_document_blocks(
 
 def collect_rag_health(session: Session) -> RagHealthReport:
     provider = rag_service.configured_embedding_provider_name()
+    uses_postgres = rag_service._session_uses_postgres(session)
     provider_counts = _provider_counts(session)
     total_block_count = sum(provider_counts.values())
-    stale_block_count = sum(
-        count
-        for counted_provider, count in provider_counts.items()
-        if counted_provider != provider
+    stale_block_count = int(
+        session.scalar(
+            select(func.count(DocumentBlock.id)).where(
+                rag_service.stale_block_filter(provider, uses_postgres=uses_postgres)
+            )
+        )
+        or 0
     )
-    dialect_name = session.get_bind().dialect.name
+    bind = session.get_bind()
+    dialect_name = bind.dialect.name if bind is not None else "unknown"
     pgvector_dimensions = _pgvector_dimensions(session) if dialect_name == "postgresql" else None
     pgvector_dimensions_ok = (
         pgvector_dimensions == EMBEDDING_DIMENSIONS if pgvector_dimensions is not None else None
@@ -167,14 +211,6 @@ def collect_rag_health(session: Session) -> RagHealthReport:
         provider_counts=provider_counts,
         total_block_count=total_block_count,
         stale_block_count=stale_block_count,
-    )
-
-
-def _block_has_current_embedding(block: DocumentBlock, provider: str) -> bool:
-    return (
-        block.embedding_provider == provider
-        and block.embedding_vector is not None
-        and block.embedding_vector_json is not None
     )
 
 

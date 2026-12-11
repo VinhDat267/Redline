@@ -300,7 +300,11 @@ def parse_document_version(
                 normalized_content=draft_block.normalized_content,
                 embedding_provider=embedding_provider,
                 embedding_vector=embedding_vector,
-                embedding_vector_json=embedding_vector_json,
+                embedding_vector_json=(
+                    None
+                    if rag_service._session_uses_postgres(session)
+                    else embedding_vector_json
+                ),
                 embedding_generated_at=utcnow() if embedding_provider is not None else None,
             )
             session.add(block)
