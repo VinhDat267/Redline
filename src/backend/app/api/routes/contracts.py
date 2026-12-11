@@ -1,11 +1,12 @@
 import json
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, status
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user, get_db_session
 from app.core.config import settings
+from app.core.database import SessionLocal
 from app.models import User
 from app.schemas.contract import (
     ChatAttemptCreate,
@@ -534,6 +535,7 @@ def cancel_contract_chat_attempt(
 
 @router.post("/contracts/{contract_id}/chat/sessions/{chat_session_id}/attempts/{attempt_id}/stream")
 def stream_contract_chat_attempt(
+    request: Request,
     contract_id: int,
     chat_session_id: int,
     attempt_id: int,
@@ -547,14 +549,28 @@ def stream_contract_chat_attempt(
     if chat_session.contract_id != contract.id or attempt.session_id != chat_session.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="This chat message could not be found.")
     contract_chat_attempt_service.ensure_attempt_can_stream(attempt)
+    if attempt.status != "cancelled":
+        claimed_attempt = contract_chat_attempt_service.claim_attempt_for_streaming(database, attempt_id=attempt.id)
+        target_attempt_id = claimed_attempt.id
+    else:
+        target_attempt_id = attempt.id
+    target_contract_id = contract.id
+    target_session_id = chat_session.id
+    # Release request-scoped DB session/connection before StreamingResponse runs.
+    database.close()
+    session_factory = getattr(request.app.state, "session_factory", None) or SessionLocal
     return StreamingResponse(
         contract_chat_stream_service.stream_attempt(
-            database,
-            contract=contract,
-            chat_session=chat_session,
-            attempt=attempt,
+            session_factory,
+            contract_id=target_contract_id,
+            chat_session_id=target_session_id,
+            attempt_id=target_attempt_id,
         ),
         media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
     )
 
 

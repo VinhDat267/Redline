@@ -1704,30 +1704,32 @@ def test_contract_chat_attempt_stream_honors_cancel_after_citations_before_persi
     )
     attempt_id = create_response.json()["data"]["attempt"]["id"]
 
-    with session_factory() as session:
-        contract = session.get(Document, setup["contract_id"])
-        chat_session = session.get(ChatSession, setup["session_id"])
-        attempt = session.get(ChatAttempt, attempt_id)
-        stream = contract_chat_stream.stream_attempt(
-            session,
-            contract=contract,
-            chat_session=chat_session,
-            attempt=attempt,
-        )
+    stream = contract_chat_stream.stream_attempt(
+        session_factory,
+        contract_id=setup["contract_id"],
+        chat_session_id=setup["session_id"],
+        attempt_id=attempt_id,
+    )
 
+    try:
         for event in stream:
             if event.startswith("event: citations"):
-                contract_chat_attempts.cancel_attempt(
-                    session,
-                    contract=contract,
-                    chat_session=chat_session,
-                    attempt_id=attempt_id,
-                )
+                with session_factory() as session:
+                    contract = session.get(Document, setup["contract_id"])
+                    chat_session = session.get(ChatSession, setup["session_id"])
+                    contract_chat_attempts.cancel_attempt(
+                        session,
+                        contract=contract,
+                        chat_session=chat_session,
+                        attempt_id=attempt_id,
+                    )
                 next_event = next(stream)
                 assert next_event.startswith("event: cancelled")
                 break
         else:
             raise AssertionError("stream did not emit citations before completion")
+    finally:
+        stream.close()
 
     messages_response = client.get(
         f"/api/v1/contracts/{setup['contract_id']}/chat/sessions/{setup['session_id']}/messages",
