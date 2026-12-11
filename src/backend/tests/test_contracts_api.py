@@ -1962,3 +1962,198 @@ def test_compare_overview_intent_distinguishes_generic_and_topic_specific_questi
     assert contract_chat._is_compare_overview_query("What changed between the two drafts?") is True
     assert contract_chat._is_compare_overview_query("Summarize the key changes.") is True
     assert contract_chat._is_compare_overview_query("What changed about payment terms?") is False
+
+
+def test_partial_patch_contract_and_draft_preserve_omitted_fields(client, auth_headers):
+    project_response = client.post(
+        "/api/v1/projects",
+        json={"name": "Partial Patch Project", "description": "Preserve omitted fields"},
+        headers=auth_headers,
+    )
+    assert project_response.status_code == 201
+    project_id = project_response.json()["data"]["id"]
+
+    contract_response = client.post(
+        f"/api/v1/projects/{project_id}/contracts",
+        json={
+            "title": "Master Services Agreement",
+            "contract_type": "MSA",
+            "description": "Original contract description",
+        },
+        headers=auth_headers,
+    )
+    assert contract_response.status_code == 201
+    contract_id = contract_response.json()["data"]["id"]
+
+    patch_desc_response = client.patch(
+        f"/api/v1/contracts/{contract_id}",
+        json={"description": "Updated contract description"},
+        headers=auth_headers,
+    )
+    assert patch_desc_response.status_code == 200
+    patched_contract = patch_desc_response.json()["data"]
+    assert patched_contract["title"] == "Master Services Agreement"
+    assert patched_contract["contract_type"] == "MSA"
+    assert patched_contract["description"] == "Updated contract description"
+
+    patch_title_response = client.patch(
+        f"/api/v1/contracts/{contract_id}",
+        json={"title": "Amended MSA"},
+        headers=auth_headers,
+    )
+    assert patch_title_response.status_code == 200
+    patched_contract_2 = patch_title_response.json()["data"]
+    assert patched_contract_2["title"] == "Amended MSA"
+    assert patched_contract_2["contract_type"] == "MSA"
+    assert patched_contract_2["description"] == "Updated contract description"
+
+    null_title_response = client.patch(
+        f"/api/v1/contracts/{contract_id}",
+        json={"title": None},
+        headers=auth_headers,
+    )
+    assert null_title_response.status_code == 422
+
+    draft_response = client.post(
+        f"/api/v1/contracts/{contract_id}/drafts",
+        files={
+            "file": (
+                "partial-patch.docx",
+                _build_contract_docx([("Clause 1", "Heading 1"), ("Payment due in 30 days.", None)]),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+        data={"draft_label": "v1.0", "notes": "Original draft notes"},
+        headers=auth_headers,
+    )
+    assert draft_response.status_code == 201
+    draft_id = draft_response.json()["data"]["id"]
+
+    patch_notes_response = client.patch(
+        f"/api/v1/contract-drafts/{draft_id}",
+        json={"notes": "Updated draft notes"},
+        headers=auth_headers,
+    )
+    assert patch_notes_response.status_code == 200
+    patched_draft = patch_notes_response.json()["data"]
+    assert patched_draft["draft_label"] == "v1.0"
+    assert patched_draft["notes"] == "Updated draft notes"
+
+    patch_label_response = client.patch(
+        f"/api/v1/contract-drafts/{draft_id}",
+        json={"draft_label": "v1.1"},
+        headers=auth_headers,
+    )
+    assert patch_label_response.status_code == 200
+    patched_draft_2 = patch_label_response.json()["data"]
+    assert patched_draft_2["draft_label"] == "v1.1"
+    assert patched_draft_2["notes"] == "Updated draft notes"
+
+    null_label_response = client.patch(
+        f"/api/v1/contract-drafts/{draft_id}",
+        json={"draft_label": None},
+        headers=auth_headers,
+    )
+    assert null_label_response.status_code == 422
+
+
+def test_export_review_report_supports_vietnamese_and_blocks_header_injection(client, auth_headers):
+    from urllib.parse import unquote
+
+    project_response = client.post(
+        "/api/v1/projects",
+        json={"name": "Export Header Security", "description": "Vietnamese and header injection"},
+        headers=auth_headers,
+    )
+    assert project_response.status_code == 201
+    project_id = project_response.json()["data"]["id"]
+
+    contract_response = client.post(
+        f"/api/v1/projects/{project_id}/contracts",
+        json={
+            "title": "Hợp đồng thuê mặt bằng",
+            "contract_type": "Lease",
+            "description": "Vietnamese contract title",
+        },
+        headers=auth_headers,
+    )
+    assert contract_response.status_code == 201
+    contract_id = contract_response.json()["data"]["id"]
+
+    source_label = 'v1"; filename*=UTF-8\'\'evil.exe; x="'
+    target_label = "v2\r\nX-Injected: evil"
+
+    source_draft_response = client.post(
+        f"/api/v1/contracts/{contract_id}/drafts",
+        files={
+            "file": (
+                "lease-v1.docx",
+                _build_contract_docx([("Điều 1", "Heading 1"), ("Giá thuê là 10 triệu.", None)]),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+        data={"draft_label": source_label},
+        headers=auth_headers,
+    )
+    assert source_draft_response.status_code == 201
+    source_draft_id = source_draft_response.json()["data"]["id"]
+
+    target_draft_response = client.post(
+        f"/api/v1/contracts/{contract_id}/drafts",
+        files={
+            "file": (
+                "lease-v2.docx",
+                _build_contract_docx([("Điều 1", "Heading 1"), ("Giá thuê là 12 triệu.", None)]),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+        data={"draft_label": target_label},
+        headers=auth_headers,
+    )
+    assert target_draft_response.status_code == 201
+    target_draft_id = target_draft_response.json()["data"]["id"]
+
+    assert client.post(f"/api/v1/contract-drafts/{source_draft_id}/parse", headers=auth_headers).status_code == 200
+    assert client.post(f"/api/v1/contract-drafts/{target_draft_id}/parse", headers=auth_headers).status_code == 200
+
+    compare_response = client.post(
+        f"/api/v1/contracts/{contract_id}/compare-runs",
+        json={"source_draft_id": source_draft_id, "target_draft_id": target_draft_id},
+        headers=auth_headers,
+    )
+    assert compare_response.status_code == 201
+    compare_run_id = compare_response.json()["data"]["id"]
+
+    export_response = client.get(
+        f"/api/v1/contract-compare-runs/{compare_run_id}/export-review-report",
+        headers=auth_headers,
+    )
+    assert export_response.status_code == 200
+    content_disposition = export_response.headers["content-disposition"]
+    assert "\r" not in content_disposition
+    assert "\n" not in content_disposition
+    assert "\nX-Injected" not in content_disposition
+    assert "X-Injected:" not in content_disposition
+    assert "filename*=UTF-8''evil.exe" not in content_disposition
+    assert content_disposition.count('filename="') == 1
+    assert content_disposition.count("filename*=UTF-8''") == 1
+    ascii_part = content_disposition.split('filename="', 1)[1].split('"', 1)[0]
+    assert ascii_part.endswith(".docx")
+    assert all(ch.isascii() and (ch.isalnum() or ch in "._-") for ch in ascii_part)
+    utf8_part = content_disposition.split("filename*=UTF-8''", 1)[1]
+    assert "Hợp_đồng_thuê_mặt_bằng" in unquote(utf8_part)
+    assert utf8_part.endswith(".docx")
+
+    # Direct helper check against CRLF and parameter injection
+    from app.services.review_export import build_content_disposition
+
+    header = build_content_disposition('Report Tiếng Việt"; filename*=UTF-8\'\'evil.exe\r\nX-Evil: 1.docx')
+    assert "\r" not in header
+    assert "\n" not in header
+    assert header.count('filename="') == 1
+    assert header.count("filename*=UTF-8''") == 1
+    assert header.endswith(".docx")
+
+    docx_file = DocxDocument(BytesIO(export_response.content))
+    full_text = "\n".join(p.text for p in docx_file.paragraphs)
+    assert "Hợp đồng thuê mặt bằng" in full_text

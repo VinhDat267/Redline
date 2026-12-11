@@ -103,7 +103,7 @@ class ChangeItemUpdate(BaseModel):
     @classmethod
     def normalize_review_status(cls, value):
         if value is None:
-            return None
+            raise ValueError("review_status cannot be null")
         return str(value).strip().lower()
 
 
@@ -215,7 +215,7 @@ class CompareRunAISummaryResponse(BaseModel):
 
 
 class CompareRunDocxExportRequest(BaseModel):
-    summary_text: str | None = None
+    summary_text: str | None = Field(default=None, max_length=50_000)
 
 
 class LinkedRequirementCreate(BaseModel):

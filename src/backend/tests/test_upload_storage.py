@@ -101,3 +101,22 @@ def test_object_avatar_route_redirects_to_public_storage_url(monkeypatch):
 
     assert response.status_code == 307
     assert response.headers["location"] == "https://cdn.example.test/redline/avatars/user-1/avatar.webp"
+
+
+def test_store_bytes_omits_none_content_type_in_object_storage(monkeypatch):
+    recorded_kwargs: list[dict[str, object]] = []
+
+    class StrictObjectClient:
+        def put_object(self, **kwargs):
+            if "ContentType" in kwargs and kwargs["ContentType"] is None:
+                raise TypeError("ParamValidationError: ContentType must not be None")
+            recorded_kwargs.append(kwargs)
+
+    monkeypatch.setattr(settings, "upload_storage_backend", "object", raising=False)
+    monkeypatch.setattr(settings, "object_storage_bucket", "redline-test", raising=False)
+    monkeypatch.setattr(upload_storage, "_build_object_storage_client", lambda: StrictObjectClient())
+
+    stored_path = upload_storage.store_bytes("document-1/test.docx", b"PK\x03\x04test", content_type=None)
+    assert stored_path == "document-1/test.docx"
+    assert len(recorded_kwargs) == 1
+    assert "ContentType" not in recorded_kwargs[0]

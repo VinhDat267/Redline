@@ -2,7 +2,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import Document, Project, ProjectMember, User
+from app.models import Document, DocumentVersion, Project, ProjectMember, User
 from app.schemas.project import ProjectCreate, ProjectUpdate
 from app.schemas.project_member import ProjectMemberCreate, ProjectMemberUpdate
 from app.services import auth as auth_service
@@ -11,6 +11,7 @@ from app.services import notifications as notification_service
 from app.services import project_access as project_access_service
 from app.services import project_invitations as project_invitation_service
 from app.services.notifications import NOTIF_PROJECT_INVITE, NOTIF_PROJECT_REMOVED
+from app.services.upload_storage import delete_stored_upload
 
 
 def list_projects(session: Session, user_id: int) -> list[Project]:
@@ -53,6 +54,11 @@ def create_project(session: Session, payload: ProjectCreate, owner_user_id: int)
 
 def update_project(session: Session, project: Project, payload: ProjectUpdate) -> Project:
     updates = payload.model_dump(exclude_unset=True)
+    if "name" in updates and updates["name"] is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Project name cannot be null",
+        )
     for field_name, value in updates.items():
         setattr(project, field_name, value)
     session.add(project)
@@ -62,8 +68,25 @@ def update_project(session: Session, project: Project, payload: ProjectUpdate) -
 
 
 def delete_project(session: Session, project: Project) -> None:
+    stored_paths = list(
+        dict.fromkeys(
+            file_path
+            for file_path in session.scalars(
+                select(DocumentVersion.file_path)
+                .join(Document, Document.id == DocumentVersion.document_id)
+                .where(Document.project_id == project.id)
+            )
+            if file_path
+        )
+    )
     session.delete(project)
-    session.commit()
+    try:
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    for stored_path in stored_paths:
+        delete_stored_upload(stored_path)
 
 
 def list_project_members(session: Session, project_id: int) -> list[ProjectMember]:

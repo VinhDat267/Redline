@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import os
 import re
 from collections import Counter
@@ -20,6 +21,7 @@ from app.services.document_parser import (
     build_block_key,
     normalize_content,
 )
+from app.services.review_export import sanitize_xml_text
 
 
 _TOKEN_RE = re.compile(r"\w+", re.UNICODE)
@@ -57,11 +59,36 @@ _LIGATURES_MAP = {
 def _clean_pdf_text(text: str) -> str:
     if not text:
         return text
+    text = sanitize_xml_text(text)
     for lig, rep in _LIGATURES_MAP.items():
         text = text.replace(lig, rep)
     # Ghép từ gạch nối xuống dòng (ví dụ: "represen-\ntative" -> "representative")
     text = re.sub(r"(\w+)-\s*\r?\n\s*(\w+)", r"\1\2", text)
     return text
+
+
+class _PdfResourceLimitError(ValueError):
+    """Raised when a PDF exceeds parser safety/resource limits."""
+
+
+def _ensure_pixmap_within_bounds(
+    page,
+    page_index: int,
+    zoom: float,
+    parser_settings: Settings,
+) -> None:
+    rect = page.rect
+    if rect.width <= 0 or rect.height <= 0:
+        raise _PdfResourceLimitError(
+            f"PDF page {page_index + 1} has invalid page dimensions."
+        )
+    estimated_width = math.ceil(rect.width * zoom)
+    estimated_height = math.ceil(rect.height * zoom)
+    estimated_pixels = estimated_width * estimated_height
+    if estimated_pixels > parser_settings.pdf_max_pixmap_pixels:
+        raise _PdfResourceLimitError(
+            f"PDF page {page_index + 1} pixmap exceeds maximum allowed pixels ({parser_settings.pdf_max_pixmap_pixels})."
+        )
 
 
 @dataclass(slots=True)
@@ -175,17 +202,23 @@ def build_pdf_document_draft(
     except Exception as exc:  # pragma: no cover - library-specific failure surface
         raise ValueError("Unable to open .pdf file") from exc
 
-    if pdf_document.is_encrypted:
-        raise ValueError("PDF is password-protected and cannot be parsed.")
-
     diagnostics: list[ParserDiagnostic] = []
     warnings: list[str] = []
     pages: list[_PageText] = []
     extraction_modes_by_page: dict[int, str] = {}
+    ocr_attempted_pages = 0
 
     try:
+        if pdf_document.is_encrypted:
+            raise ValueError("PDF is password-protected and cannot be parsed.")
+        if pdf_document.page_count > parser_settings.pdf_max_pages:
+            raise _PdfResourceLimitError(
+                f"PDF exceeds maximum supported page count ({parser_settings.pdf_max_pages} pages)."
+            )
+
         for page_index, page in enumerate(pdf_document):
             page_number = page_index + 1
+            _ensure_pixmap_within_bounds(page, page_index, 1.0, parser_settings)
             native_text = page.get_text("text") or ""
             if _text_layer_is_reliable(native_text, parser_settings):
                 pages.append(
@@ -218,8 +251,16 @@ def build_pdf_document_draft(
                 extraction_modes_by_page[page_number] = "failed"
                 continue
 
+            ocr_attempted_pages += 1
+            if ocr_attempted_pages > parser_settings.pdf_max_ocr_pages:
+                raise _PdfResourceLimitError(
+                    f"PDF exceeds maximum OCR page limit ({parser_settings.pdf_max_ocr_pages} pages)."
+                )
+
             try:
                 ocr_result = run_ocr_for_page(page, page_index, parser_settings)
+            except _PdfResourceLimitError:
+                raise
             except Exception as exc:  # pragma: no cover - depends on local Tesseract
                 diagnostics.append(
                     ParserDiagnostic(
@@ -389,12 +430,14 @@ def run_ocr_for_page(
 
     dpi = parser_settings.pdf_ocr_dpi
     zoom = dpi / 72
+    _ensure_pixmap_within_bounds(page, page_index, zoom, parser_settings)
     pixmap = page.get_pixmap(matrix=fitz.Matrix(zoom, zoom), alpha=False)
     with Image.open(BytesIO(pixmap.tobytes("png"))) as image:
         data = pytesseract.image_to_data(
             image,
             lang=parser_settings.pdf_ocr_languages,
             output_type=pytesseract.Output.DICT,
+            timeout=parser_settings.pdf_ocr_page_timeout_seconds,
         )
 
     words: list[str] = []
@@ -455,15 +498,20 @@ def _text_layer_is_reliable(text: str, parser_settings: Settings) -> bool:
 
 def _page_ink_ratio(page, parser_settings: Settings) -> float:
     zoom = max(parser_settings.pdf_ocr_dpi / 72 / 8, 0.25)
+    page_index = getattr(page, "number", 0)
+    _ensure_pixmap_within_bounds(page, page_index, zoom, parser_settings)
     pixmap = page.get_pixmap(
         matrix=fitz.Matrix(zoom, zoom),
         colorspace=fitz.csGRAY,
         alpha=False,
     )
-    if not pixmap.samples:
+    total_pixels = pixmap.width * pixmap.height
+    if not pixmap.samples or total_pixels <= 0:
         return 0.0
-    dark_pixels = sum(1 for sample in pixmap.samples if sample < 245)
-    return dark_pixels / len(pixmap.samples)
+    image = Image.frombytes("L", (pixmap.width, pixmap.height), pixmap.samples)
+    histogram = image.histogram()
+    dark_pixels = sum(histogram[:245])
+    return dark_pixels / total_pixels
 
 
 def _ocr_quality_failure(

@@ -10,7 +10,7 @@ from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Inches, Pt, RGBColor
 from sqlalchemy import select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, selectinload
 
 from app.models import (
     ChangeItem,
@@ -18,8 +18,10 @@ from app.models import (
     CompareRun,
     Requirement,
     RequirementTestCaseMapping,
+    ReviewComment,
 )
 from app.services.compare import get_compare_run_detail
+from app.services.review_export import sanitize_xml_text
 
 
 # Styling helpers.
@@ -57,7 +59,7 @@ def _add_table_row(table, cells: list[str]):
     """Add a row with the given cell values."""
     row = table.add_row()
     for i, value in enumerate(cells):
-        row.cells[i].text = str(value) if value else ""
+        row.cells[i].text = sanitize_xml_text(str(value)) if value else ""
         for paragraph in row.cells[i].paragraphs:
             paragraph.style.font.size = Pt(9)
     return row
@@ -84,28 +86,27 @@ def generate_compare_run_docx(
     compare_detail = get_compare_run_detail(session, compare_run_id)
 
     change_items = (
-        session.execute(
+        session.scalars(
             select(ChangeItem)
             .where(ChangeItem.compare_run_id == compare_run_id)
             .options(
-                joinedload(ChangeItem.assignee),
-                joinedload(ChangeItem.ai_review_draft),
-                joinedload(ChangeItem.review_comments),
-                joinedload(ChangeItem.requirement_links)
-                .joinedload(ChangeItemRequirementLink.requirement)
-                .joinedload(Requirement.test_case_mappings)
-                .joinedload(RequirementTestCaseMapping.test_case),
+                selectinload(ChangeItem.assignee),
+                selectinload(ChangeItem.ai_review_draft),
+                selectinload(ChangeItem.review_comments).selectinload(ReviewComment.author),
+                selectinload(ChangeItem.requirement_links)
+                .selectinload(ChangeItemRequirementLink.requirement)
+                .selectinload(Requirement.test_case_mappings)
+                .selectinload(RequirementTestCaseMapping.test_case),
             )
+            .order_by(ChangeItem.id)
         )
-        .unique()
-        .scalars()
         .all()
     )
 
     summary = compare_detail["summary"]
-    doc_title = compare_detail["document"]["title"]
-    source_label = compare_detail["source_version"]["version_label"]
-    target_label = compare_detail["target_version"]["version_label"]
+    doc_title = sanitize_xml_text(compare_detail["document"]["title"])
+    source_label = sanitize_xml_text(compare_detail["source_version"]["version_label"])
+    target_label = sanitize_xml_text(compare_detail["target_version"]["version_label"])
     now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
     # Build document.
@@ -139,7 +140,8 @@ def generate_compare_run_docx(
     doc.add_heading("1. Executive Summary", level=1)
 
     if summary_text:
-        for line in summary_text.strip().split("\n"):
+        safe_summary = sanitize_xml_text(summary_text)[:50_000]
+        for line in safe_summary.strip().splitlines()[:500]:
             p = doc.add_paragraph(line.strip())
             p.paragraph_format.space_after = Pt(2)
     else:
@@ -309,16 +311,18 @@ def generate_compare_run_docx(
         doc.add_heading(f"{section_num}. Review Comments", level=1)
 
         for item in items_with_comments:
-            section = item.section_title or item.surface_key or f"Change #{item.id}"
+            section = sanitize_xml_text(item.section_title or item.surface_key) or f"Change #{item.id}"
             doc.add_heading(section, level=3)
             for comment in item.review_comments:
-                author = comment.author.display_name if comment.author else f"User {comment.author_user_id}"
+                author = sanitize_xml_text(
+                    comment.author.display_name if comment.author else f"User {comment.author_user_id}"
+                )
                 created = comment.created_at.strftime("%Y-%m-%d %H:%M") if comment.created_at else ""
                 p = doc.add_paragraph()
                 run = p.add_run(f"{author} ({created}): ")
                 run.font.bold = True
                 run.font.size = Pt(9)
-                run = p.add_run(comment.content)
+                run = p.add_run(sanitize_xml_text(comment.content))
                 run.font.size = Pt(9)
 
     # Footer.

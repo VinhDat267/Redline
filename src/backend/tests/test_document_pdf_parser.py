@@ -244,3 +244,92 @@ def test_hyphenation_normalization_in_parsing(tmp_path: Path):
     block = draft.surfaces[0].blocks[0]
     # Dấu gạch nối và xuống dòng phải được ghép lại thành "representative"
     assert "representative" in block.normalized_content
+
+
+def test_pdf_parser_caps_max_pages_and_huge_mediabox(monkeypatch, tmp_path: Path):
+    import pytest
+    from app.core.config import settings
+
+    # 1. Max pages cap
+    multi_page_path = tmp_path / "too-many-pages.pdf"
+    _write_text_pdf(
+        multi_page_path,
+        [
+            "1. Definitions\nAgreement means this services agreement on page one.",
+            "2. Services\nSupplier delivers the agreed software services on page two.",
+            "3. Payment\nCustomer pays undisputed invoices within thirty days.",
+        ],
+    )
+    monkeypatch.setattr(settings, "pdf_max_pages", 2)
+    with pytest.raises(ValueError, match="maximum"):
+        document_pdf_parser.build_pdf_document_draft(multi_page_path, parser_settings=settings)
+    monkeypatch.undo()
+
+    # 2. Huge MediaBox pixmap pixel cap (must reject without allocating huge pixmap)
+    huge_path = tmp_path / "huge-mediabox.pdf"
+    huge_doc = fitz.open()
+    huge_page = huge_doc.new_page(width=14400, height=14400)
+    huge_page.draw_rect(fitz.Rect(72, 72, 220, 220), color=(0, 0, 0), fill=(0, 0, 0))
+    huge_doc.save(huge_path)
+    huge_doc.close()
+
+    pixmap_called = False
+    orig_get_pixmap = fitz.Page.get_pixmap
+
+    def guarded_get_pixmap(self, *args, **kwargs):
+        nonlocal pixmap_called
+        pixmap_called = True
+        return orig_get_pixmap(self, *args, **kwargs)
+
+    monkeypatch.setattr(fitz.Page, "get_pixmap", guarded_get_pixmap)
+    with pytest.raises(ValueError, match="pixmap|MediaBox|pixel|dimension"):
+        document_pdf_parser.build_pdf_document_draft(huge_path, parser_settings=settings)
+    assert pixmap_called is False
+    monkeypatch.undo()
+
+    # 3. Max OCR pages cap + OCR timeout forwarded to pytesseract
+    ocr_pages_path = tmp_path / "two-scan-pages.pdf"
+    scan_doc = fitz.open()
+    for _ in range(2):
+        p = scan_doc.new_page(width=612, height=792)
+        p.draw_rect(fitz.Rect(72, 72, 300, 300), color=(0, 0, 0), fill=(0, 0, 0))
+    scan_doc.save(ocr_pages_path)
+    scan_doc.close()
+
+    seen_timeouts: list[object] = []
+
+    def fake_image_to_data(image, **kwargs):
+        seen_timeouts.append(kwargs.get("timeout"))
+        return {
+            "text": ["Agreement", "means", "this", "contract", "and", "terms", "apply", "here", "for", "all", "parties", "signed"],
+            "conf": ["95"] * 12,
+        }
+
+    monkeypatch.setattr(document_pdf_parser.pytesseract, "image_to_data", fake_image_to_data)
+    monkeypatch.setattr(settings, "pdf_max_ocr_pages", 1)
+    with pytest.raises(ValueError, match="OCR"):
+        document_pdf_parser.build_pdf_document_draft(ocr_pages_path, parser_settings=settings)
+    assert seen_timeouts == [settings.pdf_ocr_page_timeout_seconds]
+    monkeypatch.undo()
+
+    # 4. Encrypted PDF closes handle inside try...finally
+    encrypted_path = tmp_path / "encrypted-close.pdf"
+    _write_encrypted_pdf(encrypted_path)
+    closed_flags: list[bool] = []
+    orig_open = fitz.open
+
+    def spy_open(*args, **kwargs):
+        doc = orig_open(*args, **kwargs)
+        orig_close = doc.close
+
+        def wrapped_close():
+            closed_flags.append(True)
+            return orig_close()
+
+        monkeypatch.setattr(doc, "close", wrapped_close)
+        return doc
+
+    monkeypatch.setattr(document_pdf_parser.fitz, "open", spy_open)
+    with pytest.raises(ValueError, match="password-protected"):
+        document_pdf_parser.build_pdf_document_draft(encrypted_path, parser_settings=settings)
+    assert closed_flags == [True]

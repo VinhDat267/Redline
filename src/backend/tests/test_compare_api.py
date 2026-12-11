@@ -643,3 +643,34 @@ def test_compare_preserves_all_change_items_even_when_ai_review_cap_is_lower(
     assert len(queue) == 3
     change_types = [item["change_type"] for item in queue]
     assert change_types == ["modified", "added", "added"]
+
+
+def test_build_lcs_pairs_handles_2000_blocks_fast_without_quadratic_dp():
+    import time
+    import tracemalloc
+    from types import SimpleNamespace
+
+    source_blocks = [
+        SimpleNamespace(block_type="paragraph", section_title="Body", normalized_content=f"Clause {i}")
+        for i in range(2000)
+    ]
+    target_blocks = [
+        SimpleNamespace(block_type="paragraph", section_title="Body", normalized_content=f"Clause {i}")
+        for i in range(2000)
+    ]
+    target_blocks.insert(1000, SimpleNamespace(block_type="paragraph", section_title="Body", normalized_content="Inserted"))
+
+    tracemalloc.start()
+    start = time.perf_counter()
+    pairs = compare_service._build_lcs_pairs(source_blocks, target_blocks)
+    elapsed = time.perf_counter() - start
+    _current, peak_bytes = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+
+    assert len(pairs) == 2000
+    assert pairs[0] == (0, 0)
+    assert pairs[999] == (999, 999)
+    assert pairs[1000] == (1000, 1001)
+    assert pairs[-1] == (1999, 2000)
+    assert elapsed < 1.0
+    assert peak_bytes < 5 * 1024 * 1024

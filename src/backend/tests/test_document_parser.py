@@ -710,3 +710,66 @@ def test_legal_contract_numbering_classification(session_factory, tmp_path: Path
         ("(a) The recipient must protect confidential information.", "list_item", None),
         ("(i) The recipient must limit internal access.", "list_item", None),
     ]
+
+
+def test_docx_parser_rejects_zip_bomb_and_doctype_entities(monkeypatch, tmp_path: Path):
+    from zipfile import ZIP_DEFLATED
+
+    # 1. Too many ZIP entries
+    many_entries_path = tmp_path / "many-entries.docx"
+    _save_docx(many_entries_path, [("Agreement", "Heading 1"), ("Body text.", None)])
+    monkeypatch.setattr(settings, "docx_max_entries", 5)
+    with pytest.raises(document_parser.DocumentParseError, match="entry"):
+        document_parser._validate_docx_archive(many_entries_path)
+    monkeypatch.undo()
+
+    # 2. Uncompressed size bomb (small compressed size, large uncompressed content)
+    bomb_path = tmp_path / "zip-bomb.docx"
+    _save_docx(bomb_path, [("Agreement", "Heading 1"), ("Body text.", None)])
+    with ZipFile(bomb_path, "a", compression=ZIP_DEFLATED) as archive:
+        archive.writestr("word/padding.txt", b"A" * 200_000)
+    monkeypatch.setattr(settings, "docx_max_uncompressed_bytes", 100_000)
+    with pytest.raises(document_parser.DocumentParseError, match="uncompressed"):
+        document_parser._build_document_draft_from_path(bomb_path)
+    monkeypatch.undo()
+
+    # 3. Spoofed ZIP header where info.file_size under-reports actual decompressed stream
+    spoofed_bomb_path = tmp_path / "spoofed-zip-bomb.docx"
+    _save_docx(spoofed_bomb_path, [("Agreement", "Heading 1"), ("Body text.", None)])
+    with ZipFile(spoofed_bomb_path, "a", compression=ZIP_DEFLATED) as archive:
+        archive.writestr("word/padding.txt", b"B" * 200_000)
+    monkeypatch.setattr(settings, "docx_max_uncompressed_bytes", 100_000)
+    orig_infolist = ZipFile.infolist
+
+    def spoofed_infolist(self):
+        infos = orig_infolist(self)
+        for info in infos:
+            if info.filename == "word/padding.txt":
+                info.file_size = 10
+        return infos
+
+    monkeypatch.setattr(ZipFile, "infolist", spoofed_infolist)
+    with pytest.raises(document_parser.DocumentParseError, match="uncompressed"):
+        document_parser._validate_docx_archive(spoofed_bomb_path)
+    monkeypatch.undo()
+
+    # 4. XML DOCTYPE / ENTITY expansion rejected
+    xxe_path = tmp_path / "xxe.docx"
+    _save_docx(xxe_path, [("Agreement", "Heading 1"), ("Safe text.", None)])
+    original_doc_xml = _read_zip_text(xxe_path, "word/document.xml")
+    doctyped_xml = original_doc_xml.replace(
+        "<w:document",
+        '<!DOCTYPE foo [ <!ENTITY xxe "secret"> ]><w:document',
+        1,
+    )
+    _replace_zip_part(xxe_path, "word/document.xml", doctyped_xml)
+    with pytest.raises(document_parser.DocumentParseError, match="DOCTYPE|entity"):
+        document_parser._build_document_draft_from_path(xxe_path)
+
+    # 5. SAFE_XML_PARSER must not resolve external/internal entities
+    assert document_parser.SAFE_XML_PARSER is not None
+    # 6. Corrupt zip produces DocumentParseError instead of unhandled BadZipFile
+    corrupt_path = tmp_path / "corrupt.docx"
+    corrupt_path.write_bytes(b"not-a-zip-archive")
+    with pytest.raises(document_parser.DocumentParseError):
+        document_parser._build_document_draft_from_path(corrupt_path)

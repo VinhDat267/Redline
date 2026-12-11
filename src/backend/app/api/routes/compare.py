@@ -21,6 +21,7 @@ from app.services import ai_summary as ai_summary_service
 from app.services import compare as compare_service
 from app.services import export_docx as export_docx_service
 from app.services import project_access as project_access_service
+from app.services.review_export import build_content_disposition
 from app.services import notifications as notification_service
 from app.services.notifications import NOTIF_COMPARE_STARTED
 from app.services.project_events import get_event_broker, ProjectEvent, EVENT_COMPARE_STARTED
@@ -159,7 +160,7 @@ def generate_compare_run_ai_summary_draft(
 @router.get("/compare-runs/{compare_run_id}/export/docx")
 def export_compare_run_docx(
     compare_run_id: int,
-    summary_text: str | None = Query(None, description="Optional AI summary text to include"),
+    summary_text: str | None = Query(None, max_length=50_000, description="Optional AI summary text to include"),
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
@@ -201,5 +202,5 @@ def _build_compare_run_docx_response(
     return StreamingResponse(
         buffer,
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": build_content_disposition(filename)},
     )

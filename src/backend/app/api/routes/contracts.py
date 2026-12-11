@@ -1,6 +1,6 @@
 import json
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
@@ -129,9 +129,7 @@ def update_contract(
     contract = contract_service.update_contract(
         database,
         contract,
-        title=payload.title,
-        contract_type=payload.contract_type,
-        description=payload.description,
+        payload,
     )
     return {"data": ContractRead.model_validate(contract_service.serialize_contract(contract)).model_dump(mode="json")}
 
@@ -182,7 +180,7 @@ def create_contract_draft(
     contract_id: int,
     draft_label: str = Form(...),
     notes: str | None = Form(default=None),
-    file=File(...),
+    file: UploadFile = File(...),
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
@@ -379,13 +377,13 @@ def export_review_report(
     database: Session = Depends(get_db_session),
 ):
     compare_run = project_access_service.ensure_compare_run_access_or_404(database, compare_run_id, current_user.id)
-    from app.services.review_export import generate_review_report
+    from app.services.review_export import build_content_disposition, generate_review_report
 
     buffer, filename = generate_review_report(database, compare_run)
     return Response(
         content=buffer.read(),
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": build_content_disposition(filename)},
     )
 
 

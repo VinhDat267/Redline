@@ -104,6 +104,12 @@ class Settings(BaseSettings):
     pdf_text_min_printable_ratio: float = 0.85
     pdf_text_max_duplicate_token_ratio: float = 0.35
     pdf_blank_page_max_ink_ratio: float = 0.005
+    docx_max_entries: int = 500
+    docx_max_uncompressed_bytes: int = 100_000_000
+    pdf_max_pages: int = 200
+    pdf_max_ocr_pages: int = 50
+    pdf_max_pixmap_pixels: int = 25_000_000
+    pdf_ocr_page_timeout_seconds: int = 30
 
     model_config = SettingsConfigDict(
         env_file=BACKEND_ENV_FILE,
@@ -155,6 +161,16 @@ class Settings(BaseSettings):
             )
         if self.document_upload_max_bytes <= 0:
             raise ValueError("REDLINE_DOCUMENT_UPLOAD_MAX_BYTES must be greater than 0")
+        for bound_name, bound_value in (
+            ("REDLINE_DOCX_MAX_ENTRIES", self.docx_max_entries),
+            ("REDLINE_DOCX_MAX_UNCOMPRESSED_BYTES", self.docx_max_uncompressed_bytes),
+            ("REDLINE_PDF_MAX_PAGES", self.pdf_max_pages),
+            ("REDLINE_PDF_MAX_OCR_PAGES", self.pdf_max_ocr_pages),
+            ("REDLINE_PDF_MAX_PIXMAP_PIXELS", self.pdf_max_pixmap_pixels),
+            ("REDLINE_PDF_OCR_PAGE_TIMEOUT_SECONDS", self.pdf_ocr_page_timeout_seconds),
+        ):
+            if bound_value <= 0:
+                raise ValueError(f"{bound_name} must be greater than 0")
         if self.trusted_proxy_hops < 0:
             raise ValueError("REDLINE_TRUSTED_PROXY_HOPS must be 0 or greater")
         if self.rag_embedding_dimensions != EMBEDDING_DIMENSIONS:

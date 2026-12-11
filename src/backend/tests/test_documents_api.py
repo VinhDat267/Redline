@@ -99,7 +99,7 @@ def test_document_version_crud_flow(client, seeded_users, auth_headers):
 
     create_response = client.post(
         f"/api/v1/documents/{document_id}/versions",
-        files={"file": ("design-v1.docx", b"fake-docx-content", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+        files={"file": ("design-v1.docx", _build_docx_bytes([("Placeholder", None)]), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
         data={"version_label": "v1.0", "notes": "Initial version", "actor_user_id": seeded_users[0].id},
         headers=auth_headers,
     )
@@ -156,7 +156,7 @@ def test_update_document_version_rejects_parse_status_mutation(client, seeded_us
         files={
             "file": (
                 "guarded-v1.docx",
-                b"fake-docx-content",
+                _build_docx_bytes([("Placeholder", None)]),
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             )
         },
@@ -207,7 +207,7 @@ def test_delete_document_version_preserves_file_when_db_commit_fails(
         files={
             "file": (
                 "rollback-v1.docx",
-                b"fake-docx-content",
+                _build_docx_bytes([("Placeholder", None)]),
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             )
         },
@@ -479,7 +479,7 @@ def test_update_document_version_allows_version_label_changes(client, seeded_use
         files={
             "file": (
                 "rename-v1.docx",
-                b"fake-docx-content",
+                _build_docx_bytes([("Placeholder", None)]),
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             )
         },
@@ -524,7 +524,7 @@ def test_update_document_version_rejects_duplicate_version_label(client, seeded_
         files={
             "file": (
                 "conflict-v1.docx",
-                b"fake-docx-content",
+                _build_docx_bytes([("Placeholder", None)]),
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             )
         },
@@ -536,7 +536,7 @@ def test_update_document_version_rejects_duplicate_version_label(client, seeded_
         files={
             "file": (
                 "conflict-v2.docx",
-                b"fake-docx-content",
+                _build_docx_bytes([("Placeholder", None)]),
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             )
         },
@@ -577,7 +577,7 @@ def test_update_document_version_rejects_blank_version_label(client, seeded_user
         files={
             "file": (
                 "blank-label-v1.docx",
-                b"fake-docx-content",
+                _build_docx_bytes([("Placeholder", None)]),
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             )
         },
@@ -846,7 +846,7 @@ def test_document_routes_require_project_membership(client, auth_headers, regist
         files={
             "file": (
                 "outsider.docx",
-                b"fake-docx-content",
+                _build_docx_bytes([("Placeholder", None)]),
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             )
         },
@@ -884,7 +884,7 @@ def test_document_version_upload_uses_authenticated_user_for_audit(client, seede
         files={
             "file": (
                 "audit-v1.docx",
-                b"fake-docx-content",
+                _build_docx_bytes([("Placeholder", None)]),
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             )
         },
@@ -895,3 +895,138 @@ def test_document_version_upload_uses_authenticated_user_for_audit(client, seede
     payload = create_response.json()["data"]
     assert payload["uploaded_by_user_id"] == current_user_id
     assert payload["uploaded_by_user_id"] != seeded_users[0].id
+
+
+def test_upload_rejects_invalid_magic_bytes_and_empty_files(client, auth_headers, monkeypatch, tmp_path):
+    uploads_dir = tmp_path / "magic-uploads"
+    monkeypatch.setattr(document_service.settings, "uploads_dir", str(uploads_dir), raising=False)
+
+    project_response = client.post(
+        "/api/v1/projects",
+        json={"name": "Magic Bytes Project", "description": "Upload security"},
+        headers=auth_headers,
+    )
+    project_id = project_response.json()["data"]["id"]
+    document_response = client.post(
+        f"/api/v1/projects/{project_id}/documents",
+        json={"title": "Security Spec", "document_type": "CONTRACT", "description": "Test"},
+        headers=auth_headers,
+    )
+    document_id = document_response.json()["data"]["id"]
+
+    # Empty .docx and .pdf rejected
+    empty_docx = client.post(
+        f"/api/v1/documents/{document_id}/versions",
+        files={"file": ("empty.docx", b"", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+        data={"version_label": "empty-docx"},
+        headers=auth_headers,
+    )
+    assert empty_docx.status_code == 422
+
+    empty_pdf = client.post(
+        f"/api/v1/documents/{document_id}/versions",
+        files={"file": ("empty.pdf", b"", "application/pdf")},
+        data={"version_label": "empty-pdf"},
+        headers=auth_headers,
+    )
+    assert empty_pdf.status_code == 422
+
+    # Spoofed .docx (PDF bytes or HTML) rejected
+    spoofed_docx = client.post(
+        f"/api/v1/documents/{document_id}/versions",
+        files={"file": ("evil.docx", b"%PDF-1.4\nnot-a-docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+        data={"version_label": "spoofed-docx"},
+        headers=auth_headers,
+    )
+    assert spoofed_docx.status_code == 422
+
+    # Spoofed .pdf (ZIP/text bytes) rejected
+    spoofed_pdf = client.post(
+        f"/api/v1/documents/{document_id}/versions",
+        files={"file": ("evil.pdf", b"PK\x03\x04not-a-pdf", "application/pdf")},
+        data={"version_label": "spoofed-pdf"},
+        headers=auth_headers,
+    )
+    assert spoofed_pdf.status_code == 422
+
+    # Ensure rejected uploads left no orphan files behind
+    assert [path for path in uploads_dir.rglob("*") if path.is_file()] == []
+
+    # Long filename (>255 chars) preserves .pdf extension and validates %PDF-
+    long_pdf_name = ("contract-" * 30) + ".pdf"
+    assert len(long_pdf_name) > 255
+    long_pdf = client.post(
+        f"/api/v1/documents/{document_id}/versions",
+        files={"file": (long_pdf_name, _build_pdf_bytes(), "text/html")},
+        data={"version_label": "long-pdf"},
+        headers=auth_headers,
+    )
+    assert long_pdf.status_code == 201
+    long_payload = long_pdf.json()["data"]
+    assert len(long_payload["file_name"]) == 255
+    assert long_payload["file_name"].endswith(".pdf")
+    assert long_payload["file_path"].endswith(".pdf")
+
+    # Object storage receives server-mapped ContentType instead of client-supplied text/html
+    fake_client = _enable_fake_object_storage(monkeypatch)
+    s3_pdf = client.post(
+        f"/api/v1/documents/{document_id}/versions",
+        files={"file": ("untrusted-ct.pdf", _build_pdf_bytes(), "text/html")},
+        data={"version_label": "s3-pdf"},
+        headers=auth_headers,
+    )
+    assert s3_pdf.status_code == 201
+    stored_key = s3_pdf.json()["data"]["file_path"]
+    assert fake_client.objects[("redline-test", stored_key)][1] == "application/pdf"
+
+
+def test_delete_document_and_project_removes_stored_files(client, auth_headers, tmp_path, monkeypatch):
+    uploads_dir = tmp_path / "orphan-cleanup-uploads"
+    monkeypatch.setattr(document_service.settings, "uploads_dir", str(uploads_dir), raising=False)
+
+    project_response = client.post(
+        "/api/v1/projects",
+        json={"name": "Orphan Cleanup Project", "description": "Delete cleans stored blobs"},
+        headers=auth_headers,
+    )
+    project_id = project_response.json()["data"]["id"]
+
+    doc1_resp = client.post(
+        f"/api/v1/projects/{project_id}/documents",
+        json={"title": "Doc One", "document_type": "CONTRACT"},
+        headers=auth_headers,
+    )
+    doc1_id = doc1_resp.json()["data"]["id"]
+    ver1_resp = client.post(
+        f"/api/v1/documents/{doc1_id}/versions",
+        files={"file": ("doc1.docx", _build_docx_bytes([("One", None)]), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+        data={"version_label": "v1.0"},
+        headers=auth_headers,
+    )
+    assert ver1_resp.status_code == 201
+    ver1_path = document_service.resolve_stored_upload_path(ver1_resp.json()["data"]["file_path"])
+    assert ver1_path.exists()
+
+    # Delete document removes stored version files
+    assert client.delete(f"/api/v1/documents/{doc1_id}", headers=auth_headers).status_code == 204
+    assert not ver1_path.exists()
+
+    # Create another document + version, then delete the whole project
+    doc2_resp = client.post(
+        f"/api/v1/projects/{project_id}/documents",
+        json={"title": "Doc Two", "document_type": "CONTRACT"},
+        headers=auth_headers,
+    )
+    doc2_id = doc2_resp.json()["data"]["id"]
+    ver2_resp = client.post(
+        f"/api/v1/documents/{doc2_id}/versions",
+        files={"file": ("doc2.pdf", _build_pdf_bytes(), "application/pdf")},
+        data={"version_label": "v1.0"},
+        headers=auth_headers,
+    )
+    assert ver2_resp.status_code == 201
+    ver2_path = document_service.resolve_stored_upload_path(ver2_resp.json()["data"]["file_path"])
+    assert ver2_path.exists()
+
+    assert client.delete(f"/api/v1/projects/{project_id}", headers=auth_headers).status_code == 204
+    assert not ver2_path.exists()

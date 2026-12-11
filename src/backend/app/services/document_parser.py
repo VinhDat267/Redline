@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from pathlib import PurePosixPath
 from typing import Iterator
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 from docx import Document as DocxDocument
 from docx.blkcntnr import BlockItemContainer
@@ -32,8 +32,13 @@ from app.models import (
 )
 from app.models.mixins import utcnow
 from app.services.document_parser_quality import (
+    DocumentParseError,
+    SAFE_XML_PARSER,
+    _validate_docx_archive,
     analyze_docx_parser_quality,
+    parse_safe_xml,
 )
+from app.services.review_export import sanitize_xml_text
 from app.services.upload_storage import open_stored_upload_as_path, resolve_stored_upload_path
 
 
@@ -73,10 +78,6 @@ _UNSUPPORTED_VISIBLE_TEXT_CONTAINER_TAGS = {
     f"{{{_WORD_NS}}}txbxContent",
     f"{{{_VML_NS}}}textbox",
 }
-
-
-class DocumentParseError(Exception):
-    """Raised when a document version cannot be parsed into valid blocks."""
 
 
 @dataclass(slots=True)
@@ -423,6 +424,8 @@ def _build_document_draft_from_path(file_path: Path) -> ParsedDocumentDraft:
     if file_suffix != ".docx":
         raise DocumentParseError("Only .docx and .pdf files are supported")
 
+    _validate_docx_archive(file_path)
+
     try:
         document = DocxDocument(file_path)
     except Exception as exc:  # pragma: no cover - library-specific failure surface
@@ -494,7 +497,7 @@ def _build_document_draft_from_path(file_path: Path) -> ParsedDocumentDraft:
 def normalize_content(raw_content: str) -> str:
     if not raw_content:
         return ""
-    content = raw_content
+    content = sanitize_xml_text(raw_content)
     for lig, rep in {
         "ﬁ": "fi",
         "ﬂ": "fl",
@@ -1159,7 +1162,7 @@ def _read_related_story_part_xml(archive: ZipFile, relationship_type: str) -> by
     except KeyError:
         return None
 
-    rels_root = etree.fromstring(rels_xml)
+    rels_root = parse_safe_xml(rels_xml)
     target = rels_root.xpath(
         f"./rel:Relationship[@Type='{relationship_type}']/@Target",
         namespaces=_DOCUMENT_RELS_NSMAP,
@@ -1180,7 +1183,7 @@ def _collect_referenced_note_ids(archive: ZipFile) -> dict[str, set[int]]:
     except KeyError:
         return {surface_type: set() for surface_type in _NOTE_RELATIONSHIP_TYPES}
 
-    document_root = etree.fromstring(document_xml)
+    document_root = parse_safe_xml(document_xml)
     referenced_note_ids: dict[str, set[int]] = {surface_type: set() for surface_type in _NOTE_RELATIONSHIP_TYPES}
     for surface_type in _NOTE_RELATIONSHIP_TYPES:
         for note_id_raw in document_root.xpath(
@@ -1198,7 +1201,11 @@ def _collect_referenced_note_ids(archive: ZipFile) -> dict[str, set[int]]:
 
 
 def _iter_note_elements(part_xml: bytes, surface_type: str) -> Iterator[tuple[int, object]]:
-    root = parse_xml(part_xml)
+    parse_safe_xml(part_xml)
+    try:
+        root = parse_xml(part_xml)
+    except etree.XMLSyntaxError as exc:
+        raise DocumentParseError("DOCX contains invalid XML") from exc
     note_tag = qn(f"w:{surface_type}")
 
     for note_element in root.iterchildren():
@@ -1295,7 +1302,7 @@ def _extract_paragraph_raw_content(
         if tb_text.strip():
             raw_segments.append(f" [Sidebar: {tb_text.strip()}]")
 
-    return "".join(raw_segments), warnings
+    return sanitize_xml_text("".join(raw_segments)), warnings
 
 
 def _normalize_supported_auto_field(element, surface_type: str) -> tuple[str | None, str | None]:
@@ -1386,7 +1393,7 @@ def _collect_visible_text(element) -> str:
         ):
             continue
         text_segments.append(descendant.text)
-    return "".join(text_segments)
+    return sanitize_xml_text("".join(text_segments))
 
 
 def _resolve_file_path(version: DocumentVersion) -> Path:

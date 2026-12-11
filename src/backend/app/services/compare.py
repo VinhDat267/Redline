@@ -1,3 +1,4 @@
+import difflib
 import json
 from collections import defaultdict
 
@@ -683,32 +684,37 @@ def _build_lcs_pairs(
 ) -> list[tuple[int, int]]:
     source_signatures = [_build_text_signature(block) for block in source_blocks]
     target_signatures = [_build_text_signature(block) for block in target_blocks]
-    rows = len(source_signatures)
-    columns = len(target_signatures)
-    dp = [[0] * (columns + 1) for _ in range(rows + 1)]
+    source_len = len(source_signatures)
+    target_len = len(target_signatures)
 
-    for source_index in range(rows - 1, -1, -1):
-        for target_index in range(columns - 1, -1, -1):
-            if source_signatures[source_index] == target_signatures[target_index]:
-                dp[source_index][target_index] = 1 + dp[source_index + 1][target_index + 1]
-            else:
-                dp[source_index][target_index] = max(
-                    dp[source_index + 1][target_index],
-                    dp[source_index][target_index + 1],
-                )
+    prefix_len = 0
+    min_len = min(source_len, target_len)
+    while prefix_len < min_len and source_signatures[prefix_len] == target_signatures[prefix_len]:
+        prefix_len += 1
 
-    pairs: list[tuple[int, int]] = []
-    source_index = 0
-    target_index = 0
-    while source_index < rows and target_index < columns:
-        if source_signatures[source_index] == target_signatures[target_index]:
-            pairs.append((source_index, target_index))
-            source_index += 1
-            target_index += 1
-        elif dp[source_index + 1][target_index] >= dp[source_index][target_index + 1]:
-            source_index += 1
-        else:
-            target_index += 1
+    source_end = source_len
+    target_end = target_len
+    while (
+        source_end > prefix_len
+        and target_end > prefix_len
+        and source_signatures[source_end - 1] == target_signatures[target_end - 1]
+    ):
+        source_end -= 1
+        target_end -= 1
+
+    pairs: list[tuple[int, int]] = [(idx, idx) for idx in range(prefix_len)]
+
+    source_mid = source_signatures[prefix_len:source_end]
+    target_mid = target_signatures[prefix_len:target_end]
+    if source_mid and target_mid:
+        matcher = difflib.SequenceMatcher(None, source_mid, target_mid, autojunk=False)
+        for match in matcher.get_matching_blocks():
+            for offset in range(match.size):
+                pairs.append((prefix_len + match.a + offset, prefix_len + match.b + offset))
+
+    for offset in range(source_len - source_end):
+        pairs.append((source_end + offset, target_end + offset))
+
     return pairs
 
 
