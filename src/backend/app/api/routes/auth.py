@@ -12,6 +12,7 @@ from app.schemas.auth import (
     AuthRegisterRequest,
     AuthSessionRead,
     PendingProjectInvitationAcceptanceRead,
+    ProjectInvitationAcceptRequest,
     UserPasswordChangeRead,
     UserPasswordChangeRequest,
     UserProfileUpdateRequest,
@@ -88,8 +89,12 @@ def login_with_google(
 @router.post("/auth/logout", status_code=status.HTTP_204_NO_CONTENT)
 def logout_user(
     response: Response,
-    _current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
+    database: Session = Depends(get_db_session),
 ):
+    current_user.token_version += 1
+    database.add(current_user)
+    database.commit()
     clear_auth_session_cookie(response)
     return None
 
@@ -136,14 +141,20 @@ def change_current_user_password(
 @router.post("/auth/project-invitations/{invitation_id}/accept")
 def accept_project_invitation(
     invitation_id: int,
+    payload: ProjectInvitationAcceptRequest | None = None,
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    payload = auth_service.accept_pending_project_invitation(database, invitation_id, current_user)
+    acceptance_payload = auth_service.accept_pending_project_invitation(
+        database,
+        invitation_id,
+        current_user,
+        invite_token=payload.invite_token if payload is not None else None,
+    )
     return {
         "data": PendingProjectInvitationAcceptanceRead(
-            member=payload["member"],
-            pending_project_invitations=payload["pending_project_invitations"],
+            member=acceptance_payload["member"],
+            pending_project_invitations=acceptance_payload["pending_project_invitations"],
         ).model_dump(mode="json")
     }
 
@@ -153,6 +164,8 @@ def list_my_pending_invitations(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
+    if not auth_service.can_use_email_bound_invitations(current_user):
+        return {"data": []}
     invitations = project_invitation_service.list_pending_invitations_for_email(database, current_user.email)
     return {"data": [ProjectInvitationRead.model_validate(inv).model_dump(mode="json") for inv in invitations]}
 
@@ -169,7 +182,11 @@ def decline_project_invitation(
     invitation.status = "declined"
     database.add(invitation)
     database.commit()
-    pending_invitations = project_invitation_service.list_pending_invitations_for_email(database, current_user.email)
+    pending_invitations = (
+        project_invitation_service.list_pending_invitations_for_email(database, current_user.email)
+        if auth_service.can_use_email_bound_invitations(current_user)
+        else []
+    )
     return {
         "data": {
             "pending_project_invitations": [

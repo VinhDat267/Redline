@@ -32,4 +32,5 @@ class ProjectMemberCreateResultRead(BaseModel):
     result_type: Literal["member_added", "invitation_created"]
     member: ProjectMemberRead | None = None
     invitation: ProjectInvitationRead | None = None
+    invite_token: str | None = None
     message: str | None = None

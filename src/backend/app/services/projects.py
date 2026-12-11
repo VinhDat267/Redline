@@ -133,6 +133,7 @@ def create_project_member(
         ).all()
         for pending_invitation in pending_invitations:
             pending_invitation.status = "accepted"
+            pending_invitation.invite_token_hash = None
             pending_invitation.accepted_at = utcnow()
             session.add(pending_invitation)
 
@@ -144,6 +145,7 @@ def create_project_member(
             "result_type": "member_added",
             "member": member,
             "invitation": None,
+            "invite_token": None,
             "message": "Project member added.",
         }
 
@@ -170,7 +172,7 @@ def create_project_member(
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Member already exists")
 
     # Always create a pending ProjectInvitation
-    invitation = project_invitation_service.create_or_reactivate_project_invitation(
+    invitation, raw_invite_token = project_invitation_service.create_or_reactivate_project_invitation(
         session,
         project_id,
         normalized_email,
@@ -199,6 +201,7 @@ def create_project_member(
         "result_type": "invitation_created",
         "member": None,
         "invitation": invitation,
+        "invite_token": raw_invite_token,
         "message": "Invitation sent successfully.",
     }
 

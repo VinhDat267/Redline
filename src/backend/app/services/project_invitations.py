@@ -1,3 +1,6 @@
+import hashlib
+import secrets
+
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -8,6 +11,10 @@ from app.models.mixins import utcnow
 
 def normalize_email(email: str) -> str:
     return email.strip().lower()
+
+
+def hash_invite_token(raw_token: str) -> str:
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
 
 
 def list_project_invitations(session: Session, project_id: int) -> list[ProjectInvitation]:
@@ -53,12 +60,15 @@ def create_or_reactivate_project_invitation(
     email: str,
     role: str | None,
     invited_by_user_id: int | None,
-) -> ProjectInvitation:
+) -> tuple[ProjectInvitation, str]:
     normalized_email = normalize_email(email)
     existing_invitation = get_project_invitation_by_email(session, project_id, normalized_email)
 
     if existing_invitation is not None and existing_invitation.status == "pending":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Pending invitation already exists")
+
+    raw_token = secrets.token_urlsafe(32)
+    token_hash = hash_invite_token(raw_token)
 
     if existing_invitation is None:
         invitation = ProjectInvitation(
@@ -66,6 +76,7 @@ def create_or_reactivate_project_invitation(
             email=normalized_email,
             role=role,
             status="pending",
+            invite_token_hash=token_hash,
             invited_by_user_id=invited_by_user_id,
             accepted_at=None,
         )
@@ -73,17 +84,18 @@ def create_or_reactivate_project_invitation(
         invitation = existing_invitation
         invitation.role = role
         invitation.status = "pending"
+        invitation.invite_token_hash = token_hash
         invitation.invited_by_user_id = invited_by_user_id
         invitation.accepted_at = None
 
     session.add(invitation)
-    session.commit()
-    session.refresh(invitation)
-    return invitation
+    session.flush()
+    return invitation, raw_token
 
 
 def revoke_project_invitation(session: Session, invitation: ProjectInvitation) -> None:
     invitation.status = "revoked"
+    invitation.invite_token_hash = None
     session.add(invitation)
     session.commit()
 
@@ -115,6 +127,7 @@ def accept_project_invitation(
     )
     if existing_member is not None:
         invitation.status = "accepted"
+        invitation.invite_token_hash = None
         invitation.accepted_at = invitation.accepted_at or utcnow()
         session.add(invitation)
         session.commit()
@@ -128,6 +141,7 @@ def accept_project_invitation(
     )
     session.add(member)
     invitation.status = "accepted"
+    invitation.invite_token_hash = None
     invitation.accepted_at = utcnow()
     session.add(invitation)
     session.commit()

@@ -7,6 +7,8 @@ from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict, NoDecode
 from sqlalchemy.engine import make_url
 
+from app.core.vector_config import EMBEDDING_DIMENSIONS
+
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 BACKEND_ENV_FILE = BACKEND_ROOT / ".env"
@@ -22,7 +24,7 @@ INSECURE_AUTH_SECRETS = {
     "replace-me",
     "replace-with-a-random-32-byte-secret",
 }
-REQUIRES_SECURE_AUTH_SECRET_ENVIRONMENTS = {"production", "prod", "staging", "stage", "deploy", "deployed"}
+LOCAL_ENVIRONMENTS = {"local", "dev", "development", "test"}
 LOCAL_CORS_HOSTS = {"127.0.0.1", "localhost", "::1"}
 UPLOAD_STORAGE_BACKENDS = {"local", "persistent-local", "ephemeral-demo", "object"}
 
@@ -51,6 +53,8 @@ class Settings(BaseSettings):
     auth_password_change_rate_limit_max_attempts: int = 5
     auth_google_rate_limit_max_attempts: int = 10
     auth_avatar_upload_rate_limit_max_attempts: int = 20
+    trusted_proxy_hops: int = 0
+    demo_seed_enabled: bool | None = None
     cors_origins: Annotated[tuple[str, ...], NoDecode] = LOCAL_CORS_ORIGINS
     cors_origin_regex: str | None = LOCAL_CORS_ORIGIN_REGEX
     ai_primary_provider: str = "gemini"
@@ -81,7 +85,7 @@ class Settings(BaseSettings):
     rag_embedding_base_url: str | None = None
     rag_embedding_api_key: str | None = None
     rag_embedding_model: str = "gemini-embedding-2"
-    rag_embedding_dimensions: int = 3072
+    rag_embedding_dimensions: int = EMBEDDING_DIMENSIONS
     rag_embedding_timeout_seconds: float = 30.0
     rag_embedding_batch_size: int = 64
     rag_embedding_fallback_to_local_hash: bool = True
@@ -151,6 +155,12 @@ class Settings(BaseSettings):
             )
         if self.document_upload_max_bytes <= 0:
             raise ValueError("REDLINE_DOCUMENT_UPLOAD_MAX_BYTES must be greater than 0")
+        if self.trusted_proxy_hops < 0:
+            raise ValueError("REDLINE_TRUSTED_PROXY_HOPS must be 0 or greater")
+        if self.rag_embedding_dimensions != EMBEDDING_DIMENSIONS:
+            raise ValueError(
+                f"REDLINE_RAG_EMBEDDING_DIMENSIONS must match pgvector schema dimension {EMBEDDING_DIMENSIONS}"
+            )
         if upload_storage_backend == "object":
             self.object_storage_endpoint = _normalize_optional_string(self.object_storage_endpoint)
             self.object_storage_bucket = _normalize_optional_string(self.object_storage_bucket)
@@ -166,7 +176,7 @@ class Settings(BaseSettings):
                     "REDLINE_OBJECT_STORAGE_SECRET_ACCESS_KEY are required when upload storage backend is object"
                 )
 
-        if normalized_environment in REQUIRES_SECURE_AUTH_SECRET_ENVIRONMENTS:
+        if normalized_environment not in LOCAL_ENVIRONMENTS:
             if auth_secret in INSECURE_AUTH_SECRETS or len(auth_secret) < 32:
                 raise ValueError(
                     "REDLINE_AUTH_SECRET must be set to a unique secret with at least "
@@ -215,7 +225,13 @@ class Settings(BaseSettings):
     def auth_cookie_secure_enabled(self) -> bool:
         if self.auth_cookie_secure is not None:
             return self.auth_cookie_secure
-        return self.environment not in {"local", "dev", "development", "test"}
+        return self.environment not in LOCAL_ENVIRONMENTS
+
+    @property
+    def demo_seed_is_enabled(self) -> bool:
+        if self.demo_seed_enabled is not None:
+            return self.demo_seed_enabled
+        return self.environment in LOCAL_ENVIRONMENTS
 
 
 def _normalize_cors_origin(origin: str) -> str:

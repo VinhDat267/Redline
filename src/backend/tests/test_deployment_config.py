@@ -1,6 +1,48 @@
-from app.core.config import BACKEND_ROOT
+import pytest
+from pydantic import ValidationError
+
+from app.core.config import BACKEND_ROOT, Settings
 
 REPO_ROOT = BACKEND_ROOT.parents[1]
+
+
+def test_non_local_environment_names_fail_closed_with_default_secret():
+    for env_name in ("uat", "heroku"):
+        with pytest.raises(ValidationError, match="REDLINE_AUTH_SECRET"):
+            Settings(_env_file=None, environment=env_name)
+
+
+def test_mismatched_rag_embedding_dimensions_raises_validation_error():
+    with pytest.raises(ValidationError, match="3072"):
+        Settings(_env_file=None, rag_embedding_dimensions=1536)
+
+
+def test_demo_seed_is_enabled_defaults_to_local_environments_only():
+    local_settings = Settings(_env_file=None, environment="local")
+    test_settings = Settings(_env_file=None, environment="test")
+    prod_settings = Settings(
+        _env_file=None,
+        environment="production",
+        auth_secret="prod-secret-32-bytes-minimum-value",
+        cors_origins=("https://redline-production.vercel.app",),
+        upload_storage_backend="persistent-local",
+    )
+    prod_override = Settings(
+        _env_file=None,
+        environment="production",
+        auth_secret="prod-secret-32-bytes-minimum-value",
+        cors_origins=("https://redline-production.vercel.app",),
+        upload_storage_backend="persistent-local",
+        demo_seed_enabled=True,
+    )
+    local_disabled = Settings(_env_file=None, environment="local", demo_seed_enabled=False)
+
+    assert local_settings.trusted_proxy_hops == 0
+    assert local_settings.demo_seed_is_enabled is True
+    assert test_settings.demo_seed_is_enabled is True
+    assert prod_settings.demo_seed_is_enabled is False
+    assert prod_override.demo_seed_is_enabled is True
+    assert local_disabled.demo_seed_is_enabled is False
 
 
 def test_backend_dockerfile_documents_database_backed_auth_rate_limit_worker_scaling():

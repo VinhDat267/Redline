@@ -1,3 +1,5 @@
+import hmac
+
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -37,6 +39,7 @@ def register_user(session: Session, payload: AuthRegisterRequest) -> User:
         email=email,
         display_name=payload.display_name.strip(),
         password_hash=hash_password(payload.password),
+        email_verified=False,
         is_active=True,
     )
     session.add(user)
@@ -122,8 +125,17 @@ def authenticate_google_user(session: Session, payload: AuthGoogleRequest) -> Us
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Google account is already linked")
         if not user.is_active:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User is inactive")
+        changed = False
+        if not user.email_verified:
+            if user.password_hash is not None:
+                user.password_hash = None
+                user.token_version += 1
+            user.email_verified = True
+            changed = True
         if not user.google_sub:
             user.google_sub = google_sub
+            changed = True
+        if changed:
             session.commit()
             session.refresh(user)
         return user
@@ -133,6 +145,7 @@ def authenticate_google_user(session: Session, payload: AuthGoogleRequest) -> Us
         display_name=_safe_display_name(claims.get("name"), email),
         password_hash=None,
         google_sub=google_sub,
+        email_verified=True,
         is_active=True,
     )
     session.add(user)
@@ -168,8 +181,11 @@ def change_current_user_password(session: Session, user: User, payload: UserPass
     return user
 
 
-def _can_use_email_bound_invitations(user: User) -> bool:
-    return True
+def can_use_email_bound_invitations(user: User) -> bool:
+    return bool(user.email_verified or user.google_sub)
+
+
+_can_use_email_bound_invitations = can_use_email_bound_invitations
 
 
 def build_session_payload(session: Session, user: User) -> dict[str, object]:
@@ -191,16 +207,27 @@ def accept_pending_project_invitation(
     session: Session,
     invitation_id: int,
     user: User,
+    *,
+    invite_token: str | None = None,
 ) -> dict[str, object]:
-    if not _can_use_email_bound_invitations(user):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project invitation not found")
-
     invitation = session.get(ProjectInvitation, invitation_id)
     if invitation is None or invitation.status != "pending" or invitation.email != normalize_email(user.email):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project invitation not found")
 
+    if not _can_use_email_bound_invitations(user):
+        normalized_token = (invite_token or "").strip()
+        if not normalized_token or not invitation.invite_token_hash:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project invitation not found")
+        provided_hash = project_invitation_service.hash_invite_token(normalized_token)
+        if not hmac.compare_digest(provided_hash, invitation.invite_token_hash):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project invitation not found")
+
     member = project_invitation_service.accept_project_invitation(session, invitation, user.id)
-    pending_invitations = project_invitation_service.list_pending_invitations_for_email(session, user.email)
+    pending_invitations = (
+        project_invitation_service.list_pending_invitations_for_email(session, user.email)
+        if _can_use_email_bound_invitations(user)
+        else []
+    )
     return {
         "member": member,
         "pending_project_invitations": pending_invitations,

@@ -83,6 +83,52 @@ def test_logout_requires_csrf_and_clears_auth_cookie(client):
     assert me_response.status_code == 401
 
 
+def test_logout_revokes_session_token_server_side(client):
+    register_response = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "logout-revoke@example.com",
+            "display_name": "Logout Revoke",
+            "password": "redline123",
+        },
+    )
+    assert register_response.status_code == 201
+    csrf_token = register_response.json()["data"]["csrf_token"]
+    captured_token = client.cookies.get("redline_session")
+    assert captured_token
+
+    assert (
+        client.get(
+            "/api/v1/auth/me",
+            headers={"Authorization": f"Bearer {captured_token}"},
+        ).status_code
+        == 200
+    )
+
+    logout_response = client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": csrf_token})
+    assert logout_response.status_code == 204
+
+    client.cookies.clear()
+    revoked_bearer_response = client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {captured_token}"},
+    )
+    assert revoked_bearer_response.status_code == 401
+
+    revoked_cookie_response = client.get(
+        "/api/v1/auth/me",
+        headers={"Cookie": f"redline_session={captured_token}"},
+    )
+    assert revoked_cookie_response.status_code == 401
+
+    relogin_response = client.post(
+        "/api/v1/auth/login",
+        json={"email": "logout-revoke@example.com", "password": "redline123"},
+    )
+    assert relogin_response.status_code == 200
+    assert client.get("/api/v1/auth/me").status_code == 200
+
+
 def test_malformed_bearer_token_returns_unauthorized(app):
     from fastapi.testclient import TestClient
 
@@ -300,7 +346,10 @@ def test_google_credential_google_auth_error_returns_invalid_credential(monkeypa
     assert exc_info.value.detail == "Invalid Google credential"
 
 
-def test_google_login_links_existing_local_user_by_verified_email(client, monkeypatch):
+def test_google_login_links_existing_local_user_by_verified_email(client, session_factory, monkeypatch):
+    from sqlalchemy import select
+
+    from app.models import User
     from app.services import auth as auth_service
 
     register_response = client.post(
@@ -312,6 +361,13 @@ def test_google_login_links_existing_local_user_by_verified_email(client, monkey
         },
     )
     assert register_response.status_code == 201
+
+    with session_factory() as session:
+        user = session.scalar(select(User).where(User.email == "link-me@example.com"))
+        assert user is not None
+        user.email_verified = True
+        session.add(user)
+        session.commit()
 
     monkeypatch.setattr(
         auth_service,
@@ -332,6 +388,74 @@ def test_google_login_links_existing_local_user_by_verified_email(client, monkey
     assert payload["user"]["display_name"] == "Local Name"
     assert payload["user"]["has_password"] is True
     assert payload["user"]["google_linked"] is True
+
+
+def test_google_login_clears_pre_registered_unverified_password_and_revokes_tokens(client, monkeypatch):
+    from app.services import auth as auth_service
+
+    attacker_register = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "victim@example.com",
+            "display_name": "Pre-Registered Attacker",
+            "password": "attacker-password-123",
+        },
+    )
+    assert attacker_register.status_code == 201
+    attacker_token = client.cookies.get("redline_session")
+    assert attacker_token
+    client.cookies.clear()
+
+    assert (
+        client.get(
+            "/api/v1/auth/me",
+            headers={"Authorization": f"Bearer {attacker_token}"},
+        ).status_code
+        == 200
+    )
+
+    monkeypatch.setattr(
+        auth_service,
+        "verify_google_credential",
+        lambda credential: {
+            "sub": "google-sub-victim",
+            "email": "victim@example.com",
+            "email_verified": True,
+            "name": "Real Victim",
+        },
+        raising=False,
+    )
+
+    google_response = client.post("/api/v1/auth/google", json={"credential": "valid-token"})
+    assert google_response.status_code == 200
+    google_payload = google_response.json()["data"]
+    assert google_payload["user"]["has_password"] is False
+    assert google_payload["user"]["google_linked"] is True
+    victim_token = client.cookies.get("redline_session")
+    assert victim_token
+    client.cookies.clear()
+
+    assert (
+        client.get(
+            "/api/v1/auth/me",
+            headers={"Authorization": f"Bearer {attacker_token}"},
+        ).status_code
+        == 401
+    )
+    assert (
+        client.post(
+            "/api/v1/auth/login",
+            json={"email": "victim@example.com", "password": "attacker-password-123"},
+        ).status_code
+        == 401
+    )
+    assert (
+        client.get(
+            "/api/v1/auth/me",
+            headers={"Authorization": f"Bearer {victim_token}"},
+        ).status_code
+        == 200
+    )
 
 
 def test_google_login_rejects_unverified_email(client, monkeypatch):
@@ -734,6 +858,66 @@ def test_google_login_surfaces_pending_project_invitations_until_acceptance(clie
     assert [project["id"] for project in project_list_response.json()["data"]] == [project_id]
 
 
+def test_unverified_registration_cannot_enumerate_or_hijack_invitation_without_token(client, auth_headers):
+    project_response = client.post(
+        "/api/v1/projects",
+        json={"name": "Confidential Deal", "description": "Invite token gate"},
+        headers=auth_headers,
+    )
+    assert project_response.status_code == 201
+    project_id = project_response.json()["data"]["id"]
+
+    invite_response = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        json={
+            "user_email": "target-invitee@example.com",
+            "user_display_name": "Target Invitee",
+            "role": "reviewer",
+        },
+        headers=auth_headers,
+    )
+    assert invite_response.status_code == 201
+    invitation_id = invite_response.json()["data"]["invitation"]["id"]
+
+    register_response = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "target-invitee@example.com",
+            "display_name": "Attacker",
+            "password": "redline123",
+        },
+    )
+    assert register_response.status_code == 201
+    register_payload = register_response.json()["data"]
+    assert register_payload["pending_project_invitations"] == []
+
+    my_invitations_response = client.get("/api/v1/auth/my-invitations")
+    assert my_invitations_response.status_code == 200
+    assert my_invitations_response.json()["data"] == []
+
+    accept_without_token = client.post(
+        f"/api/v1/auth/project-invitations/{invitation_id}/accept",
+        headers={"X-CSRF-Token": register_payload["csrf_token"]},
+    )
+    assert accept_without_token.status_code == 404
+
+    accept_with_wrong_token = client.post(
+        f"/api/v1/auth/project-invitations/{invitation_id}/accept",
+        headers={"X-CSRF-Token": register_payload["csrf_token"]},
+        json={"invite_token": "not-the-real-token"},
+    )
+    assert accept_with_wrong_token.status_code == 404
+
+    client.cookies.clear()
+    login_response = client.post(
+        "/api/v1/auth/login",
+        json={"email": "target-invitee@example.com", "password": "redline123"},
+    )
+    assert login_response.status_code == 200
+    assert login_response.json()["data"]["pending_project_invitations"] == []
+    assert client.get("/api/v1/projects").json()["data"] == []
+
+
 def test_local_password_account_can_claim_pending_project_invitation_by_email(client, auth_headers):
     project_response = client.post(
         "/api/v1/projects",
@@ -742,6 +926,14 @@ def test_local_password_account_can_claim_pending_project_invitation_by_email(cl
     )
     assert project_response.status_code == 201
     project_id = project_response.json()["data"]["id"]
+
+    second_project_response = client.post(
+        "/api/v1/projects",
+        json={"name": "Second Secret Project", "description": "Must stay hidden after accepting first invite"},
+        headers=auth_headers,
+    )
+    assert second_project_response.status_code == 201
+    second_project_id = second_project_response.json()["data"]["id"]
 
     invite_response = client.post(
         f"/api/v1/projects/{project_id}/members",
@@ -753,7 +945,21 @@ def test_local_password_account_can_claim_pending_project_invitation_by_email(cl
         headers=auth_headers,
     )
     assert invite_response.status_code == 201
-    invitation_id = invite_response.json()["data"]["invitation"]["id"]
+    invite_data = invite_response.json()["data"]
+    invitation_id = invite_data["invitation"]["id"]
+    invite_token = invite_data["invite_token"]
+    assert invite_token
+
+    second_invite_response = client.post(
+        f"/api/v1/projects/{second_project_id}/members",
+        json={
+            "user_email": "unverified-invitee@example.com",
+            "user_display_name": "Unverified Invitee",
+            "role": "reviewer",
+        },
+        headers=auth_headers,
+    )
+    assert second_invite_response.status_code == 201
 
     register_response = client.post(
         "/api/v1/auth/register",
@@ -765,15 +971,22 @@ def test_local_password_account_can_claim_pending_project_invitation_by_email(cl
     )
     assert register_response.status_code == 201
     register_payload = register_response.json()["data"]
-    assert len(register_payload["pending_project_invitations"]) == 1
-    assert register_payload["pending_project_invitations"][0]["id"] == invitation_id
+    assert register_payload["pending_project_invitations"] == []
 
     accept_response = client.post(
         f"/api/v1/auth/project-invitations/{invitation_id}/accept",
         headers={"X-CSRF-Token": register_payload["csrf_token"]},
+        json={"invite_token": invite_token},
     )
 
     assert accept_response.status_code == 200
+    acceptance_payload = accept_response.json()["data"]
+    assert acceptance_payload["member"]["project_id"] == project_id
+    assert acceptance_payload["pending_project_invitations"] == []
+
+    project_list_response = client.get("/api/v1/projects")
+    assert project_list_response.status_code == 200
+    assert [project["id"] for project in project_list_response.json()["data"]] == [project_id]
 
 
 def test_demo_seed_creates_live_workspace_data(client, auth_headers):
