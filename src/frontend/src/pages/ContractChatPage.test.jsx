@@ -140,6 +140,13 @@ function renderContractChat(path = "/contracts/10/chat") {
   );
 }
 
+async function clickSendMessage() {
+  const sendButton = screen.getByRole("button", { name: /send message/i });
+  // Send stays disabled until the chat session and draft have loaded; an early click is ignored.
+  await waitFor(() => expect(sendButton).not.toBeDisabled());
+  fireEvent.click(sendButton);
+}
+
 describe("ContractChatPage", () => {
   beforeEach(() => {
     vi.stubGlobal("fetch", vi.fn());
@@ -264,7 +271,7 @@ describe("ContractChatPage", () => {
     fireEvent.change(screen.getByLabelText(/ask about this contract/i), {
       target: { value: "What is the liability cap?" }
     });
-    fireEvent.click(screen.getByRole("button", { name: /send message/i }));
+    await clickSendMessage();
 
     await waitFor(() => {
       expect(screen.getAllByText(/limited to \$1,000,000/i).length).toBeGreaterThan(0);
@@ -414,7 +421,7 @@ describe("ContractChatPage", () => {
     fireEvent.change(screen.getByLabelText(/ask about this contract/i), {
       target: { value: "What changed in the liability cap?" }
     });
-    fireEvent.click(screen.getByRole("button", { name: /send message/i }));
+    await clickSendMessage();
 
     expect(await screen.findByText(/changed from \$100,000 to \$250,000/i)).toBeInTheDocument();
     expect(screen.getByText(/gemini · compare changes/i)).toBeInTheDocument();
@@ -638,7 +645,7 @@ describe("ContractChatPage", () => {
     fireEvent.change(screen.getByLabelText(/ask about this contract/i), {
       target: { value: "What changed now?" }
     });
-    fireEvent.click(screen.getByRole("button", { name: /send message/i }));
+    await clickSendMessage();
 
     expect(await screen.findByText(/asking compare questions/i)).toBeInTheDocument();
     expect(fetch.mock.calls.some(([requestUrl, requestInit = {}]) =>
@@ -730,7 +737,7 @@ describe("ContractChatPage", () => {
     fireEvent.change(screen.getByLabelText(/ask about this contract/i), {
       target: { value: "What changed now?" }
     });
-    fireEvent.click(screen.getByRole("button", { name: /send message/i }));
+    await clickSendMessage();
 
     expect(await screen.findByText(/before asking compare questions/i)).toBeInTheDocument();
     expect(fetch.mock.calls.some(([requestUrl, requestInit = {}]) =>
@@ -904,7 +911,7 @@ describe("ContractChatPage", () => {
     fireEvent.change(await screen.findByLabelText(/ask about this contract/i), {
       target: { value: "What is the liability cap?" }
     });
-    fireEvent.click(screen.getByRole("button", { name: /send message/i }));
+    await clickSendMessage();
 
     expect(await screen.findByText("The liability cap")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /new session/i })).toBeDisabled();
@@ -1100,7 +1107,7 @@ describe("ContractChatPage", () => {
     fireEvent.change(await screen.findByLabelText(/ask about this contract/i), {
       target: { value: "What is the liability cap?" }
     });
-    fireEvent.click(screen.getByRole("button", { name: /send message/i }));
+    await clickSendMessage();
 
     expect(await screen.findByText("The liability cap")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /stop/i }));
@@ -1207,7 +1214,7 @@ describe("ContractChatPage", () => {
     fireEvent.change(await screen.findByLabelText(/ask about this contract/i), {
       target: { value: "What is the liability cap?" }
     });
-    fireEvent.click(screen.getByRole("button", { name: /send message/i }));
+    await clickSendMessage();
 
     expect((await screen.findAllByText("The liability cap is limited to $1,000,000.")).length).toBeGreaterThan(0);
     expect(screen.getAllByText("Limitation of Liability").length).toBeGreaterThan(0);
@@ -1567,7 +1574,7 @@ describe("ContractChatPage", () => {
     fireEvent.change(screen.getByLabelText(/ask about this contract/i), {
       target: { value: "Streaming on contract 10" }
     });
-    fireEvent.click(screen.getByRole("button", { name: /send message/i }));
+    await clickSendMessage();
 
     expect(await screen.findByText("Partial answer from contract 10")).toBeInTheDocument();
     expect(streamSignal).toBeTruthy();
@@ -1577,7 +1584,10 @@ describe("ContractChatPage", () => {
     fireEvent.click(screen.getByRole("button", { name: /switch to contract 20/i }));
 
     expect(streamSignal.aborted).toBe(true);
-    expect(await screen.findByRole("heading", { name: /contract chat/i })).toHaveTextContent("Contract Twenty");
+    // The heading exists before contract 20 loads, so wait for its text rather than its presence.
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: /contract chat/i })).toHaveTextContent("Contract Twenty");
+    });
 
     // All contract 10 state must be reset
     expect(screen.queryByText("Old question for contract 10")).not.toBeInTheDocument();
@@ -1719,7 +1729,10 @@ describe("ContractChatPage", () => {
     // Switch to contract 20
     fireEvent.click(screen.getByRole("button", { name: /switch to contract 20/i }));
 
-    expect(await screen.findByRole("heading", { name: /contract chat/i })).toHaveTextContent("Contract Twenty");
+    // The heading exists before contract 20 loads, so wait for its text rather than its presence.
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: /contract chat/i })).toHaveTextContent("Contract Twenty");
+    });
     expect(screen.getByRole("button", { name: /current draft/i })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("combobox", { name: /parsed draft/i })).toHaveValue("601");
     expect(screen.queryByText("Compare answer for contract 10")).not.toBeInTheDocument();
@@ -1793,7 +1806,10 @@ describe("ContractChatPage", () => {
     // Switch to contract 20 BEFORE contract 10 finishes loading
     fireEvent.click(screen.getByRole("button", { name: /switch to contract 20/i }));
 
-    expect(await screen.findByRole("heading", { name: /contract chat/i })).toHaveTextContent("Contract Twenty");
+    // The heading exists before contract 20 loads, so wait for its text rather than its presence.
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: /contract chat/i })).toHaveTextContent("Contract Twenty");
+    });
 
     // Now resolve the stale contract 10 response
     resolveContract10(jsonResponse(buildContractPayload({ id: 10, title: "Stale Contract Ten" })));

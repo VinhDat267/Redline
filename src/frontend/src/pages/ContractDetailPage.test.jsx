@@ -452,8 +452,8 @@ describe("ContractDetailPage", () => {
     });
     renderContractDetail();
     await screen.findByRole("heading", { name: /draft history/i });
-    // Should show friendly labels not raw parse_status strings
-    expect(screen.getByText("Parsed")).toBeInTheDocument();
+    // Should show friendly labels not raw parse_status strings (the heading renders before the drafts load)
+    expect(await screen.findByText("Parsed")).toBeInTheDocument();
     expect(screen.getByText(/parsed ⚠/i)).toBeInTheDocument();
     expect(screen.getByText("Failed")).toBeInTheDocument();
     expect(screen.getByText("Pending")).toBeInTheDocument();

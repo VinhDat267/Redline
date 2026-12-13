@@ -565,8 +565,9 @@ describe("ParserWorkspacePage", () => {
       );
     });
 
-    expect(screen.getByLabelText(/back to contract/i).getAttribute("href")).toBe("/contracts/98FqgR");
-    expect(screen.getByRole("link", { name: /go to compare setup/i }).getAttribute("href")).toBe("/contracts/98FqgR");
+    // The request has been sent, but the workspace may not have rendered its response yet.
+    expect((await screen.findByLabelText(/back to contract/i)).getAttribute("href")).toBe("/contracts/98FqgR");
+    expect((await screen.findByRole("link", { name: /go to compare setup/i })).getAttribute("href")).toBe("/contracts/98FqgR");
   });
 
   test("honors the version query parameter when opening parser workspace from a version-specific entry point", async () => {
@@ -805,7 +806,10 @@ describe("ParserWorkspacePage", () => {
 
     await screen.findByRole("heading", { name: /ai obligation extraction/i });
 
-    fireEvent.click(screen.getByRole("button", { name: /extract obligations with ai/i }));
+    // The button is disabled until the workspace finishes loading; an early click is ignored.
+    const extractButton = screen.getByRole("button", { name: /extract obligations with ai/i });
+    await waitFor(() => expect(extractButton).not.toBeDisabled());
+    fireEvent.click(extractButton);
 
     await waitFor(() => {
       expect(screen.getByText(/ai provider unavailable/i)).toBeInTheDocument();

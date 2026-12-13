@@ -495,7 +495,7 @@ describe("TraceabilityImpactPage", () => {
     await waitFor(() => {
       expect(screen.getAllByText("REQ-SEC-002").length).toBeGreaterThan(0);
     });
-    expect(screen.getAllByText("✨ AI").length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("✨ AI")).length).toBeGreaterThan(0);
   });
 
   test("removes a visible AI suggestion after the same obligation is linked manually", async () => {
@@ -623,9 +623,14 @@ describe("TraceabilityImpactPage", () => {
 
     renderImpactPage();
 
-    const [linkObligationSelect] = await screen.findAllByRole("combobox");
+    const linkObligationSelect = await screen.findByRole("combobox", { name: /obligation to link/i });
+    // The select renders before the obligations load; choosing a missing option leaves it empty
+    // and keeps "Link Obligation" disabled.
+    await waitFor(() => expect(linkObligationSelect.querySelector('option[value="701"]')).not.toBeNull());
     fireEvent.change(linkObligationSelect, { target: { value: "701" } });
-    fireEvent.click(screen.getByRole("button", { name: /^link obligation$/i }));
+    const linkObligationButton = screen.getByRole("button", { name: /^link obligation$/i });
+    await waitFor(() => expect(linkObligationButton).not.toBeDisabled());
+    fireEvent.click(linkObligationButton);
 
     await waitFor(() => {
       expect(fetch).toHaveBeenCalledWith(
