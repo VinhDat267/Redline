@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import urlparse
@@ -25,6 +26,10 @@ INSECURE_AUTH_SECRETS = {
     "replace-with-a-random-32-byte-secret",
 }
 LOCAL_ENVIRONMENTS = {"local", "dev", "development", "test"}
+# Environment variables that hosting platforms set on every process. Seeing one of them
+# means the app is deployed, so a local REDLINE_ENVIRONMENT is a configuration mistake
+# that would otherwise run with the public development auth secret.
+HOSTED_PLATFORM_ENV_VARS = ("DYNO", "RENDER", "FLY_APP_NAME", "RAILWAY_ENVIRONMENT_NAME", "K_SERVICE")
 LOCAL_CORS_HOSTS = {"127.0.0.1", "localhost", "::1"}
 UPLOAD_STORAGE_BACKENDS = {"local", "persistent-local", "ephemeral-demo", "object"}
 
@@ -148,6 +153,14 @@ class Settings(BaseSettings):
         normalized_environment = self.environment.strip().lower()
         if not normalized_environment:
             raise ValueError("REDLINE_ENVIRONMENT must not be blank")
+        if normalized_environment in LOCAL_ENVIRONMENTS:
+            platform_marker = _detect_hosted_platform_marker()
+            if platform_marker:
+                raise ValueError(
+                    f"REDLINE_ENVIRONMENT={normalized_environment} is only for local development, but "
+                    f"{platform_marker} is set, so this process is running on a hosting platform. "
+                    "Set REDLINE_ENVIRONMENT=production (or staging)."
+                )
         auth_secret = self.auth_secret.strip()
         auth_cookie_samesite = self.auth_cookie_samesite.strip().lower()
         upload_storage_backend = self.upload_storage_backend.strip().lower()
@@ -267,6 +280,13 @@ def _normalize_cors_origin(origin: str) -> str:
     ):
         raise ValueError("REDLINE_CORS_ORIGINS must contain exact origins without paths or wildcards")
     return normalized_origin
+
+
+def _detect_hosted_platform_marker() -> str | None:
+    for name in HOSTED_PLATFORM_ENV_VARS:
+        if os.environ.get(name, "").strip():
+            return name
+    return None
 
 
 def _normalize_optional_string(value: str | None) -> str | None:

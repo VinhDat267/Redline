@@ -40,6 +40,43 @@ def test_production_rejects_default_auth_secret():
         Settings(_env_file=None, environment="production", auth_secret=DEFAULT_AUTH_SECRET)
 
 
+@pytest.mark.parametrize("platform_marker", ["DYNO", "RENDER", "FLY_APP_NAME", "RAILWAY_ENVIRONMENT_NAME", "K_SERVICE"])
+@pytest.mark.parametrize("environment", ["local", "test"])
+def test_local_environment_is_rejected_on_hosting_platform(monkeypatch, platform_marker, environment):
+    monkeypatch.setenv(platform_marker, "web.1")
+
+    with pytest.raises(ValidationError, match=f"{platform_marker} is set"):
+        Settings(_env_file=None, environment=environment)
+
+
+def test_default_environment_is_rejected_on_heroku(monkeypatch):
+    monkeypatch.delenv("REDLINE_ENVIRONMENT", raising=False)
+    monkeypatch.setenv("DYNO", "web.1")
+
+    with pytest.raises(ValidationError, match="REDLINE_ENVIRONMENT=local is only for local development"):
+        Settings(_env_file=None)
+
+
+def test_blank_platform_marker_does_not_count_as_hosting_platform(monkeypatch):
+    monkeypatch.setenv("DYNO", "  ")
+
+    assert Settings(_env_file=None, environment="local").environment == "local"
+
+
+def test_production_environment_is_allowed_on_heroku(monkeypatch):
+    monkeypatch.setenv("DYNO", "release.1234")
+
+    settings = Settings(
+        _env_file=None,
+        environment="production",
+        auth_secret="prod-secret-32-bytes-minimum-value",
+        cors_origins=("https://redline-production.vercel.app",),
+        upload_storage_backend="persistent-local",
+    )
+
+    assert settings.environment == "production"
+
+
 def test_production_accepts_strong_auth_secret():
     settings = Settings(
         _env_file=None,
