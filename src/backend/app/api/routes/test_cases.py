@@ -39,7 +39,7 @@ def create_test_case(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    project_access_service.ensure_project_access_or_404(database, project_id, current_user.id)
+    project_access_service.ensure_project_access_or_404(database, project_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
     test_case = test_case_service.create_test_case(database, project_id, payload)
     get_event_broker().publish(ProjectEvent(
         event_type=EVENT_TEST_CASE_CREATED,
@@ -78,7 +78,7 @@ def update_test_case(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    test_case = project_access_service.ensure_test_case_access_or_404(database, test_case_id, current_user.id)
+    test_case = project_access_service.ensure_test_case_access_or_404(database, test_case_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
     test_case = test_case_service.update_test_case(database, test_case, payload)
     get_event_broker().publish(ProjectEvent(
         event_type=EVENT_TEST_CASE_UPDATED,
@@ -106,7 +106,7 @@ def delete_test_case(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    test_case = project_access_service.ensure_test_case_access_or_404(database, test_case_id, current_user.id)
+    test_case = project_access_service.ensure_test_case_access_or_404(database, test_case_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
     project_id = test_case.project_id
     tc_code = test_case.test_case_code
     tc_title = test_case.title

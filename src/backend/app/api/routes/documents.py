@@ -37,7 +37,7 @@ def create_document(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    project_access_service.ensure_project_access_or_404(database, project_id, current_user.id)
+    project_access_service.ensure_project_access_or_404(database, project_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
     document = document_service.create_document(database, project_id, payload)
     activity_log_service.record(
         database,
@@ -96,7 +96,7 @@ def update_document(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    document = project_access_service.ensure_document_access_or_404(database, document_id, current_user.id)
+    document = project_access_service.ensure_document_access_or_404(database, document_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
     document = document_service.update_document(database, document, payload)
     get_event_broker().publish(ProjectEvent(
         event_type=EVENT_DOCUMENT_UPDATED,
@@ -114,7 +114,7 @@ def delete_document(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    document = project_access_service.ensure_document_access_or_404(database, document_id, current_user.id)
+    document = project_access_service.ensure_document_access_or_404(database, document_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
     project_id = document.project_id
     doc_title = document.title  # capture before delete detaches
     document_service.delete_document(database, document)
@@ -151,7 +151,7 @@ def create_document_version(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    document = project_access_service.ensure_document_access_or_404(database, document_id, current_user.id)
+    document = project_access_service.ensure_document_access_or_404(database, document_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
     version = document_service.create_document_version(
         database,
         document_id=document_id,
@@ -218,7 +218,7 @@ def update_document_version(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    version = project_access_service.ensure_document_version_access_or_404(database, version_id, current_user.id)
+    version = project_access_service.ensure_document_version_access_or_404(database, version_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
     version = document_service.update_document_version(database, version, payload)
     return {"data": DocumentVersionRead.model_validate(version).model_dump(mode="json")}
 
@@ -229,7 +229,7 @@ def delete_document_version(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    version = project_access_service.ensure_document_version_access_or_404(database, version_id, current_user.id)
+    version = project_access_service.ensure_document_version_access_or_404(database, version_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
     document_service.delete_document_version(database, version)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -240,7 +240,7 @@ def parse_document_version(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    version = project_access_service.ensure_document_version_access_or_404(database, version_id, current_user.id)
+    version = project_access_service.ensure_document_version_access_or_404(database, version_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
     try:
         version = document_service.parse_document_version(database, version)
     except DocumentParseError as exc:

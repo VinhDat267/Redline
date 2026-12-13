@@ -8,6 +8,15 @@ from app.models import AIBatchJob, ChangeItem, CompareRun, Document, DocumentVer
 ALLOWED_PROJECT_ROLES = ("owner", "admin", "editor", "reviewer", "viewer")
 PROJECT_ADMIN_ROLES = {"owner", "admin"}
 
+PROJECT_ROLE_VIEWER = "viewer"
+PROJECT_ROLE_REVIEWER = "reviewer"
+PROJECT_ROLE_EDITOR = "editor"
+# Each role can do everything the roles below it can:
+# viewer reads; reviewer also reviews changes, writes comments, generates AI review/summary
+# drafts and uses contract chat; editor also creates, edits and deletes project content;
+# admin also manages members and invitations; owner also deletes the project.
+PROJECT_ROLE_RANKS = {"viewer": 0, "reviewer": 1, "editor": 2, "admin": 3, "owner": 4}
+
 
 def normalize_project_role(role: str | None) -> str:
     return (role or "").strip().lower()
@@ -24,10 +33,55 @@ def list_projects_for_user(session: Session, user_id: int) -> list[Project]:
     )
 
 
-def ensure_project_access_or_404(session: Session, project_id: int, user_id: int) -> Project:
+def ensure_project_access_or_404(
+    session: Session,
+    project_id: int,
+    user_id: int,
+    *,
+    minimum_role: str | None = None,
+) -> Project:
+    """Return the project if the user is a member, else 404.
+
+    With ``minimum_role``, members whose role ranks below it get 403 instead.
+    """
+    if minimum_role is not None:
+        return ensure_project_role_or_403(session, project_id, user_id, minimum_role)
     project = session.get(Project, project_id)
     if project is None or not _has_project_access(session, project_id, user_id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
+    return project
+
+
+def get_project_roles_for_user(session: Session, user_id: int, project_ids: list[int]) -> dict[int, str]:
+    if not project_ids:
+        return {}
+    rows = session.execute(
+        select(ProjectMember.project_id, ProjectMember.role).where(
+            ProjectMember.user_id == user_id,
+            ProjectMember.project_id.in_(project_ids),
+        )
+    )
+    return {project_id: normalize_project_role(role) for project_id, role in rows}
+
+
+def project_role_rank(role: str | None) -> int:
+    # Unknown or missing roles get the least privilege.
+    return PROJECT_ROLE_RANKS.get(normalize_project_role(role), PROJECT_ROLE_RANKS[PROJECT_ROLE_VIEWER])
+
+
+def ensure_project_role_or_403(session: Session, project_id: int, user_id: int, minimum_role: str) -> Project:
+    if minimum_role not in PROJECT_ROLE_RANKS:
+        raise ValueError(f"Unknown project role: {minimum_role}")
+    project, membership = _get_project_and_membership_or_404(session, project_id, user_id)
+    if project_role_rank(membership.role) < PROJECT_ROLE_RANKS[minimum_role]:
+        current_role = normalize_project_role(membership.role) or PROJECT_ROLE_VIEWER
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                f"Your project role ({current_role}) cannot do this. "
+                f"It requires the {minimum_role} role or higher."
+            ),
+        )
     return project
 
 
@@ -59,7 +113,7 @@ def get_project_membership_or_404(session: Session, project_id: int, user_id: in
 def ensure_project_admin_or_403(session: Session, project_id: int, user_id: int) -> Project:
     project, membership = _get_project_and_membership_or_404(session, project_id, user_id)
     if not is_project_admin_role(membership.role):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Project owner access required")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Project admin access required")
     return project
 
 
@@ -74,23 +128,41 @@ def is_project_admin_role(role: str | None) -> bool:
     return normalize_project_role(role) in PROJECT_ADMIN_ROLES
 
 
-def ensure_document_access_or_404(session: Session, document_id: int, user_id: int) -> Document:
+def ensure_document_access_or_404(
+    session: Session,
+    document_id: int,
+    user_id: int,
+    *,
+    minimum_role: str | None = None,
+) -> Document:
     document = session.get(Document, document_id)
     if document is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
-    ensure_project_access_or_404(session, document.project_id, user_id)
+    ensure_project_access_or_404(session, document.project_id, user_id, minimum_role=minimum_role)
     return document
 
 
-def ensure_document_version_access_or_404(session: Session, version_id: int, user_id: int) -> DocumentVersion:
+def ensure_document_version_access_or_404(
+    session: Session,
+    version_id: int,
+    user_id: int,
+    *,
+    minimum_role: str | None = None,
+) -> DocumentVersion:
     version = session.get(DocumentVersion, version_id)
     if version is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document version not found")
-    ensure_document_access_or_404(session, version.document_id, user_id)
+    ensure_document_access_or_404(session, version.document_id, user_id, minimum_role=minimum_role)
     return version
 
 
-def ensure_requirement_access_or_404(session: Session, requirement_id: int, user_id: int) -> Requirement:
+def ensure_requirement_access_or_404(
+    session: Session,
+    requirement_id: int,
+    user_id: int,
+    *,
+    minimum_role: str | None = None,
+) -> Requirement:
     requirement = session.get(Requirement, requirement_id)
     if requirement is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Requirement not found")
@@ -99,19 +171,31 @@ def ensure_requirement_access_or_404(session: Session, requirement_id: int, user
     if document is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Requirement not found")
 
-    ensure_project_access_or_404(session, document.project_id, user_id)
+    ensure_project_access_or_404(session, document.project_id, user_id, minimum_role=minimum_role)
     return requirement
 
 
-def ensure_test_case_access_or_404(session: Session, test_case_id: int, user_id: int) -> TestCase:
+def ensure_test_case_access_or_404(
+    session: Session,
+    test_case_id: int,
+    user_id: int,
+    *,
+    minimum_role: str | None = None,
+) -> TestCase:
     test_case = session.get(TestCase, test_case_id)
     if test_case is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Test case not found")
-    ensure_project_access_or_404(session, test_case.project_id, user_id)
+    ensure_project_access_or_404(session, test_case.project_id, user_id, minimum_role=minimum_role)
     return test_case
 
 
-def ensure_compare_run_access_or_404(session: Session, compare_run_id: int, user_id: int) -> CompareRun:
+def ensure_compare_run_access_or_404(
+    session: Session,
+    compare_run_id: int,
+    user_id: int,
+    *,
+    minimum_role: str | None = None,
+) -> CompareRun:
     compare_run = session.get(CompareRun, compare_run_id)
     if compare_run is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Compare run not found")
@@ -120,11 +204,17 @@ def ensure_compare_run_access_or_404(session: Session, compare_run_id: int, user
     if source_version is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Compare run not found")
 
-    ensure_document_access_or_404(session, source_version.document_id, user_id)
+    ensure_document_access_or_404(session, source_version.document_id, user_id, minimum_role=minimum_role)
     return compare_run
 
 
-def ensure_change_item_access_or_404(session: Session, change_item_id: int, user_id: int) -> ChangeItem:
+def ensure_change_item_access_or_404(
+    session: Session,
+    change_item_id: int,
+    user_id: int,
+    *,
+    minimum_role: str | None = None,
+) -> ChangeItem:
     change_item = session.get(ChangeItem, change_item_id)
     if change_item is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Change item not found")
@@ -133,7 +223,7 @@ def ensure_change_item_access_or_404(session: Session, change_item_id: int, user
     if compare_run is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Change item not found")
 
-    ensure_compare_run_access_or_404(session, compare_run.id, user_id)
+    ensure_compare_run_access_or_404(session, compare_run.id, user_id, minimum_role=minimum_role)
     return change_item
 
 

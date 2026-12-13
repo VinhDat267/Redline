@@ -23,10 +23,15 @@ from app.services.project_events import get_event_broker, ProjectEvent, EVENT_ME
 router = APIRouter(tags=["projects"], dependencies=[Depends(get_current_user)])
 
 
-def _project_read_data(project: Project, document_count: int = 0) -> dict:
+def _project_read_data(project: Project, document_count: int = 0, current_user_role: str | None = None) -> dict:
     data = ProjectRead.model_validate(project).model_dump(mode="json")
     data["document_count"] = document_count
+    data["current_user_role"] = current_user_role
     return data
+
+
+def _current_user_role(database: Session, project_id: int, user_id: int) -> str | None:
+    return project_access_service.get_project_roles_for_user(database, user_id, [project_id]).get(project_id)
 
 
 @router.get("/projects")
@@ -37,9 +42,10 @@ def list_projects(
     projects = project_service.list_projects(database, current_user.id)
     project_ids = [p.id for p in projects]
     doc_counts = project_service.count_projects_documents(database, project_ids)
+    roles = project_access_service.get_project_roles_for_user(database, current_user.id, project_ids)
     return {
         "data": [
-            _project_read_data(project, doc_counts.get(project.id, 0))
+            _project_read_data(project, doc_counts.get(project.id, 0), roles.get(project.id))
             for project in projects
         ]
     }
@@ -52,7 +58,7 @@ def create_project(
     database: Session = Depends(get_db_session),
 ):
     project = project_service.create_project(database, payload, current_user.id)
-    return {"data": _project_read_data(project)}
+    return {"data": _project_read_data(project, current_user_role="owner")}
 
 
 @router.get("/projects/{project_id}")
@@ -63,7 +69,13 @@ def get_project(
 ):
     project = project_access_service.ensure_project_access_or_404(database, project_id, current_user.id)
     document_count = project_service.count_project_documents(database, project.id)
-    return {"data": _project_read_data(project, document_count)}
+    return {
+        "data": _project_read_data(
+            project,
+            document_count,
+            _current_user_role(database, project.id, current_user.id),
+        )
+    }
 
 
 @router.patch("/projects/{project_id}")
@@ -84,7 +96,13 @@ def update_project(
         actor_user_id=current_user.id,
         actor_display_name=current_user.display_name,
     ))
-    return {"data": _project_read_data(project, document_count)}
+    return {
+        "data": _project_read_data(
+            project,
+            document_count,
+            _current_user_role(database, project.id, current_user.id),
+        )
+    }
 
 
 @router.delete("/projects/{project_id}", status_code=status.HTTP_204_NO_CONTENT)

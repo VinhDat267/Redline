@@ -59,7 +59,7 @@ def update_change_item(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    change_item = project_access_service.ensure_change_item_access_or_404(database, change_item_id, current_user.id)
+    change_item = project_access_service.ensure_change_item_access_or_404(database, change_item_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_REVIEWER)
     _ensure_change_item_can_be_mutated(database, change_item)
 
     # Capture state before the update
@@ -198,7 +198,7 @@ def create_review_comment(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    change_item = project_access_service.ensure_change_item_access_or_404(database, change_item_id, current_user.id)
+    change_item = project_access_service.ensure_change_item_access_or_404(database, change_item_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_REVIEWER)
     _ensure_change_item_can_be_mutated(database, change_item)
     comment = change_item_service.create_review_comment(
         database,
@@ -232,7 +232,7 @@ def generate_change_item_ai_review_draft(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    change_item = project_access_service.ensure_change_item_access_or_404(database, change_item_id, current_user.id)
+    change_item = project_access_service.ensure_change_item_access_or_404(database, change_item_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_REVIEWER)
     _ensure_change_item_can_be_mutated(database, change_item)
     ai_rate_limit.enforce_ai_review_draft_rate_limit(database, current_user.id)
     result = ai_review_draft_service.generate_change_item_ai_draft(
@@ -251,7 +251,7 @@ def suggest_traceability_links(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    change_item = project_access_service.ensure_change_item_access_or_404(database, change_item_id, current_user.id)
+    change_item = project_access_service.ensure_change_item_access_or_404(database, change_item_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
     _ensure_change_item_can_be_mutated(database, change_item)
     ai_rate_limit.enforce_ai_traceability_suggest_rate_limit(database, current_user.id)
     result = ai_traceability_service.suggest_traceability_links(database, change_item_id)
@@ -265,7 +265,7 @@ def accept_ai_suggested_requirement_link(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    change_item = project_access_service.ensure_change_item_access_or_404(database, change_item_id, current_user.id)
+    change_item = project_access_service.ensure_change_item_access_or_404(database, change_item_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
     _ensure_change_item_can_be_mutated(database, change_item)
     ai_traceability_service.verify_suggestion_token(
         database,
@@ -290,7 +290,7 @@ def create_requirement_link(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    change_item = project_access_service.ensure_change_item_access_or_404(database, change_item_id, current_user.id)
+    change_item = project_access_service.ensure_change_item_access_or_404(database, change_item_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
     _ensure_change_item_can_be_mutated(database, change_item)
     detail = change_item_service.create_requirement_link(
         database,
@@ -308,7 +308,7 @@ def delete_requirement_link(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    change_item = project_access_service.ensure_change_item_access_or_404(database, change_item_id, current_user.id)
+    change_item = project_access_service.ensure_change_item_access_or_404(database, change_item_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
     _ensure_change_item_can_be_mutated(database, change_item)
     detail = change_item_service.delete_requirement_link(
         database,

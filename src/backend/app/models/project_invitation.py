@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, UniqueConstraint
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
@@ -9,12 +9,18 @@ from app.models.mixins import TimestampMixin
 
 class ProjectInvitation(TimestampMixin, Base):
     __tablename__ = "project_invitations"
-    __table_args__ = (UniqueConstraint("project_id", "email", name="uq_project_invitation_email"),)
+    __table_args__ = (
+        UniqueConstraint("project_id", "email", name="uq_project_invitation_email"),
+        CheckConstraint(
+            "role IN ('owner', 'admin', 'editor', 'reviewer', 'viewer')",
+            name="ck_project_invitations_role",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
     email: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
-    role: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    role: Mapped[str] = mapped_column(String(50), nullable=False)
     status: Mapped[str] = mapped_column(String(50), nullable=False, default="pending", index=True)
     invite_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     invited_by_user_id: Mapped[int | None] = mapped_column(

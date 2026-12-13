@@ -1168,4 +1168,108 @@ describe("ProjectDetailPage", () => {
     expect(await screen.findByText("Dashboard Route")).toBeInTheDocument();
     expect(window.localStorage.getItem(ACTIVE_PROJECT_STORAGE_KEY)).toBeNull();
   });
+
+  function mockRoleWorkspace(members) {
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+
+      if (url.endsWith("/api/v1/projects/1") && method === "GET") {
+        return Promise.resolve(jsonResponse(buildProjectPayload()));
+      }
+      if (url.endsWith("/api/v1/projects/1/contracts") && method === "GET") {
+        return Promise.resolve(
+          jsonResponse({ data: [buildDocument({ id: 11, project_id: 1, title: "Master Services Agreement" })] })
+        );
+      }
+      if (url.endsWith("/api/v1/projects/1/members") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: members }));
+      }
+      if (url.endsWith("/api/v1/projects/1/invitations") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      if (url.endsWith("/api/v1/projects/1/requirements") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      if (url.endsWith("/api/v1/projects/1/test-cases") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      if (url.endsWith("/activity-logs")) {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url} ${method}`));
+    });
+  }
+
+  function buildMember(id, role, email) {
+    return {
+      id,
+      project_id: 1,
+      user_id: id,
+      role,
+      joined_at: "2026-03-26T08:00:00Z",
+      user_display_name: email.split("@")[0],
+      user_email: email
+    };
+  }
+
+  test("hides content and member actions from viewers and explains their access", async () => {
+    mockRoleWorkspace([
+      buildMember(1, "viewer", "reviewer@example.com"),
+      buildMember(2, "owner", "owner@example.com")
+    ]);
+
+    renderProjectDetail();
+
+    expect(await screen.findByText("Master Services Agreement")).toBeInTheDocument();
+    expect(await screen.findByRole("note")).toHaveTextContent(/you have viewer access to this project/i);
+    expect(screen.queryByRole("button", { name: /new contract/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^edit$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^delete$/i })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: /team/i }));
+    expect(await screen.findByRole("heading", { name: /active members/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /invite.*member/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /remove member/i })).not.toBeInTheDocument();
+  });
+
+  test("uses the role from the project payload before the member list loads", async () => {
+    mockRoleWorkspace([]);
+    const defaultImplementation = fetch.getMockImplementation();
+    fetch.mockImplementation((input, init = {}) => {
+      if (String(input).endsWith("/api/v1/projects/1") && (init.method || "GET") === "GET") {
+        return Promise.resolve(jsonResponse(buildProjectPayload({ current_user_role: "reviewer" })));
+      }
+      return defaultImplementation(input, init);
+    });
+
+    renderProjectDetail();
+
+    expect(await screen.findByText("Master Services Agreement")).toBeInTheDocument();
+    expect(await screen.findByRole("note")).toHaveTextContent(/you have reviewer access to this project/i);
+    expect(screen.queryByRole("button", { name: /new contract/i })).not.toBeInTheDocument();
+  });
+
+  test("lets admins manage members and content but not remove project owners", async () => {
+    mockRoleWorkspace([
+      buildMember(1, "admin", "reviewer@example.com"),
+      buildMember(2, "owner", "owner@example.com"),
+      buildMember(3, "reviewer", "teammate@example.com")
+    ]);
+
+    renderProjectDetail();
+
+    expect(await screen.findByText("Master Services Agreement")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /new contract/i })).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: /team/i }));
+    expect(await screen.findByRole("heading", { name: /active members/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /invite.*member/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /remove member teammate@example.com/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /remove member owner@example.com/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /remove member reviewer@example.com/i })).not.toBeInTheDocument();
+  });
 });

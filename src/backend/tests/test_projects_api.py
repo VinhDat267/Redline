@@ -1,3 +1,6 @@
+import pytest
+from sqlalchemy.exc import IntegrityError
+
 from app.models import CompareRun, Document, DocumentParseRun, DocumentVersion, Project
 
 
@@ -657,33 +660,35 @@ def test_member_role_rejects_arbitrary_or_whitespace_strings(
     assert invalid_email_response.status_code == 422
 
 
-def test_owner_guard_and_hierarchy_handle_legacy_whitespace_owner_role(
+def test_legacy_whitespace_owner_role_can_no_longer_be_stored(
     client,
     auth_headers,
     register_user,
     add_project_member_for_test,
 ):
+    # Migration m7n8o9p0q1r2 trims legacy padded roles such as " owner ", and the
+    # ck_project_members_role CHECK constraint stops new ones from being written.
     project_response = client.post(
         "/api/v1/projects",
-        json={"name": "Whitespace Owner", "description": "Trimmed SQL owner count"},
+        json={"name": "Whitespace Owner", "description": "Padded roles are rejected"},
         headers=auth_headers,
     )
     assert project_response.status_code == 201
     project_id = project_response.json()["data"]["id"]
 
+    padded_owner = register_user(email="padded-owner@example.com", display_name="Padded Owner")
+    with pytest.raises(IntegrityError):
+        add_project_member_for_test(project_id, padded_owner["user"]["id"], role=" owner ")
+
     original_owner_member_id = client.get(
         f"/api/v1/projects/{project_id}/members",
         headers=auth_headers,
     ).json()["data"][0]["id"]
-
-    padded_owner = register_user(email="padded-owner@example.com", display_name="Padded Owner")
-    add_project_member_for_test(project_id, padded_owner["user"]["id"], role=" owner ")
-
     delete_original = client.delete(
         f"/api/v1/projects/{project_id}/members/{original_owner_member_id}",
         headers=auth_headers,
     )
-    assert delete_original.status_code == 204
+    assert delete_original.status_code == 409
 
 
 def test_project_schemas_enforce_varchar_max_lengths_and_patch_null_guard(client, auth_headers):
