@@ -1,3 +1,4 @@
+import time
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,34 @@ from app.core.vector_config import EMBEDDING_DIMENSIONS
 from app.core.security import build_demo_password_hash, create_access_token
 from app.main import create_app
 from app.models import Base, ProjectMember, User
+
+
+class _PinnedRateLimitClock:
+    """Clock for rate_limit_store that cannot cross a window boundary mid-test.
+
+    Rate-limit windows are aligned to the wall clock (window_start = now - now % window).
+    With the real clock, a test whose requests straddle a minute boundary sees its counter
+    reset and fails at random (each registration alone takes ~0.5s of PBKDF2). This returns
+    a fixed instant 1s past the start of the current hour, which is also the start of every
+    60/120/300s window. Tests that monkeypatch ``time.time`` to drive the clock still win.
+    """
+
+    def __init__(self) -> None:
+        self._real_time = time.time
+        real_now = self._real_time()
+        self._pinned_now = float(int(real_now) - int(real_now) % 3600 + 1)
+
+    def time(self) -> float:
+        if time.time is not self._real_time:
+            return time.time()
+        return self._pinned_now
+
+
+@pytest.fixture(autouse=True)
+def pin_rate_limit_clock(monkeypatch):
+    from app.services import rate_limit_store
+
+    monkeypatch.setattr(rate_limit_store, "time", _PinnedRateLimitClock())
 
 
 @pytest.fixture(autouse=True)

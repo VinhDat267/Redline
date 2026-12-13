@@ -815,7 +815,8 @@ describe("CompareScreenPage", () => {
     await waitFor(() => {
       expect(within(queueSection).getByText(/page 1 of 2/i)).toBeInTheDocument();
     });
-    expect(within(queueSection).getByRole("button", { name: /modified paragraph in body/i })).toBeInTheDocument();
+    // The page label updates before the page's items arrive.
+    expect(await within(queueSection).findByRole("button", { name: /modified paragraph in body/i })).toBeInTheDocument();
     expect(within(queueSection).queryByRole("button", { name: /added session timeout policy/i })).not.toBeInTheDocument();
 
     fireEvent.change(within(queueSection).getByLabelText(/search queue/i), {

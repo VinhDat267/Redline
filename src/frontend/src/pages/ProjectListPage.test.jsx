@@ -256,8 +256,9 @@ describe("ProjectListPage", () => {
     renderProjectList();
 
     expect(await screen.findByText(/total contracts/i)).toBeInTheDocument();
-    // 3 + 5 = 8 contracts total
-    const statCards = screen.getAllByText("8");
+    // 3 + 5 = 8 contracts total. The label renders before the project list arrives (showing 0),
+    // so wait for the summed value instead of reading it synchronously.
+    const statCards = await screen.findAllByText("8");
     expect(statCards.length).toBeGreaterThan(0);
   });
 

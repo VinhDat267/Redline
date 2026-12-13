@@ -565,8 +565,9 @@ describe("ParserWorkspacePage", () => {
       );
     });
 
-    expect(screen.getByLabelText(/back to contract/i).getAttribute("href")).toBe("/contracts/98FqgR");
-    expect(screen.getByRole("link", { name: /go to compare setup/i }).getAttribute("href")).toBe("/contracts/98FqgR");
+    // The request has been sent, but the workspace may not have rendered its response yet.
+    expect((await screen.findByLabelText(/back to contract/i)).getAttribute("href")).toBe("/contracts/98FqgR");
+    expect((await screen.findByRole("link", { name: /go to compare setup/i })).getAttribute("href")).toBe("/contracts/98FqgR");
   });
 
   test("honors the version query parameter when opening parser workspace from a version-specific entry point", async () => {
@@ -711,19 +712,27 @@ describe("ParserWorkspacePage", () => {
 
     expect(await screen.findByRole("heading", { name: /ai obligation extraction/i })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /extract obligations with ai/i }));
+    // Candidate actions stay disabled while the workspace finishes loading; a click on a
+    // disabled button is silently ignored, which made this test fail on slow runs.
+    const extractButton = screen.getByRole("button", { name: /extract obligations with ai/i });
+    await waitFor(() => expect(extractButton).not.toBeDisabled());
+    fireEvent.click(extractButton);
 
     expect(await screen.findByText("REQ-AUTH-001")).toBeInTheDocument();
     expect(screen.getByText("REQ-AUDIT-002")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /confirm req-auth-001/i }));
+    const confirmButton = screen.getByRole("button", { name: /confirm req-auth-001/i });
+    await waitFor(() => expect(confirmButton).not.toBeDisabled());
+    fireEvent.click(confirmButton);
 
     await waitFor(() => {
       expect(screen.getByLabelText(/accepted 1/i)).toBeInTheDocument();
     });
 
     // Reject with dialog
-    fireEvent.click(screen.getByRole("button", { name: /reject req-audit-002/i }));
+    const rejectButton = screen.getByRole("button", { name: /reject req-audit-002/i });
+    await waitFor(() => expect(rejectButton).not.toBeDisabled());
+    fireEvent.click(rejectButton);
 
     // Rejection dialog should appear
     const dialog = await screen.findByRole("dialog", { name: /rejection reason/i });
@@ -797,7 +806,10 @@ describe("ParserWorkspacePage", () => {
 
     await screen.findByRole("heading", { name: /ai obligation extraction/i });
 
-    fireEvent.click(screen.getByRole("button", { name: /extract obligations with ai/i }));
+    // The button is disabled until the workspace finishes loading; an early click is ignored.
+    const extractButton = screen.getByRole("button", { name: /extract obligations with ai/i });
+    await waitFor(() => expect(extractButton).not.toBeDisabled());
+    fireEvent.click(extractButton);
 
     await waitFor(() => {
       expect(screen.getByText(/ai provider unavailable/i)).toBeInTheDocument();

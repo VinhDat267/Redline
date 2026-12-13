@@ -429,13 +429,13 @@ export function AuthProvider({ children, initialSession = null }) {
     return result;
   }, [commitUser]);
 
-  const mutatePendingInvitations = useCallback(async (apiRequestFn, invitationId) => {
+  const mutatePendingInvitations = useCallback(async (apiRequestFn, invitationId, inviteToken) => {
     const csrfToken = sessionCsrfRef.current;
     if (!csrfToken) {
       return null;
     }
 
-    const result = await apiRequestFn(csrfToken, invitationId);
+    const result = await apiRequestFn(csrfToken, invitationId, inviteToken);
     if (sessionCsrfRef.current !== csrfToken) {
       return result;
     }
@@ -462,12 +462,12 @@ export function AuthProvider({ children, initialSession = null }) {
   }, []);
 
   const acceptPendingProjectInvitation = useCallback(
-    (invitationId) => mutatePendingInvitations(acceptProjectInvitation, invitationId),
+    (invitationId, inviteToken) => mutatePendingInvitations(acceptProjectInvitation, invitationId, inviteToken),
     [mutatePendingInvitations]
   );
 
   const declinePendingProjectInvitation = useCallback(
-    (invitationId) => mutatePendingInvitations(declineMyProjectInvitation, invitationId),
+    (invitationId, inviteToken) => mutatePendingInvitations(declineMyProjectInvitation, invitationId, inviteToken),
     [mutatePendingInvitations]
   );
 

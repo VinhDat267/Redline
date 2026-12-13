@@ -544,6 +544,97 @@ describe("ProjectDetailPage", () => {
     });
   });
 
+  test("shows a shareable invite link after inviting and can issue a replacement link", async () => {
+    const owner = {
+      id: 1,
+      project_id: 1,
+      user_id: 1,
+      role: "owner",
+      joined_at: "2026-03-26T08:00:00Z",
+      user_display_name: "Redline Tester",
+      user_email: "reviewer@example.com"
+    };
+    let invitations = [];
+    const linkRequests = [];
+
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+
+      if (url.endsWith("/api/v1/projects/1") && method === "GET") {
+        return Promise.resolve(jsonResponse(buildProjectPayload()));
+      }
+      if (url.endsWith("/api/v1/projects/1/members") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: [owner] }));
+      }
+      if (url.endsWith("/api/v1/projects/1/invitations") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: invitations }));
+      }
+      if (
+        (url.endsWith("/api/v1/projects/1/contracts") ||
+          url.endsWith("/api/v1/projects/1/requirements") ||
+          url.endsWith("/api/v1/projects/1/test-cases") ||
+          url.endsWith("/activity-logs")) &&
+        method === "GET"
+      ) {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      if (url.endsWith("/api/v1/projects/1/members") && method === "POST") {
+        const createdInvitation = buildInvitation({ id: 91, project_id: 1, email: "colleague@example.com", role: "reviewer" });
+        invitations = [createdInvitation];
+        return Promise.resolve(
+          jsonResponse(
+            {
+              data: {
+                result_type: "invitation_created",
+                member: null,
+                invitation: createdInvitation,
+                invite_token: "first-token",
+                message: "Invitation sent successfully."
+              }
+            },
+            201
+          )
+        );
+      }
+      if (url.endsWith("/api/v1/projects/1/invitations/91/link") && method === "POST") {
+        linkRequests.push(url);
+        return Promise.resolve(jsonResponse({ data: { invitation: invitations[0], invite_token: "second-token" } }));
+      }
+
+      return Promise.reject(new Error(`Unhandled request: ${url} ${method}`));
+    });
+
+    renderProjectDetail();
+
+    expect(await screen.findByRole("heading", { name: /project workspace/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: /team/i }));
+    expect(await screen.findByRole("heading", { name: /active members/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /invite.*member/i }));
+    fireEvent.change(screen.getByLabelText(/member email/i), { target: { value: "colleague@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: /send.*invitation/i }));
+
+    const linkInput = await screen.findByLabelText(/invite link url/i);
+    expect(linkInput.value).toMatch(/\/invitations\/[A-Za-z0-9]+#token=first-token$/);
+    expect(linkInput.value).not.toContain("?");
+    expect(screen.getByText(/share the invite link below/i)).toBeInTheDocument();
+
+    const regenerateButton = await screen.findByRole("button", {
+      name: /create new invite link for colleague@example.com/i
+    });
+    fireEvent.click(regenerateButton);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/invite link url/i).value).toMatch(/#token=second-token$/);
+    });
+    expect(linkRequests).toHaveLength(1);
+    expect(screen.getByText(/earlier links for this invitation no longer work/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /dismiss invite link/i }));
+    expect(screen.queryByLabelText(/invite link url/i)).not.toBeInTheDocument();
+  });
+
   test("manages requirement inventory from the project workspace", async () => {
     let requirements = [
       buildRequirement({

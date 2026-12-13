@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { AuthProvider, AUTH_STORAGE_KEY } from "./auth/AuthContext";
 import { ActiveProjectProvider } from "./context/ActiveProjectContext";
 import { AppRoutes, buildAuthReturnPath } from "./App";
+import { encodeId } from "./lib/idCodec";
 
 function jsonResponse(payload, status = 200) {
   return {
@@ -43,6 +44,8 @@ describe("Redline authenticated routes", () => {
   beforeEach(() => {
     vi.stubGlobal("fetch", vi.fn());
     window.localStorage.clear();
+    // Sign-in persists the session here; a leftover session would authenticate the next test.
+    window.sessionStorage.clear();
   });
 
   afterEach(() => {
@@ -55,6 +58,49 @@ describe("Redline authenticated routes", () => {
 
     expect(await screen.findByRole("heading", { name: /sign in/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^sign in$/i })).toBeInTheDocument();
+  });
+
+  test("returns a signed-out invitee to the invite link with its token after signing in", async () => {
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/auth/login") && init.method === "POST") {
+        return Promise.resolve(
+          jsonResponse({
+            data: {
+              csrf_token: "csrf-after-login",
+              user: { id: 9, email: "invitee@example.com", display_name: "Invitee", is_active: true },
+              pending_project_invitations: []
+            }
+          })
+        );
+      }
+      if (url.endsWith("/api/v1/auth/project-invitations/41/accept") && init.method === "POST") {
+        return Promise.resolve(
+          jsonResponse({ data: { member: { id: 3, project_id: 5, user_id: 9, role: "reviewer" }, pending_project_invitations: [] } })
+        );
+      }
+      return Promise.resolve(jsonResponse({ data: [] }));
+    });
+
+    renderRoutes(`/invitations/${encodeId(41)}#token=link-token`);
+
+    expect(await screen.findByRole("heading", { name: /sign in/i })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/email address/i), { target: { value: "invitee@example.com" } });
+    fireEvent.change(screen.getByLabelText(/^password$/i), { target: { value: "redline123" } });
+    fireEvent.click(screen.getByRole("button", { name: /^sign in$/i }));
+
+    expect(await screen.findByRole("heading", { name: /project invitation/i })).toBeInTheDocument();
+    const acceptButton = screen.getByRole("button", { name: /accept invitation/i });
+    await waitFor(() => expect(acceptButton).not.toBeDisabled());
+    fireEvent.click(acceptButton);
+
+    await waitFor(() => {
+      const acceptCall = fetch.mock.calls.find(([url]) =>
+        String(url).endsWith("/api/v1/auth/project-invitations/41/accept")
+      );
+      expect(acceptCall).toBeDefined();
+      expect(JSON.parse(acceptCall[1].body)).toEqual({ invite_token: "link-token" });
+    });
   });
 
   test("preserves query string and hash when building protected-route return path", () => {

@@ -858,3 +858,100 @@ def test_list_project_members_query_count_is_constant(
     assert flush_calls == 1
     assert len([q for q in notif_queries if q.lstrip().upper().startswith("SELECT")]) == 1
 
+
+
+def _invite_email(client, headers, project_id: int, email: str, role: str = "reviewer") -> dict:
+    response = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        json={"user_email": email, "role": role},
+        headers=headers,
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["data"]
+
+
+def _accept_invitation(client, headers, invitation_id: int, invite_token: str | None):
+    body = {"invite_token": invite_token} if invite_token is not None else None
+    return client.post(
+        f"/api/v1/auth/project-invitations/{invitation_id}/accept",
+        json=body,
+        headers=headers,
+    )
+
+
+def test_regenerated_invite_link_replaces_previous_token(client, register_user):
+    owner = register_user(email="link-owner@example.com")
+    project_id = client.post("/api/v1/projects", json={"name": "Link Project"}, headers=owner["headers"]).json()["data"]["id"]
+    invite = _invite_email(client, owner["headers"], project_id, "link-invitee@example.com")
+    invitation_id = invite["invitation"]["id"]
+    original_token = invite["invite_token"]
+
+    link_response = client.post(
+        f"/api/v1/projects/{project_id}/invitations/{invitation_id}/link",
+        headers=owner["headers"],
+    )
+    assert link_response.status_code == 200, link_response.text
+    link_payload = link_response.json()["data"]
+    assert link_payload["invitation"]["id"] == invitation_id
+    assert link_payload["invitation"]["email"] == "link-invitee@example.com"
+    new_token = link_payload["invite_token"]
+    assert new_token and new_token != original_token
+
+    invitee = register_user(email="link-invitee@example.com")
+    assert _accept_invitation(client, invitee["headers"], invitation_id, original_token).status_code == 404
+    accepted = _accept_invitation(client, invitee["headers"], invitation_id, new_token)
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["data"]["member"]["project_id"] == project_id
+
+
+def test_regenerate_invite_link_makes_legacy_tokenless_invitation_usable(
+    client,
+    register_user,
+    session_factory,
+):
+    from app.models import ProjectInvitation
+
+    owner = register_user(email="legacy-owner@example.com")
+    project_id = client.post("/api/v1/projects", json={"name": "Legacy"}, headers=owner["headers"]).json()["data"]["id"]
+    invite = _invite_email(client, owner["headers"], project_id, "legacy-invitee@example.com")
+    invitation_id = invite["invitation"]["id"]
+    with session_factory() as session:
+        # Invitations created before the invite-token migration have no stored hash.
+        session.get(ProjectInvitation, invitation_id).invite_token_hash = None
+        session.commit()
+
+    invitee = register_user(email="legacy-invitee@example.com")
+    assert _accept_invitation(client, invitee["headers"], invitation_id, invite["invite_token"]).status_code == 404
+
+    new_token = client.post(
+        f"/api/v1/projects/{project_id}/invitations/{invitation_id}/link",
+        headers=owner["headers"],
+    ).json()["data"]["invite_token"]
+    assert _accept_invitation(client, invitee["headers"], invitation_id, new_token).status_code == 200
+
+
+def test_regenerate_invite_link_requires_project_admin(client, register_user, add_project_member_for_test):
+    owner = register_user(email="guard-owner@example.com")
+    reviewer = register_user(email="guard-reviewer@example.com")
+    outsider = register_user(email="guard-outsider@example.com")
+    project_id = client.post("/api/v1/projects", json={"name": "Guarded"}, headers=owner["headers"]).json()["data"]["id"]
+    add_project_member_for_test(project_id, reviewer["user"]["id"], "reviewer")
+    invitation_id = _invite_email(client, owner["headers"], project_id, "guard-invitee@example.com")["invitation"]["id"]
+    path = f"/api/v1/projects/{project_id}/invitations/{invitation_id}/link"
+
+    assert client.post(path, headers=reviewer["headers"]).status_code == 403
+    assert client.post(path, headers=outsider["headers"]).status_code == 404
+
+
+def test_regenerate_invite_link_rejects_non_pending_invitation(client, register_user):
+    owner = register_user(email="revoked-owner@example.com")
+    project_id = client.post("/api/v1/projects", json={"name": "Revoked"}, headers=owner["headers"]).json()["data"]["id"]
+    invitation_id = _invite_email(client, owner["headers"], project_id, "revoked-invitee@example.com")["invitation"]["id"]
+    revoke = client.delete(f"/api/v1/projects/{project_id}/invitations/{invitation_id}", headers=owner["headers"])
+    assert revoke.status_code == 204
+
+    link_response = client.post(
+        f"/api/v1/projects/{project_id}/invitations/{invitation_id}/link",
+        headers=owner["headers"],
+    )
+    assert link_response.status_code == 404
