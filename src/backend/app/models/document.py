@@ -9,7 +9,7 @@ class Document(TimestampMixin, Base):
     __tablename__ = "documents"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), nullable=False, index=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     document_type: Mapped[str | None] = mapped_column(String(100), nullable=True)
     description: Mapped[str | None] = mapped_column(String(1000), nullable=True)
@@ -19,14 +19,17 @@ class Document(TimestampMixin, Base):
         "DocumentVersion",
         back_populates="document",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     requirements = relationship(
         "Requirement",
         back_populates="document",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     chat_sessions = relationship(
         "ChatSession",
         back_populates="contract",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )

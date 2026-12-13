@@ -12,8 +12,16 @@ class AIBatchJobItem(TimestampMixin, Base):
     __table_args__ = (UniqueConstraint("job_id", "change_item_id", name="uq_ai_batch_job_item"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    job_id: Mapped[int] = mapped_column(ForeignKey("ai_batch_jobs.id"), nullable=False, index=True)
-    change_item_id: Mapped[int] = mapped_column(ForeignKey("change_items.id"), nullable=False, index=True)
+    job_id: Mapped[int] = mapped_column(
+        ForeignKey("ai_batch_jobs.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    change_item_id: Mapped[int] = mapped_column(
+        ForeignKey("change_items.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
     status: Mapped[str] = mapped_column(String(50), nullable=False, default="queued", index=True)
     provider_used: Mapped[str | None] = mapped_column(String(50), nullable=True)
     fallback_used: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

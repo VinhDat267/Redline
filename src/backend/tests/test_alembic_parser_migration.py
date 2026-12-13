@@ -3,7 +3,7 @@ from io import StringIO
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import create_engine, event, inspect, text
 
 from app.core.config import BACKEND_ROOT, settings
 
@@ -256,5 +256,207 @@ def test_phase1_migration_upgrade_and_downgrade_sqlite_and_offline_postgres(tmp_
         e5_down_sql = pg_down_e5.getvalue()
         assert "!oauth-only-locked!" in e5_down_sql
         assert "pbkdf2_sha256" not in e5_down_sql
+    finally:
+        settings.database_url = original_database_url
+
+
+def test_phase2_fk_ondelete_migration_sqlite_and_offline_postgres(tmp_path: Path):
+    database_file = tmp_path / "alembic-phase2-fk.db"
+    database_url = f"sqlite:///{database_file.as_posix()}"
+    alembic_config = Config(str(BACKEND_ROOT / "alembic.ini"))
+    original_database_url = settings.database_url
+
+    try:
+        # 1. Offline PostgreSQL SQL verification (upgrade + downgrade) without live DB connection.
+        pg_up_buf = StringIO()
+        pg_up_cfg = Config(str(BACKEND_ROOT / "alembic.ini"))
+        pg_up_cfg.output_buffer = pg_up_buf
+        settings.database_url = "postgresql+psycopg://redline:p%40ss%25word@127.0.0.1:5432/redline"
+        command.upgrade(pg_up_cfg, "k5l6m7n8o9p0:head", sql=True)
+        pg_up_sql = pg_up_buf.getvalue()
+
+        assert "ON DELETE CASCADE" in pg_up_sql
+        assert "ON DELETE SET NULL" in pg_up_sql
+        assert "DROP CONSTRAINT IF EXISTS" in pg_up_sql
+        assert "fk_document_versions_active_parse_run_id" in pg_up_sql
+        assert "fk_chat_sessions_compare_run_id_compare_runs" in pg_up_sql
+        assert "chat_attempts_user_message_id_fkey" in pg_up_sql
+        assert "chat_attempts_supersedes_attempt_id_fkey" in pg_up_sql
+        assert "document_table_rows_document_block_id_fkey" in pg_up_sql
+        assert "document_table_cells_column_id_fkey" in pg_up_sql
+        assert "change_items_source_version_id_fkey" in pg_up_sql
+        assert "project_invitations_project_id_fkey" in pg_up_sql
+        assert "activity_logs_user_id_fkey" not in pg_up_sql
+        assert "chat_sessions_created_by_user_id_fkey" not in pg_up_sql
+        assert "review_comments_author_user_id_fkey" not in pg_up_sql
+
+        pg_down_buf = StringIO()
+        pg_down_cfg = Config(str(BACKEND_ROOT / "alembic.ini"))
+        pg_down_cfg.output_buffer = pg_down_buf
+        command.downgrade(pg_down_cfg, "l6m7n8o9p0q1:k5l6m7n8o9p0", sql=True)
+        pg_down_sql = pg_down_buf.getvalue()
+        assert "DROP CONSTRAINT IF EXISTS" in pg_down_sql
+        assert "ON DELETE CASCADE" not in pg_down_sql
+        assert "ON DELETE SET NULL" not in pg_down_sql
+
+        # 2. Live SQLite upgrade -> PRAGMA foreign_keys=ON enforcement -> downgrade -> upgrade.
+        settings.database_url = database_url
+        command.upgrade(alembic_config, "head")
+
+        engine = create_engine(database_url, connect_args={"check_same_thread": False})
+
+        @event.listens_for(engine, "connect")
+        def _set_sqlite_fk_pragma(dbapi_connection, _connection_record):
+            dbapi_connection.execute("PRAGMA foreign_keys=ON")
+
+        inspector = inspect(engine)
+        fk_map = {
+            (table, tuple(fk["constrained_columns"])): fk["options"].get("ondelete")
+            for table in inspector.get_table_names()
+            for fk in inspector.get_foreign_keys(table)
+        }
+        assert fk_map[("project_invitations", ("project_id",))] == "CASCADE"
+        assert fk_map[("user_notifications", ("user_id",))] == "CASCADE"
+        assert fk_map[("document_versions", ("active_parse_run_id",))] == "SET NULL"
+        assert fk_map[("document_table_rows", ("document_block_id",))] == "CASCADE"
+        assert fk_map[("document_table_cells", ("column_id",))] == "SET NULL"
+        assert fk_map[("change_items", ("source_version_id",))] == "CASCADE"
+        assert fk_map[("change_items", ("target_version_id",))] == "CASCADE"
+        assert fk_map[("change_items", ("source_block_id",))] == "SET NULL"
+        assert fk_map[("change_items", ("target_block_id",))] == "SET NULL"
+        assert fk_map[("chat_sessions", ("compare_run_id",))] == "CASCADE"
+        assert fk_map[("chat_attempts", ("user_message_id",))] == "CASCADE"
+        assert fk_map[("chat_attempts", ("supersedes_attempt_id",))] == "SET NULL"
+        assert fk_map[("activity_logs", ("user_id",))] is None
+        assert fk_map[("chat_sessions", ("created_by_user_id",))] is None
+        assert fk_map[("review_comments", ("author_user_id",))] is None
+
+        with engine.begin() as conn:
+            assert conn.execute(text("PRAGMA foreign_keys")).scalar_one() == 1
+            conn.execute(
+                text(
+                    "INSERT INTO users (id, email, display_name, password_hash, token_version, is_active, email_verified, created_at, updated_at) "
+                    "VALUES (1, 'mig@example.com', 'Mig', 'hash', 0, 1, 1, '2026-01-01', '2026-01-01')"
+                )
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO projects (id, name, created_at, updated_at) "
+                    "VALUES (1, 'Mig Project', '2026-01-01', '2026-01-01')"
+                )
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO documents (id, project_id, title, created_at, updated_at) "
+                    "VALUES (1, 1, 'Mig Doc', '2026-01-01', '2026-01-01')"
+                )
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO document_versions (id, document_id, version_label, file_name, file_path, uploaded_by_user_id, parse_status, uploaded_at) "
+                    "VALUES (1, 1, 'v1', 'v1.docx', 'v1.docx', 1, 'parsed', '2026-01-01')"
+                )
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO document_parse_runs (id, document_version_id, parser_version, status, started_at, warning_count) "
+                    "VALUES (1, 1, 'v2', 'parsed', '2026-01-01', 0)"
+                )
+            )
+            conn.execute(text("UPDATE document_versions SET active_parse_run_id = 1 WHERE id = 1"))
+            conn.execute(
+                text(
+                    "INSERT INTO document_surfaces (id, parse_run_id, surface_type, surface_key, logical_order_index) "
+                    "VALUES (1, 1, 'body', 'body-main', 0)"
+                )
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO document_blocks (id, document_version_id, parse_run_id, surface_id, block_key, block_type, order_index, surface_order_index, raw_content, normalized_content) "
+                    "VALUES (1, 1, 1, 1, 'b1', 'table_row', 0, 0, 'x', 'x')"
+                )
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO document_tables (id, document_version_id, parse_run_id, surface_id, table_key, table_order_index, header_strategy) "
+                    "VALUES (1, 1, 1, 1, 't1', 0, 'first_row')"
+                )
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO document_table_columns (id, table_id, column_key, column_index, header_text, normalized_header_text, source_kind) "
+                    "VALUES (1, 1, 'c1', 0, 'H', 'h', 'cell')"
+                )
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO document_table_rows (id, table_id, document_block_id, row_key, row_index, is_header_row, structured_row_json) "
+                    "VALUES (1, 1, 1, 'r1', 0, 0, '{}')"
+                )
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO document_table_cells (id, row_id, column_id, cell_key, column_index, raw_content, normalized_content, row_span, col_span) "
+                    "VALUES (1, 1, 1, 'cell1', 0, 'A', 'a', 1, 1)"
+                )
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO compare_runs (id, source_version_id, target_version_id, source_parse_run_id, target_parse_run_id, triggered_by_user_id, compare_version, compare_status, started_at, warning_count) "
+                    "VALUES (1, 1, 1, 1, 1, 1, 'v1', 'completed', '2026-01-01', 0)"
+                )
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO change_items (id, compare_run_id, source_version_id, target_version_id, source_block_id, target_block_id, change_type, surface_type, surface_key, review_status, assignee_user_id, created_at, updated_at) "
+                    "VALUES (1, 1, 1, 1, 1, 1, 'modified', 'body', 'body-main', 'open', 1, '2026-01-01', '2026-01-01')"
+                )
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO chat_sessions (id, contract_id, draft_id, compare_run_id, created_by_user_id, title, created_at, updated_at) "
+                    "VALUES (1, 1, 1, 1, 1, 'c', '2026-01-01', '2026-01-01')"
+                )
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO chat_messages (id, session_id, role, content, created_at, updated_at) "
+                    "VALUES (1, 1, 'user', 'hi', '2026-01-01', '2026-01-01')"
+                )
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO chat_attempts (id, session_id, draft_id, user_message_id, supersedes_attempt_id, status, client_request_id, created_at, updated_at) "
+                    "VALUES (1, 1, 1, 1, NULL, 'failed', 'r1', '2026-01-01', '2026-01-01'), "
+                    "(2, 1, 1, 1, 1, 'completed', 'r2', '2026-01-01', '2026-01-01')"
+                )
+            )
+            conn.execute(text("DELETE FROM documents WHERE id = 1"))
+            assert conn.execute(text("SELECT COUNT(*) FROM chat_attempts")).scalar_one() == 0
+            assert conn.execute(text("SELECT COUNT(*) FROM document_table_cells")).scalar_one() == 0
+
+        engine.dispose()
+
+        command.downgrade(alembic_config, "k5l6m7n8o9p0")
+        engine_down = create_engine(database_url, connect_args={"check_same_thread": False})
+        down_fk_map = {
+            (table, tuple(fk["constrained_columns"])): fk["options"].get("ondelete")
+            for table in inspect(engine_down).get_table_names()
+            for fk in inspect(engine_down).get_foreign_keys(table)
+        }
+        assert down_fk_map[("chat_attempts", ("user_message_id",))] is None
+        assert down_fk_map[("project_invitations", ("project_id",))] is None
+        engine_down.dispose()
+
+        command.upgrade(alembic_config, "head")
+        engine_up = create_engine(database_url, connect_args={"check_same_thread": False})
+        up_fk_map = {
+            (table, tuple(fk["constrained_columns"])): fk["options"].get("ondelete")
+            for table in inspect(engine_up).get_table_names()
+            for fk in inspect(engine_up).get_foreign_keys(table)
+        }
+        assert up_fk_map[("chat_attempts", ("user_message_id",))] == "CASCADE"
+        assert up_fk_map[("project_invitations", ("project_id",))] == "CASCADE"
+        engine_up.dispose()
     finally:
         settings.database_url = original_database_url

@@ -13,12 +13,12 @@ class DocumentTableRow(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     table_id: Mapped[int] = mapped_column(
-        ForeignKey("document_tables.id"),
+        ForeignKey("document_tables.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
     document_block_id: Mapped[int] = mapped_column(
-        ForeignKey("document_blocks.id"),
+        ForeignKey("document_blocks.id", ondelete="CASCADE"),
         nullable=False,
         unique=True,
         index=True,
@@ -34,4 +34,5 @@ class DocumentTableRow(Base):
         "DocumentTableCell",
         back_populates="row",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )

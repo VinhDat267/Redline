@@ -72,3 +72,33 @@ def test_docker_compose_runs_full_local_stack():
     assert '"8000:8000"' in compose
     assert '"5173:5173"' in compose
     assert '"dev", "--", "--host", "0.0.0.0"' in frontend_dockerfile
+
+
+def test_heroku_yml_declares_release_phase_running_alembic_upgrade():
+    heroku_yml = (BACKEND_ROOT / "heroku.yml").read_text(encoding="utf-8")
+
+    assert "release:" in heroku_yml
+    assert "image: web" in heroku_yml
+    assert "alembic upgrade head" in heroku_yml
+
+
+def test_backend_dockerfile_cmd_defers_migrations_to_release_phase():
+    dockerfile = (BACKEND_ROOT / "Dockerfile").read_text(encoding="utf-8")
+    cmd_lines = [line for line in dockerfile.splitlines() if line.strip().startswith("CMD ")]
+
+    assert len(cmd_lines) == 1
+    assert "alembic upgrade head" not in cmd_lines[0]
+    assert "alembic upgrade head &&" not in dockerfile
+    assert "gunicorn app.main:app" in cmd_lines[0]
+    assert "--workers ${WEB_CONCURRENCY:-1}" in dockerfile
+    assert "Auth rate limits are stored in the database" in dockerfile
+
+
+def test_compose_backend_service_runs_alembic_before_gunicorn():
+    compose = (REPO_ROOT / "compose.yml").read_text(encoding="utf-8")
+    backend_section = compose.split("  backend:", 1)[1].split("  frontend:", 1)[0]
+
+    assert "command:" in backend_section
+    assert "alembic upgrade head" in backend_section
+    assert "gunicorn" in backend_section
+    assert backend_section.index("alembic upgrade head") < backend_section.index("gunicorn")

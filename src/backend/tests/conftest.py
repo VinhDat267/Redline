@@ -7,6 +7,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.api.dependencies import get_db_session
 from app.core.config import settings
+from app.core.database import enable_sqlite_foreign_keys
 from app.core.vector_config import EMBEDDING_DIMENSIONS
 from app.core.security import build_demo_password_hash, create_access_token
 from app.main import create_app
@@ -29,16 +30,22 @@ def default_test_rag_embeddings(monkeypatch):
 @pytest.fixture()
 def session_factory(tmp_path: Path):
     database_file = tmp_path / "redline-test.db"
-    engine = create_engine(
-        f"sqlite:///{database_file}",
-        connect_args={"check_same_thread": False},
+    engine = enable_sqlite_foreign_keys(
+        create_engine(
+            f"sqlite:///{database_file}",
+            connect_args={"check_same_thread": False},
+        )
     )
     TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     Base.metadata.create_all(bind=engine)
 
     yield TestingSessionLocal
 
-    Base.metadata.drop_all(bind=engine)
+    # Disable SQLite FK checks outside a transaction during teardown so
+    # circular FKs (document_versions <-> document_parse_runs) drop cleanly.
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+        conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        Base.metadata.drop_all(bind=conn)
     engine.dispose()
 
 

@@ -26,11 +26,11 @@ RUN mkdir -p /app/uploads
 # Expose the port Heroku assigns via $PORT
 EXPOSE ${PORT:-8000}
 
-# Run migrations then start with gunicorn (Heroku-recommended).
+# Start with gunicorn (migrations run in Heroku release phase or compose command).
 # Auth rate limits are stored in the database, so WEB_CONCURRENCY can be
 # raised for multi-worker deploys. Default stays conservative because the
 # AI batch worker is still in-process.
-CMD alembic upgrade head && gunicorn app.main:app \
+CMD gunicorn app.main:app \
     --worker-class uvicorn.workers.UvicornWorker \
     --bind 0.0.0.0:${PORT:-8000} \
     --workers ${WEB_CONCURRENCY:-1} \

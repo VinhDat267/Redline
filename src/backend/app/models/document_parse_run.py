@@ -12,7 +12,7 @@ class DocumentParseRun(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     document_version_id: Mapped[int] = mapped_column(
-        ForeignKey("document_versions.id"),
+        ForeignKey("document_versions.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
@@ -33,31 +33,37 @@ class DocumentParseRun(Base):
         "DocumentSurface",
         back_populates="parse_run",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     blocks = relationship(
         "DocumentBlock",
         back_populates="parse_run",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     tables = relationship(
         "DocumentTable",
         back_populates="parse_run",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     source_compare_runs = relationship(
         "CompareRun",
         back_populates="source_parse_run",
         foreign_keys="CompareRun.source_parse_run_id",
         cascade="all, delete",
+        passive_deletes=True,
     )
     target_compare_runs = relationship(
         "CompareRun",
         back_populates="target_parse_run",
         foreign_keys="CompareRun.target_parse_run_id",
         cascade="all, delete",
+        passive_deletes=True,
     )
     requirement_candidates = relationship(
         "AIRequirementCandidate",
         back_populates="parse_run",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )

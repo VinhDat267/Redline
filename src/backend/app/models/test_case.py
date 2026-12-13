@@ -10,7 +10,7 @@ class TestCase(TimestampMixin, Base):
     __table_args__ = (UniqueConstraint("project_id", "test_case_code", name="uq_test_case_code"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), nullable=False, index=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
     test_case_code: Mapped[str] = mapped_column(String(100), nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -22,4 +22,5 @@ class TestCase(TimestampMixin, Base):
         "RequirementTestCaseMapping",
         back_populates="test_case",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )

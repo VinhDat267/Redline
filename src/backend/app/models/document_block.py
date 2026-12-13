@@ -23,17 +23,17 @@ class DocumentBlock(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     document_version_id: Mapped[int] = mapped_column(
-        ForeignKey("document_versions.id"),
+        ForeignKey("document_versions.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
     parse_run_id: Mapped[int] = mapped_column(
-        ForeignKey("document_parse_runs.id"),
+        ForeignKey("document_parse_runs.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
     surface_id: Mapped[int] = mapped_column(
-        ForeignKey("document_surfaces.id"),
+        ForeignKey("document_surfaces.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
@@ -59,19 +59,24 @@ class DocumentBlock(Base):
     table_row = relationship(
         "DocumentTableRow",
         back_populates="document_block",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
         uselist=False,
     )
     source_change_items = relationship(
         "ChangeItem",
         back_populates="source_block",
         foreign_keys="ChangeItem.source_block_id",
+        passive_deletes=True,
     )
     target_change_items = relationship(
         "ChangeItem",
         back_populates="target_block",
         foreign_keys="ChangeItem.target_block_id",
+        passive_deletes=True,
     )
     requirement_candidates = relationship(
         "AIRequirementCandidate",
         back_populates="document_block",
+        passive_deletes=True,
     )
