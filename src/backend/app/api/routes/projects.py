@@ -5,7 +5,7 @@ from app.api.dependencies import get_current_user, get_db_session
 from app.models import Project, User
 from app.schemas.auth import ProjectInvitationAcceptRequest
 from app.schemas.project import ProjectCreate, ProjectRead, ProjectUpdate
-from app.schemas.project_invitation import ProjectInvitationRead
+from app.schemas.project_invitation import ProjectInvitationLinkRead, ProjectInvitationRead
 from app.schemas.project_member import (
     ProjectMemberCreate,
     ProjectMemberCreateResultRead,
@@ -210,6 +210,29 @@ def list_project_invitations(
             ProjectInvitationRead.model_validate(invitation).model_dump(mode="json")
             for invitation in invitations
         ]
+    }
+
+
+@router.post("/projects/{project_id}/invitations/{invitation_id}/link")
+def regenerate_project_invitation_link(
+    project_id: int,
+    invitation_id: int,
+    current_user: User = Depends(get_current_user),
+    database: Session = Depends(get_db_session),
+):
+    """Issue a new shareable invite-link token; previously shared links stop working."""
+    project_access_service.ensure_project_admin_or_403(database, project_id, current_user.id)
+    invitation = project_invitation_service.get_project_invitation_or_404(
+        database,
+        project_id,
+        invitation_id,
+    )
+    raw_token = project_invitation_service.rotate_project_invitation_token(database, invitation)
+    return {
+        "data": ProjectInvitationLinkRead(
+            invitation=ProjectInvitationRead.model_validate(invitation),
+            invite_token=raw_token,
+        ).model_dump(mode="json")
     }
 
 

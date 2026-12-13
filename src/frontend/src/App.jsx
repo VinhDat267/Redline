@@ -8,6 +8,7 @@ import { CompareScreenPage } from "./pages/CompareScreenPage";
 import { ContractChatPage } from "./pages/ContractChatPage";
 import { ContractDetailPage } from "./pages/ContractDetailPage";
 import { DocumentDetailPage } from "./pages/DocumentDetailPage";
+import { InvitationAcceptPage } from "./pages/InvitationAcceptPage";
 import { LandingPage } from "./pages/LandingPage";
 import { ParserWorkspacePage } from "./pages/ParserWorkspacePage";
 import { ProjectAnalyticsPage } from "./pages/ProjectAnalyticsPage";
@@ -112,6 +113,7 @@ export function AppRoutes() {
       <Route element={<RequireAuth><AppLayout /></RequireAuth>}>
         <Route path="/dashboard" element={<ProjectListPage />} />
         <Route path="/account" element={<AccountPage />} />
+        <Route path="/invitations/:invitationId" element={<InvitationAcceptPage />} />
         <Route path="/contracts" element={<WorkspaceGatewayPage section="contracts" />} />
         <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
         <Route path="/projects/:projectId/analytics" element={<ProjectAnalyticsPage />} />

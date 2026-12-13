@@ -35,6 +35,7 @@ workflow, or updating tests after a product change.
 | `/` | `LandingOrDashboard` | Landing page or authenticated project list |
 | `/dashboard` | `ProjectListPage` | Project inventory, demo seed, pending invitations |
 | `/account` | `AccountPage` | Profile, avatar, password management |
+| `/invitations/:invitationId` | `InvitationAcceptPage` | Accept or decline a project invite link (`#token=` fragment) |
 | `/contracts` | `WorkspaceGatewayPage` | Contract workspace gateway |
 | `/parser` | `WorkspaceGatewayPage` | Parser workspace gateway |
 | `/compare` | `WorkspaceGatewayPage` | Compare workspace gateway |
@@ -72,7 +73,7 @@ All product APIs except health are prefixed with `/api/v1`.
 - `POST /api/v1/auth/me/password`
 - `POST /api/v1/auth/me/avatar`
 - `DELETE /api/v1/auth/me/avatar`
-- `POST /api/v1/auth/project-invitations/{invitation_id}/accept`
+- `POST /api/v1/auth/project-invitations/{invitation_id}/accept` (body `invite_token` required for accounts without a verified email)
 
 ### Demo
 
@@ -90,6 +91,7 @@ All product APIs except health are prefixed with `/api/v1`.
 - `PATCH /api/v1/projects/{project_id}/members/{member_id}`
 - `DELETE /api/v1/projects/{project_id}/members/{member_id}`
 - `GET /api/v1/projects/{project_id}/invitations`
+- `POST /api/v1/projects/{project_id}/invitations/{invitation_id}/link` (admin: issue a new invite-link token; earlier links stop working)
 - `DELETE /api/v1/projects/{project_id}/invitations/{invitation_id}`
 - `GET /api/v1/projects/{project_id}/analytics`
 - `GET /api/v1/projects/{project_id}/activity-logs`

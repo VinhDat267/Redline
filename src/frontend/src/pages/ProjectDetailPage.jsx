@@ -1,11 +1,12 @@
 ﻿import { useCallback, useEffect, useState } from "react";
 import { Link, useParams, useNavigate, useLocation } from "react-router-dom";
 import { encodeId, decodeId } from "../lib/idCodec";
-import { ArrowLeft, BarChart3, CheckSquare, ClipboardList, Clock, FileText, FolderHeart, FolderOpen, History, LogOut, MessageSquare, Pencil, Plus, Trash2, X, Users, ShieldCheck, Activity } from "lucide-react";
+import { ArrowLeft, BarChart3, CheckSquare, ClipboardList, Clock, FileText, FolderHeart, FolderOpen, History, Link2, LogOut, MessageSquare, Pencil, Plus, Trash2, X, Users, ShieldCheck, Activity } from "lucide-react";
 
 import { useAuth } from "../auth/AuthContext";
 import { useOptionalActiveProject } from "../context/ActiveProjectContext";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { InviteLinkPanel } from "../components/InviteLinkPanel";
 import { Toast } from "../components/Toast";
 // Standalone layout â€” no ScreenFrame/WorkspaceDrawer/DataTable needed
 import {
@@ -26,11 +27,13 @@ import {
   listProjectTestCases,
   deleteTestCase,
   listProjectActivityLogs,
+  regenerateProjectInvitationLink,
   updateRequirement,
   updateTestCase,
   updateContract
 } from "../lib/api";
 import { formatDateTime } from "../lib/formatters";
+import { buildInviteLink } from "../lib/inviteLinks";
 import { useProjectEvents } from "../hooks/useProjectEvents";
 
 const EMPTY_DOCUMENT_FORM = {
@@ -203,11 +206,18 @@ export function ProjectDetailPage() {
   const [feedback, setFeedback] = useState("");
   const [isAddingMember, setIsAddingMember] = useState(false);
   const [revokingInvitationId, setRevokingInvitationId] = useState(null);
+  const [regeneratingInvitationId, setRegeneratingInvitationId] = useState(null);
+  const [inviteLink, setInviteLink] = useState(null); // { invitationId, email, url }
   const [showMemberForm, setShowMemberForm] = useState(false);
   const [newMemberEmail, setNewMemberEmail] = useState("");
   const [activeTab, setActiveTab] = useState("documents");
   const [memberDeleteTarget, setMemberDeleteTarget] = useState(null);
   const [isDeletingMember, setIsDeletingMember] = useState(false);
+
+  // An invite link belongs to one project; never carry it over when navigating to another.
+  useEffect(() => {
+    setInviteLink(null);
+  }, [projectId]);
 
   const location = useLocation();
 
@@ -872,7 +882,17 @@ export function ProjectDetailPage() {
       } else {
         const invitationPayload = await listProjectInvitations(token, projectId);
         setInvitations(invitationPayload);
-        setFeedback(`Invitation created for ${result.invitation?.email || email}.`);
+        const invitedEmail = result.invitation?.email || email;
+        if (result.invite_token && result.invitation?.id) {
+          setInviteLink({
+            invitationId: result.invitation.id,
+            email: invitedEmail,
+            url: buildInviteLink(result.invitation.id, result.invite_token)
+          });
+          setFeedback(`Invitation created for ${invitedEmail}. Share the invite link below with them.`);
+        } else {
+          setFeedback(`Invitation created for ${invitedEmail}.`);
+        }
       }
 
       setShowMemberForm(false);
@@ -887,6 +907,31 @@ export function ProjectDetailPage() {
     }
   }
 
+  async function handleRegenerateInviteLink(invitation) {
+    if (!hasValidProjectId) {
+      setError("Invalid project ID format.");
+      return;
+    }
+    setRegeneratingInvitationId(invitation.id);
+    setError("");
+    setFeedback("");
+
+    try {
+      const result = await regenerateProjectInvitationLink(token, projectId, invitation.id);
+      setInviteLink({
+        invitationId: invitation.id,
+        email: invitation.email,
+        url: buildInviteLink(invitation.id, result.invite_token)
+      });
+      setFeedback(`New invite link created for ${invitation.email}. Earlier links for this invitation no longer work.`);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return logout();
+      setError(err instanceof ApiError ? err.message : "Failed to create a new invite link.");
+    } finally {
+      setRegeneratingInvitationId(null);
+    }
+  }
+
   async function handleRevokeInvitation(invitationId) {
     if (!hasValidProjectId) {
       setError("Invalid project ID format.");
@@ -898,6 +943,7 @@ export function ProjectDetailPage() {
 
     try {
       await deleteProjectInvitation(token, projectId, invitationId);
+      setInviteLink((current) => (current?.invitationId === invitationId ? null : current));
       const refreshed = await refreshInvitationInventory();
       if (!refreshed) {
         return;
@@ -1349,6 +1395,14 @@ export function ProjectDetailPage() {
                 )}
               </Card>
 
+              {inviteLink && isCurrentUserOwner && (
+                <InviteLinkPanel
+                  email={inviteLink.email}
+                  url={inviteLink.url}
+                  onDismiss={() => setInviteLink(null)}
+                />
+              )}
+
               {/* ── Pending Invitations ── */}
               {invitations.length > 0 && (
                 <Card title="Pending Invitations" aside={`${invitations.length} pending`}>
@@ -1368,6 +1422,19 @@ export function ProjectDetailPage() {
                           <span className="px-2.5 py-0.5 bg-[#FFF8E6] border border-[#F0B90B44] text-[11px] font-semibold text-[#B07D00] uppercase tracking-wider" style={{ borderRadius: "6px" }}>
                             Pending
                           </span>
+                          {isCurrentUserOwner && (
+                            <button
+                              aria-label={`Create new invite link for ${inv.email}`}
+                              className="p-1.5 text-[#848E9C] bg-transparent border-none cursor-pointer hover:text-[#B07D00] disabled:opacity-50"
+                              style={{ borderRadius: "6px", transition: "color 200ms ease" }}
+                              disabled={regeneratingInvitationId === inv.id}
+                              onClick={() => handleRegenerateInviteLink(inv)}
+                              type="button"
+                              title="Create a new invite link (earlier links stop working)"
+                            >
+                              <Link2 size={14} />
+                            </button>
+                          )}
                           {isCurrentUserOwner && (
                             <button
                               aria-label={`Revoke invitation ${inv.email}`}
@@ -1488,7 +1555,8 @@ export function ProjectDetailPage() {
                     required
                   />
                   <p className="text-[12px] text-[#848E9C] mt-1.5">
-                    If they already have an account, they'll be added immediately. Otherwise, an invitation will be sent.
+                    This creates a pending invitation and gives you an invite link to send them. They join after
+                    accepting it with an account that uses this email address.
                   </p>
                 </div>
 

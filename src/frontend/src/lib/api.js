@@ -351,6 +351,13 @@ export function listProjectInvitations(token, projectId) {
   return apiRequest(`/api/v1/projects/${projectId}/invitations`, { token });
 }
 
+export function regenerateProjectInvitationLink(token, projectId, invitationId) {
+  return apiRequest(`/api/v1/projects/${projectId}/invitations/${invitationId}/link`, {
+    method: "POST",
+    token
+  });
+}
+
 export function deleteProjectInvitation(token, projectId, invitationId) {
   return apiRequest(`/api/v1/projects/${projectId}/invitations/${invitationId}`, {
     method: "DELETE",
@@ -358,10 +365,15 @@ export function deleteProjectInvitation(token, projectId, invitationId) {
   });
 }
 
-export function acceptProjectInvitation(token, invitationId) {
+function buildInviteTokenBody(inviteToken) {
+  return typeof inviteToken === "string" && inviteToken.trim() ? { invite_token: inviteToken.trim() } : undefined;
+}
+
+export function acceptProjectInvitation(token, invitationId, inviteToken) {
   return apiRequest(`/api/v1/auth/project-invitations/${invitationId}/accept`, {
     method: "POST",
-    token
+    token,
+    body: buildInviteTokenBody(inviteToken)
   });
 }
 
@@ -369,10 +381,11 @@ export function listMyPendingInvitations(token) {
   return apiRequest("/api/v1/auth/my-invitations", { token });
 }
 
-export function declineMyProjectInvitation(token, invitationId) {
+export function declineMyProjectInvitation(token, invitationId, inviteToken) {
   return apiRequest(`/api/v1/auth/project-invitations/${invitationId}/decline`, {
     method: "POST",
-    token
+    token,
+    body: buildInviteTokenBody(inviteToken)
   });
 }
 

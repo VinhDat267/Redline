@@ -1,5 +1,7 @@
 from datetime import datetime
 
+from pydantic import BaseModel
+
 from app.schemas.common import ReadModel
 
 
@@ -15,3 +17,8 @@ class ProjectInvitationRead(ReadModel):
     created_at: datetime
     updated_at: datetime
     accepted_at: datetime | None = None
+
+
+class ProjectInvitationLinkRead(BaseModel):
+    invitation: ProjectInvitationRead
+    invite_token: str

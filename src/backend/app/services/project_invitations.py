@@ -97,6 +97,22 @@ def create_or_reactivate_project_invitation(
     return invitation, raw_token
 
 
+def rotate_project_invitation_token(session: Session, invitation: ProjectInvitation) -> str:
+    """Issue a fresh invite-link token for a pending invitation.
+
+    The raw token is returned once and only its hash is stored, so a lost link cannot be
+    recovered; it can only be replaced. Rotating invalidates every previously shared link.
+    Invitations created before invite tokens existed have no hash and need this to be usable
+    by accounts without a verified email.
+    """
+    raw_token = secrets.token_urlsafe(32)
+    invitation.invite_token_hash = hash_invite_token(raw_token)
+    session.add(invitation)
+    session.commit()
+    session.refresh(invitation)
+    return raw_token
+
+
 def revoke_project_invitation(session: Session, invitation: ProjectInvitation) -> None:
     invitation.status = "revoked"
     invitation.invite_token_hash = None
