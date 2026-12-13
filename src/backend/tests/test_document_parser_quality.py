@@ -115,3 +115,30 @@ def test_analyze_docx_parser_quality_passes_when_expected_text_is_covered(tmp_pa
     assert report.coverage.matched_expected_token_count == report.coverage.expected_token_count
     assert report.coverage.coverage_ratio == 1
     assert report.diagnostics == []
+
+
+def test_analyze_docx_parser_quality_opens_zip_once(monkeypatch, tmp_path: Path):
+    file_path = tmp_path / "single-zip-quality.docx"
+    text = "The supplier shall provide monthly service reports."
+    _save_docx(file_path, [text])
+    _inject_textbox(file_path, "Textbox note.")
+
+    zip_open_calls = 0
+    orig_zip_init = ZipFile.__init__
+
+    def spy_zip_init(self, *args, **kwargs):
+        nonlocal zip_open_calls
+        zip_open_calls += 1
+        return orig_zip_init(self, *args, **kwargs)
+
+    monkeypatch.setattr(ZipFile, "__init__", spy_zip_init)
+
+    report = analyze_docx_parser_quality(
+        file_path,
+        canonical_texts=[text],
+        canonical_block_count=1,
+    )
+
+    assert report.policy_result == "warn"
+    assert zip_open_calls == 1
+

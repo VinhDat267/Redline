@@ -722,3 +722,139 @@ def test_project_schemas_enforce_varchar_max_lengths_and_patch_null_guard(client
     assert partial_patch.status_code == 200
     assert partial_patch.json()["data"]["name"] == "p" * 255
     assert partial_patch.json()["data"]["description"] == "Short project description"
+
+
+def test_list_project_members_query_count_is_constant(
+    client,
+    auth_headers,
+    add_project_member_for_test,
+    session_factory,
+):
+    from sqlalchemy import event
+
+    from app.core.security import build_demo_password_hash
+    from app.models import User
+    from app.schemas.project_invitation import ProjectInvitationRead
+    from app.schemas.project_member import ProjectMemberRead
+    from app.services import notifications as notification_service
+    from app.services import project_invitations as project_invitation_service
+    from app.services import projects as project_service
+
+    project_response = client.post(
+        "/api/v1/projects",
+        json={"name": "Member Query Count Project", "description": "Eager load members"},
+        headers=auth_headers,
+    )
+    assert project_response.status_code == 201
+    project_id = project_response.json()["data"]["id"]
+
+    with session_factory() as seed_session:
+        password_hash = build_demo_password_hash()
+        extra_users = [
+            User(
+                email=f"member-qc-{idx}@example.com",
+                display_name=f"Member {idx}",
+                password_hash=password_hash,
+            )
+            for idx in range(4)
+        ]
+        seed_session.add_all(extra_users)
+        seed_session.commit()
+        extra_user_ids = [user.id for user in extra_users]
+
+    for idx, user_id in enumerate(extra_user_ids):
+        add_project_member_for_test(project_id, user_id, role="reviewer")
+        invite_resp = client.post(
+            f"/api/v1/projects/{project_id}/members",
+            json={"user_email": f"pending-qc-{idx}@example.com", "role": "reviewer"},
+            headers=auth_headers,
+        )
+        assert invite_resp.status_code == 201
+
+    engine = session_factory.kw["bind"]
+
+    def count_queries(fn):
+        queries: list[str] = []
+
+        def _before_cursor_execute(conn, cursor, statement, parameters, context, executemany):
+            queries.append(statement)
+
+        event.listen(engine, "before_cursor_execute", _before_cursor_execute)
+        try:
+            result = fn()
+        finally:
+            event.remove(engine, "before_cursor_execute", _before_cursor_execute)
+        return result, queries
+
+    with session_factory() as session:
+        members, member_queries = count_queries(
+            lambda: [
+                ProjectMemberRead.model_validate(member).model_dump(mode="json")
+                for member in project_service.list_project_members(session, project_id)
+            ]
+        )
+    assert len(members) == 5
+    assert all(member["user_email"] and member["user_display_name"] for member in members)
+    assert len(member_queries) <= 2
+
+    with session_factory() as session:
+        invitations, invite_queries = count_queries(
+            lambda: [
+                ProjectInvitationRead.model_validate(inv).model_dump(mode="json")
+                for inv in project_invitation_service.list_project_invitations(session, project_id)
+            ]
+        )
+    assert len(invitations) == 4
+    assert all(inv["project_name"] == "Member Query Count Project" for inv in invitations)
+    assert len(invite_queries) <= 2
+
+    for idx in range(1, 5):
+        other_project = client.post(
+            "/api/v1/projects",
+            json={"name": f"Invite Project {idx}", "description": "Pending email invites"},
+            headers=auth_headers,
+        ).json()["data"]
+        resp = client.post(
+            f"/api/v1/projects/{other_project['id']}/members",
+            json={"user_email": "pending-qc-0@example.com", "role": "reviewer"},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 201
+
+    with session_factory() as session:
+        pending_for_email, pending_queries = count_queries(
+            lambda: [
+                ProjectInvitationRead.model_validate(inv).model_dump(mode="json")
+                for inv in project_invitation_service.list_pending_invitations_for_email(
+                    session,
+                    "pending-qc-0@example.com",
+                )
+            ]
+        )
+    assert len(pending_for_email) == 5
+    assert len(pending_queries) <= 2
+
+    with session_factory() as session:
+        flush_calls = 0
+        orig_flush = session.flush
+
+        def spy_flush(*args, **kwargs):
+            nonlocal flush_calls
+            flush_calls += 1
+            return orig_flush(*args, **kwargs)
+
+        session.flush = spy_flush  # type: ignore[method-assign]
+        notifications, notif_queries = count_queries(
+            lambda: notification_service.notify_project_members(
+                session,
+                project_id=project_id,
+                actor_user_id=members[0]["user_id"],
+                notification_type="document_uploaded",
+                title="Batch notice",
+            )
+        )
+        session.commit()
+    assert len(notifications) == 4
+    assert flush_calls == 1
+    assert len([q for q in notif_queries if q.lstrip().upper().startswith("SELECT")]) == 1
+

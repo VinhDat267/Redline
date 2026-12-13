@@ -674,3 +674,113 @@ def test_build_lcs_pairs_handles_2000_blocks_fast_without_quadratic_dp():
     assert pairs[-1] == (1999, 2000)
     assert elapsed < 1.0
     assert peak_bytes < 5 * 1024 * 1024
+
+
+def test_list_document_compare_run_details_query_count_is_constant(
+    client,
+    auth_headers,
+    session_factory,
+):
+    from sqlalchemy import event
+
+    from app.models import (
+        AIBatchJob,
+        ChangeItemRequirementLink,
+        Document,
+        DocumentVersion,
+        Requirement,
+    )
+
+    document_id, source_version_id, target_version_id = _create_parsed_compare_versions(
+        client,
+        auth_headers,
+        source_payload=_build_compare_docx(
+            body_paragraphs=[
+                ("Requirements", "Heading 1"),
+                ("The system shall support login.", None),
+            ]
+        ),
+        target_payload=_build_compare_docx(
+            body_paragraphs=[
+                ("Requirements", "Heading 1"),
+                ("The system shall support secure login with MFA.", None),
+            ]
+        ),
+        project_name="Compare Query Count Project",
+        document_title="Compare Query Count Document",
+    )
+
+    compare_run_ids: list[int] = []
+    for _ in range(5):
+        resp = client.post(
+            f"/api/v1/documents/{document_id}/compare-runs",
+            json={"source_version_id": source_version_id, "target_version_id": target_version_id},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 201
+        compare_run_ids.append(resp.json()["data"]["id"])
+
+    with session_factory() as session:
+        req = Requirement(
+            document_id=document_id,
+            requirement_code="REQ-QC-001",
+            title="Login MFA",
+            status="active",
+        )
+        session.add(req)
+        session.flush()
+
+        first_item = session.scalar(
+            select(ChangeItem).where(ChangeItem.compare_run_id == compare_run_ids[0])
+        )
+        second_item = session.scalar(
+            select(ChangeItem).where(ChangeItem.compare_run_id == compare_run_ids[1])
+        )
+        assert first_item is not None and second_item is not None
+        session.add(
+            AIReviewDraft(
+                change_item_id=first_item.id,
+                explanation="Draft explanation",
+                generation_status="generated",
+            )
+        )
+        session.add(
+            ChangeItemRequirementLink(
+                change_item_id=second_item.id,
+                requirement_id=req.id,
+                link_type="manual",
+            )
+        )
+        session.add(
+            AIBatchJob(
+                compare_run_id=compare_run_ids[-1],
+                job_type="generate_ai_review_drafts",
+                status="running",
+                requested_count=1,
+            )
+        )
+        session.commit()
+
+    queries: list[str] = []
+    engine = session_factory.kw["bind"]
+
+    def _before_cursor_execute(conn, cursor, statement, parameters, context, executemany):
+        queries.append(statement)
+
+    with session_factory() as session:
+        event.listen(engine, "before_cursor_execute", _before_cursor_execute)
+        try:
+            details = compare_service.list_document_compare_run_details(session, document_id)
+        finally:
+            event.remove(engine, "before_cursor_execute", _before_cursor_execute)
+
+    assert len(details) == 5
+    assert len(queries) <= 6
+
+    with session_factory() as verify_session:
+        expected = [
+            compare_service.get_compare_run_detail(verify_session, run_id)
+            for run_id in compare_run_ids
+        ]
+    assert details == expected
+

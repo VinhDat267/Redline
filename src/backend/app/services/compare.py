@@ -114,29 +114,15 @@ def create_compare_run(
 
 def get_compare_run_detail(session: Session, compare_run_id: int) -> dict[str, object]:
     compare_run = _get_compare_run_or_404(session, compare_run_id)
-
-    return {
-        "id": compare_run.id,
-        "compare_version": compare_run.compare_version,
-        "compare_status": compare_run.compare_status,
-        "started_at": compare_run.started_at,
-        "completed_at": compare_run.completed_at,
-        "source_parse_run_id": compare_run.source_parse_run_id,
-        "target_parse_run_id": compare_run.target_parse_run_id,
-        "is_stale": is_compare_run_stale(compare_run),
-        "is_superseded": is_compare_run_superseded(session, compare_run),
-        "warning_count": compare_run.warning_count,
-        "warnings": _parse_warnings(compare_run.summary_json),
-        "document": CompareDocumentRead.model_validate(compare_run.source_version.document).model_dump(mode="json"),
-        "source_version": CompareVersionRead.model_validate(compare_run.source_version).model_dump(mode="json"),
-        "target_version": CompareVersionRead.model_validate(compare_run.target_version).model_dump(mode="json"),
-        "summary": _parse_summary(compare_run.summary_json),
-        "selected_change_item_id": _get_first_compare_run_change_item_id(session, compare_run.id),
-        "has_ai_review_drafts": _has_ai_review_drafts(session, compare_run.id),
-        "impact_summary_ready": _impact_summary_ready(session, compare_run.id),
-        "active_ai_batch_job": ai_batch_job_service.get_active_ai_batch_job_summary(session, compare_run.id),
-        "ai_batch_summary": ai_batch_job_service.get_latest_ai_batch_job_summary(session, compare_run.id),
-    }
+    return _serialize_compare_run_detail(
+        compare_run,
+        is_superseded=is_compare_run_superseded(session, compare_run),
+        selected_change_item_id=_get_first_compare_run_change_item_id(session, compare_run.id),
+        has_ai_review_drafts=_has_ai_review_drafts(session, compare_run.id),
+        impact_summary_ready=_impact_summary_ready(session, compare_run.id),
+        active_ai_batch_job=ai_batch_job_service.get_active_ai_batch_job_summary(session, compare_run.id),
+        ai_batch_summary=ai_batch_job_service.get_latest_ai_batch_job_summary(session, compare_run.id),
+    )
 
 
 def list_document_compare_run_details(
@@ -152,7 +138,86 @@ def list_document_compare_run_details(
         latest_per_pair=latest_per_pair,
         fresh_only=fresh_only,
     )
-    return [get_compare_run_detail(session, compare_run.id) for compare_run in compare_runs]
+    if not compare_runs:
+        return []
+
+    compare_run_ids = [compare_run.id for compare_run in compare_runs]
+    max_completed_id_by_pair = _load_max_completed_id_by_pair(session, compare_runs)
+    first_item_ids_by_run = _get_first_change_item_ids_by_compare_run(session, compare_run_ids)
+    flags_by_run = _load_compare_run_detail_flags(session, compare_run_ids)
+    active_jobs_by_run, latest_jobs_by_run = _load_compare_run_batch_job_summaries(
+        session, compare_run_ids
+    )
+
+    details: list[dict[str, object]] = []
+    for compare_run in compare_runs:
+        is_superseded = (
+            compare_run.compare_status in _COMPLETED_COMPARE_STATUSES
+            and compare_run.id
+            < max_completed_id_by_pair.get(
+                (compare_run.source_version_id, compare_run.target_version_id),
+                0,
+            )
+        )
+        has_ai_review_drafts, impact_summary_ready = flags_by_run.get(
+            compare_run.id, (False, False)
+        )
+        details.append(
+            _serialize_compare_run_detail(
+                compare_run,
+                is_superseded=is_superseded,
+                selected_change_item_id=first_item_ids_by_run.get(compare_run.id),
+                has_ai_review_drafts=has_ai_review_drafts,
+                impact_summary_ready=impact_summary_ready,
+                active_ai_batch_job=active_jobs_by_run.get(compare_run.id),
+                ai_batch_summary=latest_jobs_by_run.get(compare_run.id),
+            )
+        )
+    return details
+
+
+def _serialize_compare_run_detail(
+    compare_run: CompareRun,
+    *,
+    is_superseded: bool,
+    selected_change_item_id: int | None,
+    has_ai_review_drafts: bool,
+    impact_summary_ready: bool,
+    active_ai_batch_job: dict[str, object] | None,
+    ai_batch_summary: dict[str, object] | None,
+) -> dict[str, object]:
+    return {
+        "id": compare_run.id,
+        "compare_version": compare_run.compare_version,
+        "compare_status": compare_run.compare_status,
+        "started_at": compare_run.started_at,
+        "completed_at": compare_run.completed_at,
+        "source_parse_run_id": compare_run.source_parse_run_id,
+        "target_parse_run_id": compare_run.target_parse_run_id,
+        "is_stale": is_compare_run_stale(compare_run),
+        "is_superseded": is_superseded,
+        "warning_count": compare_run.warning_count,
+        "warnings": _parse_warnings(compare_run.summary_json),
+        "document": CompareDocumentRead.model_validate(compare_run.source_version.document).model_dump(mode="json"),
+        "source_version": CompareVersionRead.model_validate(compare_run.source_version).model_dump(mode="json"),
+        "target_version": CompareVersionRead.model_validate(compare_run.target_version).model_dump(mode="json"),
+        "summary": _parse_summary(compare_run.summary_json),
+        "selected_change_item_id": selected_change_item_id,
+        "has_ai_review_drafts": has_ai_review_drafts,
+        "impact_summary_ready": impact_summary_ready,
+        "active_ai_batch_job": active_ai_batch_job,
+        "ai_batch_summary": ai_batch_summary,
+    }
+
+
+def _compare_run_detail_options() -> tuple[object, ...]:
+    return (
+        joinedload(CompareRun.source_version).joinedload(DocumentVersion.document),
+        joinedload(CompareRun.source_version).joinedload(DocumentVersion.uploaded_by),
+        joinedload(CompareRun.source_version).joinedload(DocumentVersion.active_parse_run),
+        joinedload(CompareRun.target_version).joinedload(DocumentVersion.uploaded_by),
+        joinedload(CompareRun.target_version).joinedload(DocumentVersion.active_parse_run),
+    )
 
 
 def _list_document_compare_runs(
@@ -186,14 +251,16 @@ def _list_document_compare_runs(
         statement = (
             select(CompareRun)
             .where(CompareRun.id.in_(select(latest_id_subquery.c.compare_run_id)))
+            .options(*_compare_run_detail_options())
             .order_by(CompareRun.id)
         )
-        return list(session.scalars(statement))
+        return list(session.execute(statement).unique().scalars())
 
     statement = (
         select(CompareRun)
         .join(SourceVersion, CompareRun.source_version_id == SourceVersion.id)
         .where(SourceVersion.document_id == document_id)
+        .options(*_compare_run_detail_options())
         .order_by(CompareRun.id)
     )
     if fresh_only:
@@ -201,7 +268,112 @@ def _list_document_compare_runs(
             CompareRun.source_parse_run_id == SourceVersion.active_parse_run_id,
             CompareRun.target_parse_run_id == TargetVersion.active_parse_run_id,
         )
-    return list(session.scalars(statement))
+    return list(session.execute(statement).unique().scalars())
+
+
+def _load_max_completed_id_by_pair(
+    session: Session,
+    compare_runs: list[CompareRun],
+) -> dict[tuple[int, int], int]:
+    source_version_ids = sorted(
+        {
+            compare_run.source_version_id
+            for compare_run in compare_runs
+            if compare_run.compare_status in _COMPLETED_COMPARE_STATUSES
+        }
+    )
+    if not source_version_ids:
+        return {}
+    rows = session.execute(
+        select(
+            CompareRun.source_version_id,
+            CompareRun.target_version_id,
+            func.max(CompareRun.id),
+        )
+        .where(
+            CompareRun.source_version_id.in_(source_version_ids),
+            CompareRun.compare_status.in_(_COMPLETED_COMPARE_STATUSES),
+        )
+        .group_by(CompareRun.source_version_id, CompareRun.target_version_id)
+    ).all()
+    return {
+        (int(source_version_id), int(target_version_id)): int(max_id)
+        for source_version_id, target_version_id, max_id in rows
+    }
+
+
+def _load_compare_run_detail_flags(
+    session: Session,
+    compare_run_ids: list[int],
+) -> dict[int, tuple[bool, bool]]:
+    rows = session.execute(
+        select(
+            CompareRun.id,
+            select(AIReviewDraft.id)
+            .join(ChangeItem, ChangeItem.id == AIReviewDraft.change_item_id)
+            .where(ChangeItem.compare_run_id == CompareRun.id)
+            .exists()
+            .label("has_ai_review_drafts"),
+            select(ChangeItemRequirementLink.id)
+            .join(ChangeItem, ChangeItem.id == ChangeItemRequirementLink.change_item_id)
+            .where(ChangeItem.compare_run_id == CompareRun.id)
+            .exists()
+            .label("impact_summary_ready"),
+        ).where(CompareRun.id.in_(compare_run_ids))
+    ).all()
+    return {
+        int(run_id): (bool(has_drafts), bool(has_links))
+        for run_id, has_drafts, has_links in rows
+    }
+
+
+def _load_compare_run_batch_job_summaries(
+    session: Session,
+    compare_run_ids: list[int],
+) -> tuple[dict[int, dict[str, object]], dict[int, dict[str, object]]]:
+    latest_id_subq = (
+        select(func.max(AIBatchJob.id).label("job_id"))
+        .where(AIBatchJob.compare_run_id.in_(compare_run_ids))
+        .group_by(AIBatchJob.compare_run_id)
+    )
+    active_id_subq = (
+        select(func.max(AIBatchJob.id).label("job_id"))
+        .where(
+            AIBatchJob.compare_run_id.in_(compare_run_ids),
+            AIBatchJob.status.in_(ai_batch_job_service.ACTIVE_JOB_STATUSES),
+        )
+        .group_by(AIBatchJob.compare_run_id)
+    )
+    jobs = list(
+        session.scalars(
+            select(AIBatchJob).where(
+                or_(AIBatchJob.id.in_(latest_id_subq), AIBatchJob.id.in_(active_id_subq))
+            )
+        )
+    )
+
+    latest_jobs_by_run: dict[int, AIBatchJob] = {}
+    active_jobs_by_run: dict[int, AIBatchJob] = {}
+    for job in jobs:
+        prev_latest = latest_jobs_by_run.get(job.compare_run_id)
+        if prev_latest is None or job.id > prev_latest.id:
+            latest_jobs_by_run[job.compare_run_id] = job
+        if job.status in ai_batch_job_service.ACTIVE_JOB_STATUSES:
+            prev_active = active_jobs_by_run.get(job.compare_run_id)
+            if prev_active is None or job.id > prev_active.id:
+                active_jobs_by_run[job.compare_run_id] = job
+
+    active_summaries = {
+        run_id: ai_batch_job_service._serialize_job(job, active=True)
+        for run_id, job in active_jobs_by_run.items()
+    }
+    latest_summaries = {
+        run_id: ai_batch_job_service._serialize_job(
+            job, active=job.status in ai_batch_job_service.ACTIVE_JOB_STATUSES
+        )
+        for run_id, job in latest_jobs_by_run.items()
+    }
+    return active_summaries, latest_summaries
 
 
 def is_compare_run_stale(compare_run: CompareRun) -> bool:
@@ -441,12 +613,12 @@ def _build_change_item_filters(
     return filters
 
 
-def _change_item_page_query() -> tuple[object, tuple[object, ...]]:
-    TargetBlock = aliased(DocumentBlock)
-    SourceBlock = aliased(DocumentBlock)
-    TargetSurface = aliased(DocumentSurface)
-    SourceSurface = aliased(DocumentSurface)
-
+def _anchor_sort_expressions(
+    TargetBlock,
+    SourceBlock,
+    TargetSurface,
+    SourceSurface,
+) -> tuple[object, ...]:
     anchor_surface_order = func.coalesce(
         TargetSurface.logical_order_index,
         SourceSurface.logical_order_index,
@@ -458,6 +630,19 @@ def _change_item_page_query() -> tuple[object, tuple[object, ...]]:
         999999,
     )
     target_missing_rank = case((ChangeItem.target_block_id.isnot(None), 0), else_=1)
+    return (
+        anchor_surface_order,
+        anchor_block_order,
+        target_missing_rank,
+        ChangeItem.id,
+    )
+
+
+def _change_item_page_query() -> tuple[object, tuple[object, ...]]:
+    TargetBlock = aliased(DocumentBlock)
+    SourceBlock = aliased(DocumentBlock)
+    TargetSurface = aliased(DocumentSurface)
+    SourceSurface = aliased(DocumentSurface)
 
     statement = (
         select(ChangeItem)
@@ -471,12 +656,54 @@ def _change_item_page_query() -> tuple[object, tuple[object, ...]]:
             joinedload(ChangeItem.target_block).joinedload(DocumentBlock.surface),
         )
     )
-    return statement, (
-        anchor_surface_order,
-        anchor_block_order,
-        target_missing_rank,
-        ChangeItem.id,
+    return statement, _anchor_sort_expressions(
+        TargetBlock,
+        SourceBlock,
+        TargetSurface,
+        SourceSurface,
     )
+
+
+def _get_first_change_item_ids_by_compare_run(
+    session: Session,
+    compare_run_ids: list[int],
+) -> dict[int, int]:
+    TargetBlock = aliased(DocumentBlock)
+    SourceBlock = aliased(DocumentBlock)
+    TargetSurface = aliased(DocumentSurface)
+    SourceSurface = aliased(DocumentSurface)
+
+    sort_expressions = _anchor_sort_expressions(
+        TargetBlock,
+        SourceBlock,
+        TargetSurface,
+        SourceSurface,
+    )
+    ranked_subquery = (
+        select(
+            ChangeItem.compare_run_id.label("compare_run_id"),
+            ChangeItem.id.label("change_item_id"),
+            func.row_number()
+            .over(
+                partition_by=ChangeItem.compare_run_id,
+                order_by=sort_expressions,
+            )
+            .label("rn"),
+        )
+        .outerjoin(TargetBlock, ChangeItem.target_block_id == TargetBlock.id)
+        .outerjoin(SourceBlock, ChangeItem.source_block_id == SourceBlock.id)
+        .outerjoin(TargetSurface, TargetBlock.surface_id == TargetSurface.id)
+        .outerjoin(SourceSurface, SourceBlock.surface_id == SourceSurface.id)
+        .where(ChangeItem.compare_run_id.in_(compare_run_ids))
+        .subquery()
+    )
+    rows = session.execute(
+        select(
+            ranked_subquery.c.compare_run_id,
+            ranked_subquery.c.change_item_id,
+        ).where(ranked_subquery.c.rn == 1)
+    ).all()
+    return {int(run_id): int(item_id) for run_id, item_id in rows}
 
 
 def _count_review_statuses(session: Session, filters: list[object]) -> dict[str, int]:
@@ -536,10 +763,7 @@ def _get_compare_run_or_404(session: Session, compare_run_id: int) -> CompareRun
     compare_run = session.scalar(
         select(CompareRun)
         .where(CompareRun.id == compare_run_id)
-        .options(
-            joinedload(CompareRun.source_version).joinedload(DocumentVersion.document),
-            joinedload(CompareRun.target_version),
-        )
+        .options(*_compare_run_detail_options())
     )
     if compare_run is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Compare run not found")

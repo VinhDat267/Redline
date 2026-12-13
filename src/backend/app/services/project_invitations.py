@@ -3,7 +3,7 @@ import secrets
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.models import ProjectInvitation, ProjectMember
 from app.models.mixins import utcnow
@@ -24,6 +24,10 @@ def list_project_invitations(session: Session, project_id: int) -> list[ProjectI
             .where(
                 ProjectInvitation.project_id == project_id,
                 ProjectInvitation.status == "pending",
+            )
+            .options(
+                joinedload(ProjectInvitation.project),
+                joinedload(ProjectInvitation.invited_by),
             )
             .order_by(ProjectInvitation.id)
         )
@@ -115,6 +119,10 @@ def list_pending_invitations_for_email(session: Session, email: str) -> list[Pro
             .where(
                 ProjectInvitation.email == normalized_email,
                 ProjectInvitation.status == "pending",
+            )
+            .options(
+                joinedload(ProjectInvitation.project),
+                joinedload(ProjectInvitation.invited_by),
             )
             .order_by(ProjectInvitation.id)
         )

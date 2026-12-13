@@ -70,17 +70,15 @@ def notify_project_members(
     via a targeted create_notification call, to avoid duplicate alerts).
     """
     excluded = set(exclude_user_ids or [])
-    member_user_ids = list(session.scalars(
-        select(ProjectMember.user_id).where(
-            ProjectMember.project_id == project_id,
-            ProjectMember.user_id != actor_user_id,
-        )
-    ))
-    member_user_ids = [uid for uid in member_user_ids if uid not in excluded]
-    notifications = []
-    for uid in member_user_ids:
-        notif = create_notification(
-            session,
+    member_query = select(ProjectMember.user_id).where(
+        ProjectMember.project_id == project_id,
+        ProjectMember.user_id != actor_user_id,
+    )
+    if excluded:
+        member_query = member_query.where(ProjectMember.user_id.notin_(excluded))
+    member_user_ids = list(session.scalars(member_query))
+    notifications = [
+        UserNotification(
             user_id=uid,
             notification_type=notification_type,
             title=title,
@@ -88,8 +86,13 @@ def notify_project_members(
             project_id=project_id,
             project_name=project_name,
             actor_display_name=actor_display_name,
+            is_read=False,
         )
-        notifications.append(notif)
+        for uid in member_user_ids
+    ]
+    if notifications:
+        session.add_all(notifications)
+        session.flush()
     return notifications
 
 

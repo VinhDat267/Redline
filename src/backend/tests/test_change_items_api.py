@@ -667,3 +667,82 @@ def test_ai_traceability_suggestion_acceptance_requires_server_token(
     assert accept_response.status_code == 201
     payload = accept_response.json()["data"]
     assert payload["linked_requirements"][0]["link_type"] == "ai_suggested"
+
+
+def test_get_change_item_detail_uses_selectinload_without_cartesian_join(
+    client,
+    auth_headers,
+    session_factory,
+):
+    from sqlalchemy import event
+
+    from app.models import ReviewComment
+    from app.services import change_items as change_item_service
+
+    change_item_id = _create_compare_run(client, auth_headers)
+    with session_factory() as session:
+        change_item = session.get(ChangeItem, change_item_id)
+        assert change_item is not None
+        document_id = change_item.source_version.document_id
+        project_id = change_item.source_version.document.project_id
+
+        for idx in range(5):
+            session.add(
+                ReviewComment(
+                    change_item_id=change_item_id,
+                    author_user_id=1,
+                    content=f"Comment {idx}",
+                )
+            )
+            req = Requirement(
+                document_id=document_id,
+                requirement_code=f"REQ-CART-{idx:03d}",
+                title=f"Requirement {idx}",
+                status="active",
+            )
+            tc = CaseModel(
+                project_id=project_id,
+                test_case_code=f"TC-CART-{idx:03d}",
+                title=f"Test case {idx}",
+                priority="high",
+                status="ready",
+            )
+            session.add_all([req, tc])
+            session.flush()
+            session.add(
+                RequirementTestCaseMapping(
+                    requirement_id=req.id,
+                    test_case_id=tc.id,
+                )
+            )
+            session.add(
+                ChangeItemRequirementLink(
+                    change_item_id=change_item_id,
+                    requirement_id=req.id,
+                    link_type="manual",
+                )
+            )
+        session.commit()
+
+    queries: list[str] = []
+    engine = session_factory.kw["bind"]
+
+    def _before_cursor_execute(conn, cursor, statement, parameters, context, executemany):
+        queries.append(statement)
+
+    with session_factory() as session:
+        event.listen(engine, "before_cursor_execute", _before_cursor_execute)
+        try:
+            detail = change_item_service.get_change_item_detail(session, change_item_id)
+        finally:
+            event.remove(engine, "before_cursor_execute", _before_cursor_execute)
+
+    assert len(detail["comments"]) == 5
+    assert len(detail["linked_requirements"]) == 5
+    assert len(detail["impacted_tests"]) == 5
+    assert len(queries) <= 6
+    assert not any(
+        "review_comments" in q and "change_item_requirement_links" in q
+        for q in queries
+    )
+

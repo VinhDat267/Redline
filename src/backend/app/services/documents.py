@@ -3,7 +3,7 @@ from uuid import uuid4
 
 from fastapi import HTTPException, UploadFile, status
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.core.config import settings
 from app.models import Document, DocumentVersion, User
@@ -110,6 +110,10 @@ def list_document_versions(session: Session, document_id: int) -> list[DocumentV
         session.scalars(
             select(DocumentVersion)
             .where(DocumentVersion.document_id == document_id)
+            .options(
+                joinedload(DocumentVersion.uploaded_by),
+                joinedload(DocumentVersion.active_parse_run),
+            )
             .order_by(DocumentVersion.id)
         )
     )

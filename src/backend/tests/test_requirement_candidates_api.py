@@ -445,3 +445,58 @@ def test_generate_requirement_candidates_bounds_blocks_and_truncates_source_sect
     assert total_chars <= candidate_service.MAX_EXTRACTION_BLOCK_CHARS
     assert len(blocks) < 13
 
+
+def test_generate_requirement_candidates_batches_existing_lookup_query_count(
+    client,
+    auth_headers,
+    session_factory,
+    monkeypatch,
+):
+    from sqlalchemy import event
+
+    from app.models import DocumentVersion
+    from app.services import requirement_candidates as candidate_service
+
+    _, _, version_id = _create_parsed_version(client, auth_headers)
+
+    class ManyCandidatesAdapter:
+        def generate_requirement_candidates(self, payload):
+            return FakeExtractionResult(
+                candidates=[
+                    FakeExtractionCandidate(
+                        requirement_code=f"REQ-BATCH-{idx:03d}",
+                        title=f"Requirement {idx}",
+                        description=f"Requirement description {idx}",
+                        source_section="Functional Requirements",
+                        source_block_key=f"body-main-block-{idx:04d}",
+                        confidence=0.9,
+                    )
+                    for idx in range(10)
+                ],
+                provider_used="fake",
+                fallback_used=False,
+                error_message=None,
+            )
+
+    monkeypatch.setattr(candidate_service, "get_llm_adapter", lambda: ManyCandidatesAdapter())
+
+    queries: list[str] = []
+    engine = session_factory.kw["bind"]
+
+    def _before_cursor_execute(conn, cursor, statement, parameters, context, executemany):
+        queries.append(statement)
+
+    with session_factory() as session:
+        version = session.get(DocumentVersion, version_id)
+        assert version is not None
+        event.listen(engine, "before_cursor_execute", _before_cursor_execute)
+        try:
+            result = candidate_service.generate_requirement_candidates(session, version)
+        finally:
+            event.remove(engine, "before_cursor_execute", _before_cursor_execute)
+
+    select_queries = [q for q in queries if q.lstrip().upper().startswith("SELECT")]
+    assert len(result["candidates"]) == 10
+    assert len(select_queries) <= 5
+
+

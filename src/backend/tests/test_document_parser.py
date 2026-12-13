@@ -850,3 +850,121 @@ def test_parse_document_version_truncates_long_section_titles_and_table_headers(
     assert len(columns[1].column_key) == 255
     assert columns[9].column_key.endswith("_10")
     assert len(columns[9].column_key) == 255
+
+
+def test_parse_document_version_opens_storage_once_and_releases_transaction_during_parse_io(
+    monkeypatch,
+    session_factory,
+    tmp_path: Path,
+):
+    from contextlib import contextmanager
+    from app.services import rag_service
+
+    file_path = tmp_path / "single-download-tx.docx"
+    _save_docx(
+        file_path,
+        [
+            ("Agreement", "Heading 1"),
+            ("The supplier shall provide monthly uptime reports.", None),
+            ("The customer shall pay invoices within thirty days.", None),
+        ],
+    )
+    version_id = _create_document_version(session_factory, file_path)
+
+    storage_open_calls = 0
+    orig_open_storage = document_parser.open_stored_upload_as_path
+
+    @contextmanager
+    def spy_open_storage(*args, **kwargs):
+        nonlocal storage_open_calls
+        storage_open_calls += 1
+        with orig_open_storage(*args, **kwargs) as yielded_path:
+            yield yielded_path
+
+    zip_open_calls = 0
+    orig_zip_init = ZipFile.__init__
+
+    def spy_zip_init(self, *args, **kwargs):
+        nonlocal zip_open_calls
+        zip_open_calls += 1
+        return orig_zip_init(self, *args, **kwargs)
+
+    observed_during_embedding: list[tuple[bool, list[str]]] = []
+    orig_build_embeddings = rag_service.build_text_embedding_payloads
+
+    def spy_build_embeddings(texts):
+        with session_factory() as observer_session:
+            runs = list(
+                observer_session.scalars(
+                    select(DocumentParseRun)
+                    .where(DocumentParseRun.document_version_id == version_id)
+                    .order_by(DocumentParseRun.id)
+                )
+            )
+            observed_during_embedding.append(
+                (active_session.in_transaction(), [run.status for run in runs])
+            )
+        return orig_build_embeddings(texts)
+
+    monkeypatch.setattr(document_parser, "open_stored_upload_as_path", spy_open_storage)
+    monkeypatch.setattr(ZipFile, "__init__", spy_zip_init)
+    monkeypatch.setattr(rag_service, "build_text_embedding_payloads", spy_build_embeddings)
+
+    with session_factory() as active_session:
+        version = active_session.get(DocumentVersion, version_id)
+        assert version is not None
+        parsed_version = document_parser.parse_document_version(active_session, version)
+        first_active_parse_run_id = parsed_version.active_parse_run_id
+        assert first_active_parse_run_id is not None
+
+    assert storage_open_calls == 1
+    assert zip_open_calls <= 2
+    assert observed_during_embedding == [(False, ["running"])]
+
+    # Failure during slow embedding must cleanly mark parse_run failed,
+    # preserve previous active_parse_run_id, and leave zero orphaned writes.
+    def failing_build_embeddings(_texts):
+        with session_factory() as observer_session:
+            runs = list(
+                observer_session.scalars(
+                    select(DocumentParseRun)
+                    .where(DocumentParseRun.document_version_id == version_id)
+                    .order_by(DocumentParseRun.id)
+                )
+            )
+            assert [run.status for run in runs] == ["parsed", "running"]
+        raise RuntimeError("simulated embedding crash")
+
+    monkeypatch.setattr(rag_service, "build_text_embedding_payloads", failing_build_embeddings)
+
+    with session_factory() as active_session:
+        version = active_session.get(DocumentVersion, version_id)
+        assert version is not None
+        with pytest.raises(RuntimeError, match="simulated embedding crash"):
+            document_parser.parse_document_version(active_session, version)
+
+    with session_factory() as verify_session:
+        refreshed_version = verify_session.get(DocumentVersion, version_id)
+        parse_runs = list(
+            verify_session.scalars(
+                select(DocumentParseRun)
+                .where(DocumentParseRun.document_version_id == version_id)
+                .order_by(DocumentParseRun.id)
+            )
+        )
+        assert refreshed_version is not None
+        assert refreshed_version.parse_status == "failed"
+        assert refreshed_version.active_parse_run_id == first_active_parse_run_id
+        assert [run.status for run in parse_runs] == ["parsed", "failed"]
+        failed_run_id = parse_runs[-1].id
+        assert list(
+            verify_session.scalars(
+                select(DocumentSurface).where(DocumentSurface.parse_run_id == failed_run_id)
+            )
+        ) == []
+        assert list(
+            verify_session.scalars(
+                select(DocumentBlock).where(DocumentBlock.parse_run_id == failed_run_id)
+            )
+        ) == []
+

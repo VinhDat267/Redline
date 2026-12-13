@@ -1,6 +1,6 @@
 from fastapi import HTTPException, status
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.models import Document, DocumentVersion, Project, ProjectMember, User
 from app.schemas.project import ProjectCreate, ProjectUpdate
@@ -94,6 +94,7 @@ def list_project_members(session: Session, project_id: int) -> list[ProjectMembe
         session.scalars(
             select(ProjectMember)
             .where(ProjectMember.project_id == project_id)
+            .options(joinedload(ProjectMember.user))
             .order_by(ProjectMember.id)
         )
     )

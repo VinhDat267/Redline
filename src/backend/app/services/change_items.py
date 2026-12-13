@@ -1,6 +1,6 @@
 from fastapi import HTTPException, status
 from sqlalchemy import select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.models import (
     ChangeItem,
@@ -27,7 +27,7 @@ def update_change_item(
     change_item_id: int,
     updates: dict[str, object],
 ) -> dict[str, object]:
-    change_item = _get_change_item_or_404(session, change_item_id)
+    change_item = _get_change_item_for_mutation_or_404(session, change_item_id)
     compare_service.ensure_compare_run_is_current(session, change_item.compare_run)
 
     if "review_status" in updates:
@@ -42,7 +42,7 @@ def update_change_item(
             if assignee is None:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Assignee user not found")
 
-            project_id = _get_change_item_project_id(session, change_item.id)
+            project_id = change_item.compare_run.source_version.document.project_id
             assignee_membership = session.scalar(
                 select(ProjectMember.id).where(
                     ProjectMember.project_id == project_id,
@@ -67,11 +67,12 @@ def create_review_comment(
     author_user_id: int,
     content: str,
 ) -> dict[str, object]:
-    change_item = _get_change_item_or_404(session, change_item_id)
+    change_item = _get_change_item_for_mutation_or_404(session, change_item_id)
     compare_service.ensure_compare_run_is_current(session, change_item.compare_run)
     author = session.get(User, author_user_id)
     if author is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Comment author not found")
+    author_display_name = author.display_name
 
     comment = ReviewComment(
         change_item_id=change_item.id,
@@ -81,7 +82,13 @@ def create_review_comment(
     session.add(comment)
     session.commit()
     session.refresh(comment)
-    return _serialize_comment(comment)
+    return {
+        "id": comment.id,
+        "author_user_id": comment.author_user_id,
+        "author_display_name": author_display_name,
+        "content": comment.content,
+        "created_at": comment.created_at,
+    }
 
 
 def create_requirement_link(
@@ -91,21 +98,14 @@ def create_requirement_link(
     notes: str | None = None,
     link_type: str = "manual",
 ) -> dict[str, object]:
-    change_item = _get_change_item_or_404(session, change_item_id)
+    change_item = _get_change_item_for_mutation_or_404(session, change_item_id)
     compare_service.ensure_compare_run_is_current(session, change_item.compare_run)
     requirement = session.get(Requirement, requirement_id)
     if requirement is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Requirement not found")
 
     # Validate that Requirement and ChangeItem both belong to the exact same Project
-    # ChangeItem -> CompareRun -> DocumentVersion -> Document.project_id
-    change_item_project_id = session.scalar(
-        select(Document.project_id)
-        .join(DocumentVersion, DocumentVersion.document_id == Document.id)
-        .join(CompareRun, CompareRun.source_version_id == DocumentVersion.id)
-        .join(ChangeItem, ChangeItem.compare_run_id == CompareRun.id)
-        .where(ChangeItem.id == change_item_id)
-    )
+    change_item_project_id = change_item.compare_run.source_version.document.project_id
     # Requirement -> Document.project_id
     requirement_project_id = session.scalar(
         select(Document.project_id)
@@ -145,7 +145,7 @@ def delete_requirement_link(
     change_item_id: int,
     requirement_id: int,
 ) -> dict[str, object]:
-    change_item = _get_change_item_or_404(session, change_item_id)
+    change_item = _get_change_item_for_mutation_or_404(session, change_item_id)
     compare_service.ensure_compare_run_is_current(session, change_item.compare_run)
 
     link = session.scalar(
@@ -163,6 +163,27 @@ def delete_requirement_link(
     return get_change_item_detail(session, change_item_id)
 
 
+def _change_item_compare_run_options() -> tuple[object, ...]:
+    return (
+        joinedload(ChangeItem.compare_run)
+        .joinedload(CompareRun.source_version)
+        .joinedload(DocumentVersion.document)
+        .joinedload(Document.project),
+        joinedload(ChangeItem.compare_run).joinedload(CompareRun.target_version),
+    )
+
+
+def _get_change_item_for_mutation_or_404(session: Session, change_item_id: int) -> ChangeItem:
+    change_item = session.scalar(
+        select(ChangeItem)
+        .where(ChangeItem.id == change_item_id)
+        .options(*_change_item_compare_run_options())
+    )
+    if change_item is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Change item not found")
+    return change_item
+
+
 def _get_change_item_or_404(session: Session, change_item_id: int) -> ChangeItem:
     change_item = session.scalar(
         select(ChangeItem)
@@ -170,10 +191,11 @@ def _get_change_item_or_404(session: Session, change_item_id: int) -> ChangeItem
         .options(
             joinedload(ChangeItem.assignee),
             joinedload(ChangeItem.ai_review_draft),
-            joinedload(ChangeItem.review_comments).joinedload(ReviewComment.author),
-            joinedload(ChangeItem.requirement_links)
+            *_change_item_compare_run_options(),
+            selectinload(ChangeItem.review_comments).joinedload(ReviewComment.author),
+            selectinload(ChangeItem.requirement_links)
             .joinedload(ChangeItemRequirementLink.requirement)
-            .joinedload(Requirement.test_case_mappings)
+            .selectinload(Requirement.test_case_mappings)
             .joinedload(RequirementTestCaseMapping.test_case),
         )
     )

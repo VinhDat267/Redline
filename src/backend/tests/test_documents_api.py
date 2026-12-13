@@ -1087,3 +1087,70 @@ def test_document_schemas_enforce_varchar_max_lengths_and_patch_null_guard(clien
     assert partial_patch.json()["data"]["title"] == "t" * 255
     assert partial_patch.json()["data"]["document_type"] == "d" * 100
     assert partial_patch.json()["data"]["description"] == "Updated short description"
+
+
+def test_list_document_versions_query_count_is_constant(
+    client,
+    auth_headers,
+    session_factory,
+):
+    from sqlalchemy import event
+
+    from app.schemas.document_version import DocumentVersionRead
+
+    project_response = client.post(
+        "/api/v1/projects",
+        json={"name": "Version Query Count Project", "description": "Eager load versions"},
+        headers=auth_headers,
+    )
+    assert project_response.status_code == 201
+    project_id = project_response.json()["data"]["id"]
+
+    document_response = client.post(
+        f"/api/v1/projects/{project_id}/documents",
+        json={"title": "Version Query Count Spec", "document_type": "SPEC"},
+        headers=auth_headers,
+    )
+    assert document_response.status_code == 201
+    document_id = document_response.json()["data"]["id"]
+
+    for idx in range(5):
+        create_resp = client.post(
+            f"/api/v1/documents/{document_id}/versions",
+            files={
+                "file": (
+                    f"v{idx + 1}.docx",
+                    _build_docx_bytes([(f"Heading {idx + 1}", "Heading 1"), (f"Body {idx + 1}.", None)]),
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                )
+            },
+            data={"version_label": f"v{idx + 1}.0"},
+            headers=auth_headers,
+        )
+        assert create_resp.status_code == 201
+        version_id = create_resp.json()["data"]["id"]
+        parse_resp = client.post(f"/api/v1/document-versions/{version_id}/parse", headers=auth_headers)
+        assert parse_resp.status_code == 200
+
+    queries: list[str] = []
+    engine = session_factory.kw["bind"]
+
+    def _before_cursor_execute(conn, cursor, statement, parameters, context, executemany):
+        queries.append(statement)
+
+    with session_factory() as session:
+        event.listen(engine, "before_cursor_execute", _before_cursor_execute)
+        try:
+            versions = document_service.list_document_versions(session, document_id)
+            serialized = [
+                DocumentVersionRead.model_validate(version).model_dump(mode="json")
+                for version in versions
+            ]
+        finally:
+            event.remove(engine, "before_cursor_execute", _before_cursor_execute)
+
+    assert len(serialized) == 5
+    assert all(item["uploaded_by_display_name"] == "Week 7 Tester" for item in serialized)
+    assert all(item["parser_version"] == "v1" for item in serialized)
+    assert len(queries) <= 6
+

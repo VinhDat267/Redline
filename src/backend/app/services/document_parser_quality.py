@@ -83,7 +83,16 @@ def parse_safe_xml(xml_bytes: bytes) -> etree._Element:
     return root
 
 
-def _validate_docx_archive(file_path: Path) -> None:
+@dataclass(slots=True)
+class DocxArchiveSnapshot:
+    part_names: tuple[str, ...]
+    xml_bytes_by_part: dict[str, bytes]
+    xml_trees_by_part: dict[str, etree._Element]
+
+
+def _inspect_docx_archive(file_path: Path) -> DocxArchiveSnapshot:
+    xml_bytes_by_part: dict[str, bytes] = {}
+    xml_trees_by_part: dict[str, etree._Element] = {}
     try:
         with ZipFile(file_path) as archive:
             infos = archive.infolist()
@@ -121,11 +130,23 @@ def _validate_docx_archive(file_path: Path) -> None:
                         if is_xml_part:
                             xml_chunks.append(chunk)
                 if is_xml_part:
-                    parse_safe_xml(b"".join(xml_chunks))
+                    raw_xml = b"".join(xml_chunks)
+                    xml_trees_by_part[info.filename] = parse_safe_xml(raw_xml)
+                    xml_bytes_by_part[info.filename] = raw_xml
     except DocumentParseError:
         raise
     except (BadZipFile, LargeZipFile, OSError, RuntimeError, EOFError, zlib.error) as exc:
         raise DocumentParseError("Unable to open .docx file") from exc
+
+    return DocxArchiveSnapshot(
+        part_names=tuple(sorted(xml_trees_by_part)),
+        xml_bytes_by_part=xml_bytes_by_part,
+        xml_trees_by_part=xml_trees_by_part,
+    )
+
+
+def _validate_docx_archive(file_path: Path) -> None:
+    _inspect_docx_archive(file_path)
 
 
 @dataclass(slots=True)
@@ -191,9 +212,22 @@ def analyze_docx_parser_quality(
     canonical_texts: list[str],
     canonical_block_count: int,
 ) -> ParserQualityReport:
-    _validate_docx_archive(file_path)
-    diagnostics = _scan_diagnostics(file_path)
-    text_buckets = _extract_text_buckets(file_path)
+    snapshot = _inspect_docx_archive(file_path)
+    return _analyze_docx_parser_quality_snapshot(
+        snapshot,
+        canonical_texts=canonical_texts,
+        canonical_block_count=canonical_block_count,
+    )
+
+
+def _analyze_docx_parser_quality_snapshot(
+    snapshot: DocxArchiveSnapshot,
+    *,
+    canonical_texts: list[str],
+    canonical_block_count: int,
+) -> ParserQualityReport:
+    diagnostics = _scan_diagnostics(snapshot)
+    text_buckets = _extract_text_buckets(snapshot)
     coverage = _build_coverage(
         canonical_texts=canonical_texts,
         text_buckets=text_buckets,
@@ -215,16 +249,16 @@ def analyze_docx_parser_quality(
     )
 
 
-def _scan_diagnostics(file_path: Path) -> list[ParserDiagnostic]:
+def _scan_diagnostics(source: Path | DocxArchiveSnapshot) -> list[ParserDiagnostic]:
+    snapshot = source if isinstance(source, DocxArchiveSnapshot) else _inspect_docx_archive(source)
     diagnostics: list[ParserDiagnostic] = []
-    with ZipFile(file_path) as archive:
-        for part_name in sorted(archive.namelist()):
-            if not _is_word_xml_part(part_name):
-                continue
-            root = _read_xml_part(archive, part_name)
-            if root is None:
-                continue
-            diagnostics.extend(_scan_part_diagnostics(part_name, root))
+    for part_name in snapshot.part_names:
+        if not _is_word_xml_part(part_name):
+            continue
+        root = snapshot.xml_trees_by_part.get(part_name)
+        if root is None:
+            continue
+        diagnostics.extend(_scan_part_diagnostics(part_name, root))
 
     return sorted(
         diagnostics,
@@ -403,35 +437,35 @@ def _deduplicate_diagnostics(diagnostics: list[ParserDiagnostic]) -> list[Parser
     return list(diagnostics_by_key.values())
 
 
-def _extract_text_buckets(file_path: Path) -> _TextBuckets:
+def _extract_text_buckets(source: Path | DocxArchiveSnapshot) -> _TextBuckets:
+    snapshot = source if isinstance(source, DocxArchiveSnapshot) else _inspect_docx_archive(source)
     expected_segments: list[str] = []
     diagnostic_only_segments: list[str] = []
     ignored_segments: list[str] = []
 
-    with ZipFile(file_path) as archive:
-        referenced_note_ids = _collect_referenced_note_ids(archive)
-        for part_name in sorted(archive.namelist()):
-            if not _is_word_xml_part(part_name):
+    referenced_note_ids = _collect_referenced_note_ids(snapshot)
+    for part_name in snapshot.part_names:
+        if not _is_word_xml_part(part_name):
+            continue
+        root = snapshot.xml_trees_by_part.get(part_name)
+        if root is None:
+            continue
+        for text_element in root.iter(f"{{{_WORD_NS}}}t"):
+            text = _normalize_text(text_element.text or "")
+            if not text:
+                ignored_segments.append(text)
                 continue
-            root = _read_xml_part(archive, part_name)
-            if root is None:
-                continue
-            for text_element in root.iter(f"{{{_WORD_NS}}}t"):
-                text = _normalize_text(text_element.text or "")
-                if not text:
-                    ignored_segments.append(text)
-                    continue
-                bucket = _classify_text_element(
-                    part_name,
-                    text_element,
-                    referenced_note_ids=referenced_note_ids,
-                )
-                if bucket == "expected":
-                    expected_segments.append(text)
-                elif bucket == "diagnostic":
-                    diagnostic_only_segments.append(text)
-                else:
-                    ignored_segments.append(text)
+            bucket = _classify_text_element(
+                part_name,
+                text_element,
+                referenced_note_ids=referenced_note_ids,
+            )
+            if bucket == "expected":
+                expected_segments.append(text)
+            elif bucket == "diagnostic":
+                diagnostic_only_segments.append(text)
+            else:
+                ignored_segments.append(text)
 
     return _TextBuckets(
         expected_segments=expected_segments,
@@ -480,9 +514,12 @@ def _classify_text_element(
     return "expected"
 
 
-def _collect_referenced_note_ids(archive: ZipFile) -> dict[str, set[int]]:
+def _collect_referenced_note_ids(source: ZipFile | DocxArchiveSnapshot) -> dict[str, set[int]]:
     referenced_note_ids: dict[str, set[int]] = {"footnote": set(), "endnote": set()}
-    root = _read_xml_part(archive, "word/document.xml")
+    if isinstance(source, DocxArchiveSnapshot):
+        root = source.xml_trees_by_part.get("word/document.xml")
+    else:
+        root = _read_xml_part(source, "word/document.xml")
     if root is None:
         return referenced_note_ids
 

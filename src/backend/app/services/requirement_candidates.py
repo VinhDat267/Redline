@@ -42,10 +42,11 @@ def generate_requirement_candidates(
     force_regenerate: bool = False,
     adapter: LLMAdapter | None = None,
 ) -> dict[str, object]:
+    version_id = int(version.id)
     _ensure_version_is_parsed(version)
     active_parse_run_id = int(version.active_parse_run_id)
 
-    existing_candidates = _load_candidates_for_active_parse_run(session, version)
+    existing_candidates = _load_candidates_for_parse_run(session, version_id, active_parse_run_id)
     if existing_candidates and not force_regenerate:
         provider_used = next((candidate.provider_used for candidate in existing_candidates if candidate.provider_used), None)
         return {
@@ -83,7 +84,7 @@ def generate_requirement_candidates(
         session.flush()
 
     block_by_key = {block.block_key: block for block in blocks}
-    created_or_updated = _upsert_candidates(
+    _upsert_candidates(
         session,
         version,
         active_parse_run_id,
@@ -94,10 +95,8 @@ def generate_requirement_candidates(
         error_message=extraction_result.error_message,
     )
     session.commit()
-    for candidate in created_or_updated:
-        session.refresh(candidate)
 
-    candidates = _load_candidates_for_active_parse_run(session, version)
+    candidates = _load_candidates_for_parse_run(session, version_id, active_parse_run_id)
     return {
         "summary": _build_summary(candidates),
         "candidates": candidates,
@@ -190,11 +189,19 @@ def _load_candidates_for_active_parse_run(
 ) -> list[AIRequirementCandidate]:
     if version.active_parse_run_id is None:
         return []
+    return _load_candidates_for_parse_run(session, int(version.id), int(version.active_parse_run_id))
+
+
+def _load_candidates_for_parse_run(
+    session: Session,
+    version_id: int,
+    parse_run_id: int,
+) -> list[AIRequirementCandidate]:
     return list(
         session.scalars(
             select(AIRequirementCandidate)
-            .where(AIRequirementCandidate.document_version_id == version.id)
-            .where(AIRequirementCandidate.parse_run_id == version.active_parse_run_id)
+            .where(AIRequirementCandidate.document_version_id == version_id)
+            .where(AIRequirementCandidate.parse_run_id == parse_run_id)
             .order_by(AIRequirementCandidate.id)
         )
     )
@@ -276,6 +283,10 @@ def _upsert_candidates(
 ) -> list[AIRequirementCandidate]:
     persisted: list[AIRequirementCandidate] = []
     seen_keys: set[tuple[str, str]] = set()
+    existing_candidates_by_key = {
+        (candidate.requirement_code, candidate.source_block_key): candidate
+        for candidate in _load_candidates_for_parse_run(session, int(version.id), parse_run_id)
+    }
 
     for index, normalized_candidate in enumerate(normalized_candidates, start=1):
         requirement_code = _normalize_requirement_code(normalized_candidate.requirement_code, index)
@@ -285,14 +296,7 @@ def _upsert_candidates(
             continue
         seen_keys.add(dedupe_key)
 
-        existing_candidate = session.scalar(
-            select(AIRequirementCandidate).where(
-                AIRequirementCandidate.document_version_id == version.id,
-                AIRequirementCandidate.parse_run_id == parse_run_id,
-                AIRequirementCandidate.requirement_code == requirement_code,
-                AIRequirementCandidate.source_block_key == source_block_key,
-            )
-        )
+        existing_candidate = existing_candidates_by_key.get(dedupe_key)
         block = block_by_key.get(source_block_key)
         if existing_candidate is None:
             existing_candidate = AIRequirementCandidate(
@@ -302,6 +306,7 @@ def _upsert_candidates(
                 source_block_key=source_block_key,
                 status=CANDIDATE_STATUS_PENDING,
             )
+            existing_candidates_by_key[dedupe_key] = existing_candidate
 
         if existing_candidate.status == CANDIDATE_STATUS_PENDING:
             existing_candidate.title = normalized_candidate.title[:255]
