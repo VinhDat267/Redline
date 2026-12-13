@@ -259,7 +259,7 @@ describe("ContractChatPage", () => {
     expect(screen.getByText(/session memory/i)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /source evidence/i })).toBeInTheDocument();
     expect(screen.getByLabelText(/back to contract/i)).toHaveAttribute("href", "/contracts/98FqgR");
-    expect(screen.getByRole("option", { name: "vendor-v1" })).toBeInTheDocument();
+    expect(await screen.findByRole("option", { name: "vendor-v1" })).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText(/ask about this contract/i), {
       target: { value: "What is the liability cap?" }
@@ -406,7 +406,9 @@ describe("ContractChatPage", () => {
 
     renderContractChat();
 
-    fireEvent.click(await screen.findByRole("button", { name: /compare changes/i }));
+    const compareChangesButton = await screen.findByRole("button", { name: /compare changes/i });
+    await waitFor(() => expect(compareChangesButton).toBeEnabled());
+    fireEvent.click(compareChangesButton);
     expect(screen.getByRole("combobox", { name: /compare run/i })).toHaveValue("77");
 
     fireEvent.change(screen.getByLabelText(/ask about this contract/i), {
@@ -481,7 +483,9 @@ describe("ContractChatPage", () => {
 
     renderContractChat();
 
-    fireEvent.click(await screen.findByRole("button", { name: /compare changes/i }));
+    const compareChangesButton = await screen.findByRole("button", { name: /compare changes/i });
+    await waitFor(() => expect(compareChangesButton).toBeEnabled());
+    fireEvent.click(compareChangesButton);
 
     const compareRunSelect = screen.getByRole("combobox", { name: /compare run/i });
     const options = within(compareRunSelect).getAllByRole("option");
@@ -534,7 +538,9 @@ describe("ContractChatPage", () => {
 
     renderContractChat();
 
-    fireEvent.click(await screen.findByRole("button", { name: /compare changes/i }));
+    const compareChangesButton = await screen.findByRole("button", { name: /compare changes/i });
+    await waitFor(() => expect(compareChangesButton).toBeEnabled());
+    fireEvent.click(compareChangesButton);
 
     const compareRunSelect = screen.getByRole("combobox", { name: /compare run/i });
     const options = within(compareRunSelect).getAllByRole("option");

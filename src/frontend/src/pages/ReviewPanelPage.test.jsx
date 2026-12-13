@@ -648,7 +648,7 @@ describe("ReviewPanelPage", () => {
     expect(queueSection).not.toBeNull();
     expect(within(queueSection).getByLabelText(/search clause changes/i)).toBeInTheDocument();
     /* With 9 items and page size 8 → 2 pages; item 908 is on page 2 */
-    expect(within(queueSection).getByText(/page 2 of 2/i)).toBeInTheDocument();
+    expect(await within(queueSection).findByText(/page 2 of 2/i)).toBeInTheDocument();
     expect(within(queueSection).getByRole("button", { name: /added session timeout policy 2/i })).toBeInTheDocument();
     expect(within(queueSection).queryByRole("button", { name: /modified paragraph in body/i })).not.toBeInTheDocument();
 

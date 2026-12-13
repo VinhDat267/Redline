@@ -485,7 +485,9 @@ describe("TraceabilityImpactPage", () => {
 
     renderImpactPage();
 
-    fireEvent.click(await screen.findByRole("button", { name: /suggest links/i }));
+    const suggestLinksButton = await screen.findByRole("button", { name: /suggest links/i });
+    await waitFor(() => expect(suggestLinksButton).toBeEnabled());
+    fireEvent.click(suggestLinksButton);
     expect(await screen.findByText("REQ-SEC-002")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /link ai suggestion req-sec-002/i }));
@@ -569,7 +571,9 @@ describe("TraceabilityImpactPage", () => {
 
     renderImpactPage();
 
-    fireEvent.click(await screen.findByRole("button", { name: /suggest links/i }));
+    const suggestLinksButton = await screen.findByRole("button", { name: /suggest links/i });
+    await waitFor(() => expect(suggestLinksButton).toBeEnabled());
+    fireEvent.click(suggestLinksButton);
     expect(await screen.findByRole("button", { name: /link ai suggestion req-sec-002/i })).toBeInTheDocument();
 
     const [linkObligationSelect] = screen.getAllByRole("combobox");

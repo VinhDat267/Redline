@@ -197,8 +197,8 @@ describe("CompareScreenPage", () => {
     expect(screen.getByRole("heading", { name: /ai review/i })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /run health/i })).toBeInTheDocument();
     /* Version labels are visible */
-    expect(screen.getByText(/v1\.0/)).toBeInTheDocument();
-    expect(screen.getByText(/v1\.1/)).toBeInTheDocument();
+    expect(await screen.findByText(/v1\.0/)).toBeInTheDocument();
+    expect(await screen.findByText(/v1\.1/)).toBeInTheDocument();
     expect((await screen.findAllByText(/modified paragraph in body/i)).length).toBeGreaterThan(0);
     // With InlineDiff, content may be split across diff-token spans, so match flexibly
     expect(await screen.findByText((_, element) => element?.textContent === "The system shall support login.")).toBeInTheDocument();
@@ -354,7 +354,9 @@ describe("CompareScreenPage", () => {
 
     renderCompareScreen();
 
-    fireEvent.click(await screen.findByRole("button", { name: /generate ai/i }));
+    const generateAiButton = await screen.findByRole("button", { name: /generate ai/i });
+    await waitFor(() => expect(generateAiButton).toBeEnabled());
+    fireEvent.click(generateAiButton);
 
     await waitFor(() => {
       expect(fetch).toHaveBeenCalledWith(
@@ -804,7 +806,7 @@ describe("CompareScreenPage", () => {
     expect(within(queueSection).getByRole("button", { name: /filter added changes/i })).toHaveTextContent("+");
     expect(within(queueSection).getByRole("button", { name: /filter modified changes/i })).toHaveTextContent("~");
     expect(within(queueSection).getByRole("button", { name: /filter removed changes/i })).toHaveTextContent("−");
-    expect(within(queueSection).getByText(/page 2 of 2/i)).toBeInTheDocument();
+    expect(await within(queueSection).findByText(/page 2 of 2/i)).toBeInTheDocument();
     expect(within(queueSection).getByRole("button", { name: /added session timeout policy/i })).toBeInTheDocument();
     expect(within(queueSection).queryByRole("button", { name: /modified paragraph in body/i })).not.toBeInTheDocument();
 
