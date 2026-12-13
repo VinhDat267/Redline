@@ -186,7 +186,10 @@ export function ContractChatPage() {
   const { setActiveProject } = useOptionalActiveProject();
   const { contractId: rawContractId } = useParams();
   const contractId = decodeId(rawContractId);
-  const contractPath = contractId ? `/contracts/${encodeId(contractId)}` : "/contracts";
+  const hasValidContractId = Number.isInteger(contractId) && contractId > 0;
+  const contractPath = hasValidContractId ? `/contracts/${encodeId(contractId)}` : "/contracts";
+  const contractIdRef = useRef(contractId);
+  contractIdRef.current = contractId;
   const userIdRef = useRef(user?.id ?? null);
   userIdRef.current = user?.id ?? null;
   const streamAbortRef = useRef(null);
@@ -212,13 +215,43 @@ export function ContractChatPage() {
   const [error, setError] = useState("");
   const [showSessions, setShowSessions] = useState(false);
 
-  useEffect(() => () => streamAbortRef.current?.abort(), []);
+  useEffect(() => {
+    streamAbortRef.current?.abort();
+    streamAbortRef.current = null;
+    activeAttemptRef.current = null;
+    stopRequestedRef.current = false;
+
+    setContract(null);
+    setDrafts([]);
+    setCompareRuns([]);
+    setSessions([]);
+    setSelectedSessionId("");
+    setSelectedDraftId("");
+    setSelectedCompareRunId("");
+    setSelectedScope("draft");
+    setMessages([]);
+    setStreamingAnswer(null);
+    setSelectedCitationKey("");
+    setQuery("");
+    setError("");
+    setIsSending(false);
+    setIsStopping(false);
+    setShowSessions(false);
+
+    return () => {
+      streamAbortRef.current?.abort();
+      streamAbortRef.current = null;
+      activeAttemptRef.current = null;
+      stopRequestedRef.current = false;
+    };
+  }, [contractId]);
 
   useEffect(() => {
-    let ok = true;
+    let isCurrent = true;
     async function load() {
-      setIsLoading(true); setError("");
-      if (!Number.isInteger(contractId) || contractId <= 0) {
+      setIsLoading(true);
+      setError("");
+      if (!hasValidContractId) {
         setIsLoading(false);
         setError("Invalid contract ID format.");
         return;
@@ -230,7 +263,7 @@ export function ContractChatPage() {
           listContractCompareRuns(token, contractId, { latestPerPair: true, freshOnly: true }),
           listContractChatSessions(token, contractId)
         ]);
-        if (!ok) return;
+        if (!isCurrent) return;
         if (cr?.project_id) {
           setActiveProject({ id: cr.project_id, name: cr.project_name });
         }
@@ -238,7 +271,7 @@ export function ContractChatPage() {
         const latest = sr[sr.length - 1];
         if (latest?.compare_run_id && !loadedCompareRuns.some(r => String(r.id) === String(latest.compare_run_id))) {
           const historicalCompareRun = await getContractCompareRun(token, latest.compare_run_id);
-          if (!ok) return;
+          if (!isCurrent) return;
           loadedCompareRuns = mergeCompareRuns(loadedCompareRuns, [historicalCompareRun]);
         }
         setContract(cr); setDrafts(dr); setCompareRuns(loadedCompareRuns); setSessions(sr);
@@ -255,19 +288,20 @@ export function ContractChatPage() {
             setSelectedScope("draft");
           }
           const msgs = await listContractChatMessages(token, contractId, latest.id);
-          if (!ok) return;
+          if (!isCurrent) return;
           setMessages(msgs);
           setStreamingAnswer(readPartial(userIdRef.current, contractId, latest.id));
           setSelectedDraftId(c => c || String(latest.draft_id));
         }
       } catch (e) {
+        if (!isCurrent) return;
         if (e instanceof ApiError && e.status === 401) { logout(); return; }
-        if (ok) setError(e.message);
-      } finally { if (ok) setIsLoading(false); }
+        setError(e.message);
+      } finally { if (isCurrent) setIsLoading(false); }
     }
     void load();
-    return () => { ok = false; };
-  }, [contractId, logout, token]);
+    return () => { isCurrent = false; };
+  }, [contractId, hasValidContractId, logout, setActiveProject, token]);
 
   // auto scroll
   useEffect(() => { chatEndRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages, streamingAnswer?.content]);
@@ -310,7 +344,7 @@ export function ContractChatPage() {
     resetConversationSelection();
   }
 
-  async function ensureSession() {
+  async function ensureSession(requestContractId = contractId) {
     if (selectedSessionId) {
       const ex = sessions.find(s => String(s.id) === selectedSessionId);
       if (selectedScope === "compare") {
@@ -328,7 +362,8 @@ export function ContractChatPage() {
     if (selectedScope === "compare" && selectedCompareRun) {
       payload.compare_run_id = Number(selectedCompareRun.id);
     }
-    const s = await createContractChatSession(token, contractId, payload);
+    const s = await createContractChatSession(token, requestContractId, payload);
+    if (contractIdRef.current !== requestContractId) return null;
     setSessions(c => [...c, s]); setSelectedSessionId(String(s.id)); setMessages([]); setStreamingAnswer(null);
     return s;
   }
@@ -337,68 +372,79 @@ export function ContractChatPage() {
     return { id: replaceId ?? `attempt-${attempt.attempt.id}`, attempt_id: attempt.attempt.id, session_id: attempt.session_id, draft_id: draftId, source_query: query, role: "assistant", content: "", citations: [], provider_used: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), streaming: true, stopped: false, failed: false, status: "starting", status_label: getStreamStatusLabel("starting") };
   }
 
-  function updateStream(attemptId, fn) {
+  function updateStream(attemptId, fn, targetContractId = contractIdRef.current) {
+    if (contractIdRef.current !== targetContractId) return;
     setStreamingAnswer(cur => {
-      if (!cur || cur.attempt_id !== attemptId) return cur;
+      if (!cur || cur.attempt_id !== attemptId || contractIdRef.current !== targetContractId) return cur;
       const next = fn(cur);
-      if (next?.stopped || next?.failed) writePartial(userIdRef.current, contractId, next);
+      if (next?.stopped || next?.failed) writePartial(userIdRef.current, targetContractId, next);
       return next;
     });
   }
 
-  async function ensureCompareRunLoaded(compareRunId) {
+  async function ensureCompareRunLoaded(compareRunId, requestContractId = contractId) {
     if (!compareRunId) return null;
     const existing = compareRuns.find(r => String(r.id) === String(compareRunId));
     if (existing) return existing;
     const loaded = await getContractCompareRun(token, compareRunId);
+    if (contractIdRef.current !== requestContractId) return null;
     setCompareRuns(current => mergeCompareRuns(current, [loaded]));
     return loaded;
   }
 
-  async function runAttempt({ session, normalizedQuery, draftId, supersedesAttemptId = null, replaceMessageId = null, appendUserMessage = true }) {
+  async function runAttempt({ session, normalizedQuery, draftId, supersedesAttemptId = null, replaceMessageId = null, appendUserMessage = true, requestContractId = contractId }) {
     const req = { query: normalizedQuery, draft_id: Number(draftId), client_request_id: createClientRequestId() };
     if (supersedesAttemptId) req.supersedes_attempt_id = supersedesAttemptId;
-    const attempt = await createContractChatAttempt(token, contractId, session.id, req);
+    const attempt = await createContractChatAttempt(token, requestContractId, session.id, req);
+    if (contractIdRef.current !== requestContractId) return;
     const aid = attempt.attempt.id;
     const ac = new AbortController();
     if (appendUserMessage) setMessages(c => [...c, attempt.user_message]);
-    clearPartial(userIdRef.current, contractId, attempt.session_id);
+    clearPartial(userIdRef.current, requestContractId, attempt.session_id);
     setStreamingAnswer(buildStreamAns(attempt, normalizedQuery, Number(draftId), replaceMessageId));
     streamAbortRef.current = ac; activeAttemptRef.current = aid; stopRequestedRef.current = false;
     try {
       await streamChatAttempt({
         token, endpoint: attempt.stream_endpoint, signal: ac.signal,
         onEvent: ({ event, data }) => {
+          if (contractIdRef.current !== requestContractId) return;
           if (data?.attempt_id && data.attempt_id !== aid) return;
           if (event === "status" || event === "sources_pending") {
             const sv = event === "sources_pending" ? "sources_pending" : data.status;
-            updateStream(aid, c => ({ ...c, status: sv, status_label: getStreamStatusLabel(sv) }));
+            updateStream(aid, c => ({ ...c, status: sv, status_label: getStreamStatusLabel(sv) }), requestContractId);
           }
-          if (event === "delta") updateStream(aid, c => ({ ...c, status: "answering", status_label: getStreamStatusLabel("answering"), content: `${c.content ?? ""}${data.content ?? ""}` }));
-          if (event === "citations") updateStream(aid, c => ({ ...c, citations: data.citations ?? [] }));
-          if (event === "cancelled") updateStream(aid, c => ({ ...c, streaming: false, stopped: true, status: "cancelled", status_label: getStreamStatusLabel("cancelled") }));
-          if (event === "error") updateStream(aid, c => ({ ...c, streaming: false, failed: true, status: "error", status_label: getStreamStatusLabel("error") }));
+          if (event === "delta") updateStream(aid, c => ({ ...c, status: "answering", status_label: getStreamStatusLabel("answering"), content: `${c.content ?? ""}${data.content ?? ""}` }), requestContractId);
+          if (event === "citations") updateStream(aid, c => ({ ...c, citations: data.citations ?? [] }), requestContractId);
+          if (event === "cancelled") updateStream(aid, c => ({ ...c, streaming: false, stopped: true, status: "cancelled", status_label: getStreamStatusLabel("cancelled") }), requestContractId);
+          if (event === "error") updateStream(aid, c => ({ ...c, streaming: false, failed: true, status: "error", status_label: getStreamStatusLabel("error") }), requestContractId);
           if (event === "done") {
-            clearPartial(userIdRef.current, contractId, attempt.session_id);
+            clearPartial(userIdRef.current, requestContractId, attempt.session_id);
             setMessages(c => [...c, data.assistant_message]);
             setStreamingAnswer(c => c?.attempt_id === aid ? null : c);
           }
         }
       });
     } catch (e) {
+      if (contractIdRef.current !== requestContractId) return;
       if (stopRequestedRef.current || isAbortError(e)) {
-        updateStream(aid, c => c && !c.stopped ? { ...c, streaming: false, stopped: true, status: "cancelled", status_label: getStreamStatusLabel("cancelled") } : c);
+        updateStream(aid, c => c && !c.stopped ? { ...c, streaming: false, stopped: true, status: "cancelled", status_label: getStreamStatusLabel("cancelled") } : c, requestContractId);
         return;
       }
-      updateStream(aid, c => ({ ...c, streaming: false, failed: true, status: "error", status_label: getStreamStatusLabel("error") }));
+      updateStream(aid, c => ({ ...c, streaming: false, failed: true, status: "error", status_label: getStreamStatusLabel("error") }), requestContractId);
       throw e;
     } finally {
-      if (activeAttemptRef.current === aid) { streamAbortRef.current = null; activeAttemptRef.current = null; stopRequestedRef.current = false; }
+      if (contractIdRef.current === requestContractId && activeAttemptRef.current === aid) {
+        streamAbortRef.current = null;
+        activeAttemptRef.current = null;
+        stopRequestedRef.current = false;
+      }
     }
   }
 
   async function handleAsk(e) {
     e.preventDefault();
+    if (!hasValidContractId) return;
+    const requestContractId = contractId;
     const q = query.trim();
     if (!q) { setError("Please enter a contract question."); return; }
     if (selectedScope === "compare" && !selectedCompareRun) { setError("Choose a completed compare run first."); return; }
@@ -406,62 +452,90 @@ export function ContractChatPage() {
     if (!activeDraftId) { setError("Choose a parsed contract draft first."); return; }
     setIsSending(true); setIsStopping(false); setError(""); setStreamingAnswer(null);
     try {
-      const session = await ensureSession();
+      const session = await ensureSession(requestContractId);
+      if (!session || contractIdRef.current !== requestContractId) return;
       if (!isStreamingEnabled()) {
-        const ex = await sendContractChatMessage(token, contractId, session.id, { query: q });
-        clearPartial(userIdRef.current, contractId, session.id);
+        const ex = await sendContractChatMessage(token, requestContractId, session.id, { query: q });
+        if (contractIdRef.current !== requestContractId) return;
+        clearPartial(userIdRef.current, requestContractId, session.id);
         setMessages(c => [...c, ex.user_message, ex.assistant_message]);
         setQuery(""); return;
       }
-      await runAttempt({ session, normalizedQuery: q, draftId: activeDraftId });
+      await runAttempt({ session, normalizedQuery: q, draftId: activeDraftId, requestContractId });
+      if (contractIdRef.current !== requestContractId) return;
       setQuery("");
     } catch (e) {
+      if (contractIdRef.current !== requestContractId) return;
       if (e instanceof ApiError && e.status === 401) { logout(); return; }
       setError(e.message);
-    } finally { setIsSending(false); }
+    } finally {
+      if (contractIdRef.current === requestContractId) setIsSending(false);
+    }
   }
 
   async function handleStop() {
     if (!streamingAnswer?.streaming || !streamingAnswer.attempt_id || !streamingAnswer.session_id) return;
+    const requestContractId = contractId;
     const aid = streamingAnswer.attempt_id, sid = streamingAnswer.session_id;
     stopRequestedRef.current = true; streamAbortRef.current?.abort(); setIsStopping(true);
-    updateStream(aid, c => ({ ...c, streaming: false, stopped: true, failed: false, status: "cancelled", status_label: getStreamStatusLabel("cancelled") }));
-    try { await cancelContractChatAttempt(token, contractId, sid, aid); }
-    catch (e) { if (e instanceof ApiError && e.status === 401) { logout(); return; } setError(e.message); }
-    finally { setIsStopping(false); }
+    updateStream(aid, c => ({ ...c, streaming: false, stopped: true, failed: false, status: "cancelled", status_label: getStreamStatusLabel("cancelled") }), requestContractId);
+    try { await cancelContractChatAttempt(token, requestContractId, sid, aid); }
+    catch (e) {
+      if (contractIdRef.current !== requestContractId) return;
+      if (e instanceof ApiError && e.status === 401) { logout(); return; }
+      setError(e.message);
+    }
+    finally {
+      if (contractIdRef.current === requestContractId) setIsStopping(false);
+    }
   }
 
   async function handleRetry(msg) {
-    if (!msg?.source_query || !msg.session_id || !msg.draft_id || !msg.attempt_id) return;
+    if (!hasValidContractId || !msg?.source_query || !msg.session_id || !msg.draft_id || !msg.attempt_id) return;
+    const requestContractId = contractId;
     const session = sessions.find(s => s.id === msg.session_id) ?? { id: msg.session_id, draft_id: msg.draft_id };
     setIsSending(true); setIsStopping(false); setError("");
     try {
-      const sessionCompareRun = session?.compare_run_id ? await ensureCompareRunLoaded(session.compare_run_id) : null;
+      const sessionCompareRun = session?.compare_run_id ? await ensureCompareRunLoaded(session.compare_run_id, requestContractId) : null;
+      if (contractIdRef.current !== requestContractId) return;
       const unavailableMessage = compareRunUnavailableMessage(sessionCompareRun);
       if (unavailableMessage) { setError(unavailableMessage); return; }
-      await runAttempt({ session, normalizedQuery: msg.source_query, draftId: msg.draft_id, supersedesAttemptId: msg.attempt_id, replaceMessageId: msg.id, appendUserMessage: false });
+      await runAttempt({ session, normalizedQuery: msg.source_query, draftId: msg.draft_id, supersedesAttemptId: msg.attempt_id, replaceMessageId: msg.id, appendUserMessage: false, requestContractId });
     }
-    catch (e) { if (e instanceof ApiError && e.status === 401) { logout(); return; } setError(e.message); }
-    finally { setIsSending(false); }
+    catch (e) {
+      if (contractIdRef.current !== requestContractId) return;
+      if (e instanceof ApiError && e.status === 401) { logout(); return; }
+      setError(e.message);
+    }
+    finally {
+      if (contractIdRef.current === requestContractId) setIsSending(false);
+    }
   }
 
   async function handleSelectSession(sid) {
+    const requestContractId = contractId;
     setSelectedSessionId(String(sid)); setShowSessions(false);
     try {
       const s = sessions.find(s => s.id === sid);
       if (s) {
         setSelectedDraftId(String(s.draft_id));
         if (s.compare_run_id) {
-          await ensureCompareRunLoaded(s.compare_run_id);
+          await ensureCompareRunLoaded(s.compare_run_id, requestContractId);
+          if (contractIdRef.current !== requestContractId) return;
           setSelectedScope("compare");
           setSelectedCompareRunId(String(s.compare_run_id));
         } else {
           setSelectedScope("draft");
         }
       }
-      const msgs = await listContractChatMessages(token, contractId, sid);
-      setMessages(msgs); setStreamingAnswer(readPartial(userIdRef.current, contractId, sid)); setError("");
-    } catch (e) { if (e instanceof ApiError && e.status === 401) { logout(); return; } setError(e.message); }
+      const msgs = await listContractChatMessages(token, requestContractId, sid);
+      if (contractIdRef.current !== requestContractId) return;
+      setMessages(msgs); setStreamingAnswer(readPartial(userIdRef.current, requestContractId, sid)); setError("");
+    } catch (e) {
+      if (contractIdRef.current !== requestContractId) return;
+      if (e instanceof ApiError && e.status === 401) { logout(); return; }
+      setError(e.message);
+    }
   }
 
   function handleNewSession() { resetConversationSelection(); setShowSessions(false); }

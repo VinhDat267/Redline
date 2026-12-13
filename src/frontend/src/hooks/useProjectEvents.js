@@ -1,10 +1,17 @@
 import { useEffect, useRef } from "react";
-import { useAuth } from "../auth/AuthContext";
-
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
+import { useOptionalAuth } from "../auth/AuthContext";
+import {
+  createProjectEventConnection,
+  normalizeProjectEventId,
+  useOptionalProjectEvents
+} from "../context/ProjectEventsContext";
 
 /**
  * Hook that connects to the SSE endpoint for real-time project events.
+ *
+ * Uses the shared ProjectEventsProvider when available so multiple consumers on
+ * the same projectId share one ref-counted EventSource. Falls back to a direct
+ * connection when rendered outside ProjectEventsProvider.
  *
  * Uses `withCredentials: true` so the httpOnly session cookie is sent
  * cross-origin (requires SameSite=None; Secure on the backend cookie).
@@ -15,59 +22,36 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000
  * @param {boolean}     [options.enabled=true]
  */
 export function useProjectEvents(projectId, onEvent, { enabled = true } = {}) {
-    const { token } = useAuth();
-    const onEventRef = useRef(onEvent);
-    onEventRef.current = onEvent;
+  const auth = useOptionalAuth();
+  const projectEvents = useOptionalProjectEvents();
+  const onEventRef = useRef(onEvent);
+  onEventRef.current = onEvent;
 
-    useEffect(() => {
-        if (!projectId || !enabled || !token) return;
+  const normalizedProjectId = normalizeProjectEventId(projectId);
+  const isAuthenticated = Boolean(auth?.isAuthenticated);
+  const userId = auth?.user?.id ?? null;
 
-        let eventSource;
-        let reconnectTimer;
-        let retryCount = 0;
-        const MAX_RETRIES = 10;
+  useEffect(() => {
+    if (!projectEvents || !normalizedProjectId || !enabled) {
+      return undefined;
+    }
 
-        function connect() {
-            // Auth is handled via httpOnly session cookie (withCredentials: true).
-            // useAuth().token is the CSRF token, NOT the JWT — do NOT pass it as ?token=.
-            const url = `${API_BASE_URL}/api/v1/projects/${projectId}/events`;
-            eventSource = new EventSource(url, { withCredentials: true });
+    return projectEvents.subscribe(normalizedProjectId, (payload) => {
+      onEventRef.current?.(payload);
+    });
+  }, [projectEvents, normalizedProjectId, enabled]);
 
+  useEffect(() => {
+    if (projectEvents || !normalizedProjectId || !enabled || !isAuthenticated) {
+      return undefined;
+    }
 
-            eventSource.addEventListener("connected", () => {
-                retryCount = 0;
-                console.debug("[SSE] Connected to project", projectId);
-            });
+    const connection = createProjectEventConnection(normalizedProjectId, (payload) => {
+      onEventRef.current?.(payload);
+    });
 
-            eventSource.addEventListener("project_update", (e) => {
-                try {
-                    const payload = JSON.parse(e.data);
-                    onEventRef.current?.(payload);
-                } catch (err) {
-                    console.warn("[SSE] Failed to parse event:", err);
-                }
-            });
-
-            eventSource.onerror = () => {
-                eventSource.close();
-                if (retryCount < MAX_RETRIES) {
-                    retryCount++;
-                    const delay = Math.min(1000 * 2 ** retryCount, 30000);
-                    console.debug(`[SSE] Reconnecting in ${delay}ms (attempt ${retryCount})`);
-                    reconnectTimer = setTimeout(connect, delay);
-                } else {
-                    console.warn("[SSE] Max retries reached, stopping reconnection");
-                }
-            };
-        }
-
-        connect();
-
-        return () => {
-            clearTimeout(reconnectTimer);
-            if (eventSource) {
-                eventSource.close();
-            }
-        };
-    }, [projectId, enabled, token]);
+    return () => {
+      connection.dispose();
+    };
+  }, [projectEvents, normalizedProjectId, enabled, isAuthenticated, userId]);
 }

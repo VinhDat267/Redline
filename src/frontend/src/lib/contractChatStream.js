@@ -3,7 +3,8 @@ import { ApiError, extractErrorMessage } from "./api";
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
 
 export function parseSseFrames(buffer) {
-  const parts = buffer.split("\n\n");
+  const normalizedBuffer = buffer.replace(/\r\n/g, "\n");
+  const parts = normalizedBuffer.split("\n\n");
   const remainingBuffer = parts.pop() ?? "";
   const events = parts
     .map((rawEvent) => parseSseEvent(rawEvent))
@@ -29,7 +30,15 @@ function parseSseEvent(rawEvent) {
     }
   }
 
-  return { event, data: data ? JSON.parse(data) : null };
+  if (!data) {
+    return { event, data: null };
+  }
+
+  try {
+    return { event, data: JSON.parse(data) };
+  } catch {
+    return null;
+  }
 }
 
 export async function streamChatAttempt({
@@ -70,24 +79,29 @@ export async function streamChatAttempt({
   const decoder = new TextDecoder();
   let buffer = "";
 
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) {
-      break;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) {
+        break;
+      }
+
+      buffer += decoder.decode(value, { stream: true });
+      const parsed = parseSseFrames(buffer);
+      buffer = parsed.remainingBuffer;
+      for (const event of parsed.events) {
+        onEvent?.(event);
+      }
     }
 
-    buffer += decoder.decode(value, { stream: true });
-    const parsed = parseSseFrames(buffer);
-    buffer = parsed.remainingBuffer;
-    for (const event of parsed.events) {
-      onEvent?.(event);
+    buffer += decoder.decode();
+    if (buffer.trim()) {
+      const parsed = parseSseFrames(`${buffer}\n\n`);
+      for (const event of parsed.events) {
+        onEvent?.(event);
+      }
     }
-  }
-
-  if (buffer.trim()) {
-    const parsed = parseSseFrames(`${buffer}\n\n`);
-    for (const event of parsed.events) {
-      onEvent?.(event);
-    }
+  } finally {
+    reader.releaseLock();
   }
 }
