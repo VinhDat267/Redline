@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { AuthProvider } from "../auth/AuthContext";
+import { ActiveProjectProvider, useActiveProject } from "../context/ActiveProjectContext";
 import { ContractChatPage } from "./ContractChatPage";
 
 function jsonResponse(payload, status = 200) {
@@ -1326,5 +1327,55 @@ describe("ContractChatPage", () => {
     expect(screen.getAllByText("Limitation of Liability").length).toBeGreaterThan(0);
     expect(screen.getAllByText("body-main").length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: /inspect citation limitation of liability/i })).toBeInTheDocument();
+  });
+
+  test("rejects invalid contract ID without making API calls", async () => {
+    renderContractChat("/contracts/foobar/chat");
+
+    expect(await screen.findByText(/invalid contract id/i)).toBeInTheDocument();
+    const resourceCalls = fetch.mock.calls.filter(([url]) => !String(url).includes("/api/v1/auth/my-invitations"));
+    expect(resourceCalls).toEqual([]);
+  });
+
+  test("syncs ActiveProjectContext when deep-linking directly to contract Q&A", async () => {
+    function ActiveProjectProbe() {
+      const { activeProject } = useActiveProject();
+      return <span data-testid="active-project-probe">{activeProject ? `${activeProject.id}:${activeProject.name}` : "none"}</span>;
+    }
+
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+      if (url.endsWith("/api/v1/contracts/10") && method === "GET") {
+        return Promise.resolve(jsonResponse(buildContractPayload({ project_id: 9 })));
+      }
+      if (url.endsWith("/api/v1/contracts/10/drafts") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      if (isContractCompareRunsRequest(url) && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      if (url.endsWith("/api/v1/contracts/10/chat/sessions") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url} ${method}`));
+    });
+
+    render(
+      <AuthProvider initialSession={session}>
+        <ActiveProjectProvider>
+          <ActiveProjectProbe />
+          <MemoryRouter initialEntries={["/contracts/10/chat"]}>
+            <Routes>
+              <Route element={<ContractChatPage />} path="/contracts/:contractId/chat" />
+            </Routes>
+          </MemoryRouter>
+        </ActiveProjectProvider>
+      </AuthProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("active-project-probe")).toHaveTextContent("9:Project #9");
+    });
   });
 });

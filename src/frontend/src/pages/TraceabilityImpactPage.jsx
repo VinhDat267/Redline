@@ -19,6 +19,7 @@ import { Toast } from "../components/Toast";
 import { diffWords } from "diff";
 
 import { useAuth } from "../auth/AuthContext";
+import { useOptionalActiveProject } from "../context/ActiveProjectContext";
 import {
   acceptTraceabilitySuggestion,
   ApiError,
@@ -44,6 +45,7 @@ import {
 
 export function TraceabilityImpactPage() {
   const { logout, token } = useAuth();
+  const { setActiveProject } = useOptionalActiveProject();
   const { compareRunId: rawCompareRunId } = useParams();
   const compareRunId = decodeId(rawCompareRunId);
   const [searchParams] = useSearchParams();
@@ -69,6 +71,11 @@ export function TraceabilityImpactPage() {
     let isCurrent = true;
     async function loadImpactWorkspace() {
       setIsLoading(true); setError("");
+      if (!Number.isInteger(compareRunId) || compareRunId <= 0) {
+        setIsLoading(false);
+        setError("Invalid comparison run ID format.");
+        return;
+      }
       try {
         const [crPayload, queuePayload] = await Promise.all([
           getCompareRun(token, compareRunId),
@@ -82,6 +89,9 @@ export function TraceabilityImpactPage() {
           : [[], []];
         if (!isCurrent) return;
         setCompareRun(crPayload); setChangeItem(ciPayload);
+        if (projectId) {
+          setActiveProject({ id: projectId, name: crPayload?.document?.project_name });
+        }
         setProjectRequirements(reqs); setProjectTestCases(tcs);
       } catch (e) {
         if (e instanceof ApiError && e.status === 401) { logout(); return; }

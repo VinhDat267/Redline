@@ -9,6 +9,7 @@ import { decodeId } from "../lib/idCodec";
 import { diffWords } from "diff";
 
 import { useAuth } from "../auth/AuthContext";
+import { useOptionalActiveProject } from "../context/ActiveProjectContext";
 import {
   ApiError, exportCompareRunDocx, generateCompareRunAiSummaryDraft,
   getCompareRun, listCompareRunChangeItems
@@ -49,6 +50,7 @@ const RS_CFG = {
 
 export function SummaryExportPage() {
   const { logout, token } = useAuth();
+  const { setActiveProject } = useOptionalActiveProject();
   const { compareRunId: rawCompareRunId } = useParams();
   const compareRunId = decodeId(rawCompareRunId);
   const [searchParams] = useSearchParams();
@@ -75,10 +77,18 @@ export function SummaryExportPage() {
     let ok = true;
     async function load() {
       setIsLoading(true); setError("");
+      if (!Number.isInteger(compareRunId) || compareRunId <= 0) {
+        setIsLoading(false);
+        setError("Invalid comparison run ID format.");
+        return;
+      }
       try {
         const [cr, q] = await Promise.all([getCompareRun(token, compareRunId), listCompareRunChangeItems(token, compareRunId)]);
         if (!ok) return;
         setCompareRun(cr); setQueue(q);
+        if (cr?.document?.project_id) {
+          setActiveProject({ id: cr.document.project_id, name: cr.document.project_name });
+        }
       } catch (e) {
         if (e instanceof ApiError && e.status === 401) { logout(); return; }
         if (ok) setError(e.message);

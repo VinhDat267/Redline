@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { AuthProvider } from "../auth/AuthContext";
+import { ActiveProjectProvider, useActiveProject } from "../context/ActiveProjectContext";
 import { encodeId } from "../lib/idCodec";
 import { ParserWorkspacePage } from "./ParserWorkspacePage";
 
@@ -800,6 +801,64 @@ describe("ParserWorkspacePage", () => {
 
     await waitFor(() => {
       expect(screen.getByText(/ai provider unavailable/i)).toBeInTheDocument();
+    });
+  });
+
+  test("rejects invalid document or contract IDs without making API calls", async () => {
+    renderParserWorkspace("/documents/foobar/parser");
+    expect(await screen.findByText(/invalid document id/i)).toBeInTheDocument();
+    expect(fetch.mock.calls.filter(([url]) => !String(url).includes("/api/v1/auth/my-invitations"))).toEqual([]);
+
+    cleanup();
+    fetch.mockClear();
+    renderParserWorkspace("/contracts/foobar/parser");
+    expect(await screen.findByText(/invalid document id/i)).toBeInTheDocument();
+    expect(fetch.mock.calls.filter(([url]) => !String(url).includes("/api/v1/auth/my-invitations"))).toEqual([]);
+  });
+
+  test("syncs ActiveProjectContext when deep-linking directly to parser workspace", async () => {
+    function ActiveProjectProbe() {
+      const { activeProject } = useActiveProject();
+      return <span data-testid="active-project-probe">{activeProject ? `${activeProject.id}:${activeProject.name}` : "none"}</span>;
+    }
+
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+      if (url.includes("/api/v1/documents/10/parser-workspace")) {
+        const payload = buildParsedWorkspacePayload();
+        payload.data.document.project_id = 8;
+        return Promise.resolve(jsonResponse(payload));
+      }
+      if (url.endsWith("/api/v1/document-versions/101/parser-surfaces/401")) {
+        return Promise.resolve(jsonResponse(buildBodySurfacePayload()));
+      }
+      if (url.endsWith("/api/v1/document-versions/101/requirement-candidates") && method === "GET") {
+        return Promise.resolve(jsonResponse({
+          data: {
+            summary: { total: 0, pending: 0, accepted: 0, rejected: 0 },
+            provider_used: null, fallback_used: false, error_message: null, candidates: []
+          }
+        }));
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url} ${method}`));
+    });
+
+    render(
+      <AuthProvider initialSession={session}>
+        <ActiveProjectProvider>
+          <ActiveProjectProbe />
+          <MemoryRouter initialEntries={["/documents/10/parser"]}>
+            <Routes>
+              <Route element={<ParserWorkspacePage />} path="/documents/:documentId/parser" />
+            </Routes>
+          </MemoryRouter>
+        </ActiveProjectProvider>
+      </AuthProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("active-project-probe")).toHaveTextContent("8:Project #8");
     });
   });
 });

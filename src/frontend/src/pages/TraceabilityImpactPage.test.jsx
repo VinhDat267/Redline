@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { AuthProvider } from "../auth/AuthContext";
+import { ActiveProjectProvider, useActiveProject } from "../context/ActiveProjectContext";
 import { TraceabilityImpactPage } from "./TraceabilityImpactPage";
 
 function jsonResponse(payload, status = 200) {
@@ -725,5 +726,59 @@ describe("TraceabilityImpactPage", () => {
 
     expect(await screen.findByRole("button", { name: /unlink req-login-001/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /delete mapping req-login-001 tc-login-001/i })).toBeInTheDocument();
+  });
+
+  test("rejects invalid comparison run ID without making API calls", async () => {
+    renderImpactPage("/compare-runs/foobar/impact");
+
+    expect(await screen.findByText(/invalid comparison run id/i)).toBeInTheDocument();
+    const resourceCalls = fetch.mock.calls.filter(([url]) => !String(url).includes("/api/v1/auth/my-invitations"));
+    expect(resourceCalls).toEqual([]);
+  });
+
+  test("syncs ActiveProjectContext when deep-linking directly to traceability impact", async () => {
+    function ActiveProjectProbe() {
+      const { activeProject } = useActiveProject();
+      return <span data-testid="active-project-probe">{activeProject ? `${activeProject.id}:${activeProject.name}` : "none"}</span>;
+    }
+
+    fetch.mockImplementation((input) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/compare-runs/55")) {
+        const payload = buildCompareRunPayload();
+        payload.data.document.project_id = 15;
+        return Promise.resolve(jsonResponse(payload));
+      }
+      if (url.endsWith("/api/v1/compare-runs/55/change-items")) {
+        return Promise.resolve(jsonResponse(buildQueuePayload()));
+      }
+      if (url.endsWith("/api/v1/change-items/900")) {
+        return Promise.resolve(jsonResponse(buildChangeItemPayload()));
+      }
+      if (url.endsWith("/api/v1/projects/15/requirements")) {
+        return Promise.resolve(jsonResponse(buildRequirementsPayload()));
+      }
+      if (url.endsWith("/api/v1/projects/15/test-cases")) {
+        return Promise.resolve(jsonResponse(buildTestCasesPayload()));
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url}`));
+    });
+
+    render(
+      <AuthProvider initialSession={session}>
+        <ActiveProjectProvider>
+          <ActiveProjectProbe />
+          <MemoryRouter initialEntries={["/compare-runs/55/impact"]}>
+            <Routes>
+              <Route element={<TraceabilityImpactPage />} path="/compare-runs/:compareRunId/impact" />
+            </Routes>
+          </MemoryRouter>
+        </ActiveProjectProvider>
+      </AuthProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("active-project-probe")).toHaveTextContent("15:Project #15");
+    });
   });
 });

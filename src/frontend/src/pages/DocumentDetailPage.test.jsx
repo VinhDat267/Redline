@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { AuthProvider } from "../auth/AuthContext";
+import { ActiveProjectProvider, useActiveProject } from "../context/ActiveProjectContext";
 import { ContractDetailPage } from "./ContractDetailPage";
 import { DocumentDetailPage } from "./DocumentDetailPage";
 
@@ -809,6 +810,50 @@ describe("DocumentDetailPage", () => {
     expect(JSON.parse(requestInit.body)).toEqual({
       source_draft_id: 501,
       target_draft_id: 502
+    });
+  });
+
+  test("rejects invalid document ID without making API calls", async () => {
+    renderDocumentDetail("/documents/foobar");
+
+    expect(await screen.findByText(/invalid document id/i)).toBeInTheDocument();
+    const resourceCalls = fetch.mock.calls.filter(([url]) => !String(url).includes("/api/v1/auth/my-invitations"));
+    expect(resourceCalls).toEqual([]);
+  });
+
+  test("syncs ActiveProjectContext when deep-linking directly to a document", async () => {
+    function ActiveProjectProbe() {
+      const { activeProject } = useActiveProject();
+      return <span data-testid="active-project-probe">{activeProject ? `${activeProject.id}:${activeProject.name}` : "none"}</span>;
+    }
+
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+      if (url.endsWith("/api/v1/documents/10") && method === "GET") {
+        return Promise.resolve(jsonResponse(buildDocumentPayload({ project_id: 4 })));
+      }
+      if (url.endsWith("/api/v1/documents/10/versions") && method === "GET") {
+        return Promise.resolve(jsonResponse(buildVersionListPayload([])));
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url} ${method}`));
+    });
+
+    render(
+      <AuthProvider initialSession={session}>
+        <ActiveProjectProvider>
+          <ActiveProjectProbe />
+          <MemoryRouter initialEntries={["/documents/10"]}>
+            <Routes>
+              <Route element={<DocumentDetailPage />} path="/documents/:documentId" />
+            </Routes>
+          </MemoryRouter>
+        </ActiveProjectProvider>
+      </AuthProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("active-project-probe")).toHaveTextContent("4:Project #4");
     });
   });
 });

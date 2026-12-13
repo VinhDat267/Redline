@@ -5,6 +5,7 @@ import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronDown, FileSearch, FileTe
 
 
 import { useAuth } from "../auth/AuthContext";
+import { useOptionalActiveProject } from "../context/ActiveProjectContext";
 import { ScreenFrame, SectionCard } from "../components/ScreenFrame";
 import {
   ApiError,
@@ -977,13 +978,20 @@ function InspectPanel({ workspace, surfaceDetail, selectedInspector }) {
 
 export function ParserWorkspacePage() {
   const { logout, token } = useAuth();
+  const { setActiveProject } = useOptionalActiveProject();
   const { contractId: rawContractId, documentId: rawDocumentId } = useParams();
   const contractId = decodeId(rawContractId);
   const documentId = decodeId(rawDocumentId);
   const [searchParams] = useSearchParams();
   const routeDocumentId = documentId ?? contractId;
-  const contractDetailHref = `/contracts/${encodeId(contractId ?? routeDocumentId)}`;
-  const compareSetupHref = contractId ? `/contracts/${encodeId(contractId)}` : `/documents/${encodeId(routeDocumentId)}`;
+  const contractDetailHref = (contractId ?? routeDocumentId)
+    ? `/contracts/${encodeId(contractId ?? routeDocumentId)}`
+    : "/contracts";
+  const compareSetupHref = contractId
+    ? `/contracts/${encodeId(contractId)}`
+    : routeDocumentId
+      ? `/documents/${encodeId(routeDocumentId)}`
+      : "/dashboard";
   const [workspace, setWorkspace] = useState(null);
   const [selectedVersionId, setSelectedVersionId] = useState(null);
   const [activeSurfaceGroup, setActiveSurfaceGroup] = useState("body");
@@ -1055,9 +1063,20 @@ export function ParserWorkspacePage() {
     setIsWorkspaceLoading(true);
     setError("");
 
+    if (!Number.isInteger(routeDocumentId) || routeDocumentId <= 0) {
+      setWorkspace(null);
+      setSurfaceDetail(null);
+      setIsWorkspaceLoading(false);
+      setError("Invalid document ID format.");
+      return;
+    }
+
     try {
       const payload = await getParserWorkspace(token, routeDocumentId, versionId);
       setWorkspace(payload);
+      if (payload?.document?.project_id) {
+        setActiveProject({ id: payload.document.project_id, name: payload.document.project_name });
+      }
       setSelectedVersionId(payload.selected_version.id);
       const nextSurfaceSelection = getDefaultSurfaceSelection(
         payload.surface_groups,

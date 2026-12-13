@@ -3,7 +3,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { AuthProvider } from "../auth/AuthContext";
-import { ActiveProjectProvider } from "../context/ActiveProjectContext";
+import { ACTIVE_PROJECT_STORAGE_KEY, ActiveProjectProvider } from "../context/ActiveProjectContext";
 import { ProjectDetailPage } from "./ProjectDetailPage";
 
 function jsonResponse(payload, status = 200) {
@@ -839,5 +839,37 @@ describe("ProjectDetailPage", () => {
     expect(screen.getByText('Created compare run for "SRS"')).toBeInTheDocument();
     expect(screen.getByText("compared")).toBeInTheDocument();
     expect(screen.getByText("compare_run")).toBeInTheDocument();
+  });
+
+  test("rejects invalid project ID without making API calls", async () => {
+    renderProjectDetail("/projects/foobar");
+
+    expect(await screen.findByText(/invalid project id/i)).toBeInTheDocument();
+    const resourceCalls = fetch.mock.calls.filter(([url]) => !String(url).includes("/api/v1/auth/my-invitations"));
+    expect(resourceCalls).toEqual([]);
+  });
+
+  test("syncs ActiveProjectContext when deep-linking directly to a project", async () => {
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+      if (url.endsWith("/api/v1/projects/7") && method === "GET") {
+        return Promise.resolve(jsonResponse(buildProjectPayload({ id: 7, name: "Deep-Link Workspace" })));
+      }
+      if (url.includes("/api/v1/projects/7/") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url} ${method}`));
+    });
+
+    renderProjectDetail("/projects/7");
+
+    expect(await screen.findByRole("heading", { name: /deep-link workspace/i })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(JSON.parse(window.localStorage.getItem(ACTIVE_PROJECT_STORAGE_KEY))).toEqual({
+        id: 7,
+        name: "Deep-Link Workspace"
+      });
+    });
   });
 });

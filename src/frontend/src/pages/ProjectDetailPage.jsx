@@ -4,7 +4,7 @@ import { encodeId, decodeId } from "../lib/idCodec";
 import { ArrowLeft, BarChart3, CheckSquare, ClipboardList, Clock, FileText, FolderHeart, FolderOpen, History, LogOut, MessageSquare, Pencil, Plus, Trash2, X, Users, ShieldCheck, Activity } from "lucide-react";
 
 import { useAuth } from "../auth/AuthContext";
-import { useActiveProject } from "../context/ActiveProjectContext";
+import { useOptionalActiveProject } from "../context/ActiveProjectContext";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Toast } from "../components/Toast";
 // Standalone layout â€” no ScreenFrame/WorkspaceDrawer/DataTable needed
@@ -166,7 +166,7 @@ function FormSelect({ label, children, "aria-label": ariaLabel, ...props }) {
 
 export function ProjectDetailPage() {
   const { logout, token, user } = useAuth();
-  const { setActiveProject, clearActiveProject } = useActiveProject();
+  const { setActiveProject, clearActiveProject } = useOptionalActiveProject();
   const navigate = useNavigate();
   const { projectId: rawProjectId } = useParams();
   const projectId = decodeId(rawProjectId);
@@ -224,6 +224,12 @@ export function ProjectDetailPage() {
     async function loadProjectWorkspace() {
       setIsLoading(true);
       setError("");
+
+      if (!Number.isInteger(projectId) || projectId <= 0) {
+        setIsLoading(false);
+        setError("Invalid project ID format.");
+        return;
+      }
 
       try {
         const [projectPayload, documentPayload, memberPayload, invitationPayload, requirementPayload, testCasePayload, activityPayload] = await Promise.all([
@@ -363,7 +369,7 @@ export function ProjectDetailPage() {
     }
   }, [projectId, token]);
 
-  useProjectEvents(projectId ? Number(projectId) : null, handleProjectEvent);
+  useProjectEvents(Number.isInteger(projectId) && projectId > 0 ? projectId : null, handleProjectEvent);
 
   // Lightweight refresh helpers for SSE event handler
   async function refreshMemberInventory() {
@@ -949,7 +955,7 @@ export function ProjectDetailPage() {
           <p className="text-[12px] font-semibold text-[#848E9C] uppercase tracking-wider mb-1 flex items-center gap-1.5">
             <Link to="/dashboard" className="text-[#848E9C] no-underline hover:text-[#1E2026]" style={{ transition: "color 150ms ease" }}>My Projects</Link>
             <span>/</span>
-            <span className="text-[#1E2026]">{project?.name ?? `Project ${projectId}`}</span>
+            <span className="text-[#1E2026]">{project?.name ?? (projectId ? `Project ${projectId}` : "Project")}</span>
           </p>
           <h2 className="sr-only">Project Workspace</h2>
           <h1 className="text-[28px] font-medium text-[#1E2026] mb-1" style={{ lineHeight: "1.00" }}>{project?.name ?? "Project workspace"}</h1>

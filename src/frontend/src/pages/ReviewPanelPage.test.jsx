@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { AuthProvider } from "../auth/AuthContext";
+import { ActiveProjectProvider, useActiveProject } from "../context/ActiveProjectContext";
 import { ReviewPanelPage } from "./ReviewPanelPage";
 
 function jsonResponse(payload, status = 200) {
@@ -688,5 +689,56 @@ describe("ReviewPanelPage", () => {
         method: "GET"
       })
     );
+  });
+
+  test("rejects invalid comparison run ID without making API calls", async () => {
+    renderReviewPanel("/compare-runs/foobar/review");
+
+    expect(await screen.findByText(/invalid comparison run id/i)).toBeInTheDocument();
+    const resourceCalls = fetch.mock.calls.filter(([url]) => !String(url).includes("/api/v1/auth/my-invitations"));
+    expect(resourceCalls).toEqual([]);
+  });
+
+  test("syncs ActiveProjectContext when deep-linking directly to review workspace", async () => {
+    function ActiveProjectProbe() {
+      const { activeProject } = useActiveProject();
+      return <span data-testid="active-project-probe">{activeProject ? `${activeProject.id}:${activeProject.name}` : "none"}</span>;
+    }
+
+    fetch.mockImplementation((input) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/compare-runs/55")) {
+        const payload = buildCompareRunPayload();
+        payload.data.document.project_id = 12;
+        return Promise.resolve(jsonResponse(payload));
+      }
+      if (url.endsWith("/api/v1/compare-runs/55/change-items")) {
+        return Promise.resolve(jsonResponse(buildQueuePayload([buildQueueItem()])));
+      }
+      if (url.endsWith("/api/v1/projects/12/members")) {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      if (url.endsWith("/api/v1/change-items/900")) {
+        return Promise.resolve(jsonResponse(buildChangeItemDetailPayload()));
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url}`));
+    });
+
+    render(
+      <AuthProvider initialSession={session}>
+        <ActiveProjectProvider>
+          <ActiveProjectProbe />
+          <MemoryRouter initialEntries={["/compare-runs/55/review"]}>
+            <Routes>
+              <Route element={<ReviewPanelPage />} path="/compare-runs/:compareRunId/review" />
+            </Routes>
+          </MemoryRouter>
+        </ActiveProjectProvider>
+      </AuthProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("active-project-probe")).toHaveTextContent("12:Project #12");
+    });
   });
 });

@@ -4,6 +4,7 @@ import { ArrowRight, FileText, Pencil, Play, ScrollText, Trash2, UploadCloud, X,
 import { encodeId, decodeId } from "../lib/idCodec";
 
 import { useAuth } from "../auth/AuthContext";
+import { useOptionalActiveProject } from "../context/ActiveProjectContext";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 // Standalone layout — no ScreenFrame/WorkspaceDrawer needed
 import {
@@ -47,6 +48,7 @@ const SUPPORTED_VERSION_FILE_ACCEPT = ".docx,.pdf,application/vnd.openxmlformats
 
 export function DocumentDetailPage() {
   const { logout, token } = useAuth();
+  const { setActiveProject } = useOptionalActiveProject();
   const { documentId: rawDocumentId } = useParams();
   const documentId = decodeId(rawDocumentId);
   const navigate = useNavigate();
@@ -79,10 +81,18 @@ export function DocumentDetailPage() {
     let isCurrent = true;
     async function load() {
       setIsLoading(true); setError("");
+      if (!Number.isInteger(documentId) || documentId <= 0) {
+        setIsLoading(false);
+        setError("Invalid document ID format.");
+        return;
+      }
       try {
         const [doc, ver] = await Promise.all([getDocument(token, documentId), listDocumentVersions(token, documentId)]);
         if (!isCurrent) return;
         setDocument(doc); setVersions(ver);
+        if (doc?.project_id) {
+          setActiveProject({ id: doc.project_id, name: doc.project_name });
+        }
       } catch (e) {
         if (e instanceof ApiError && e.status === 401) { logout(); return; }
         if (isCurrent) setError(e.message);
@@ -105,7 +115,15 @@ export function DocumentDetailPage() {
   }, [versions]);
 
   async function reloadDocument() {
-    try { const p = await getDocument(token, documentId); setDocument(p); setError(""); return true; }
+    try {
+      const p = await getDocument(token, documentId);
+      setDocument(p);
+      if (p?.project_id) {
+        setActiveProject({ id: p.project_id, name: p.project_name });
+      }
+      setError("");
+      return true;
+    }
     catch (e) { if (e instanceof ApiError && e.status === 401) { logout(); return false; } setError(e.message); return false; }
   }
   async function reloadVersions() {
@@ -198,7 +216,7 @@ export function DocumentDetailPage() {
   const parsedVersions = versions.filter(hasParsedStatus);
   const compareReadyVersions = versions.filter(isCompareReadyVersion);
   const compareReady = compareReadyVersions.length >= 2;
-  const projectPath = document ? `/projects/${encodeId(document.project_id)}` : "/dashboard";
+  const projectPath = document?.project_id ? `/projects/${encodeId(document.project_id)}` : "/dashboard";
 
   /* ── Binance-spec inline helpers ── */
   function Card({ title, aside, children }) {

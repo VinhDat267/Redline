@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { encodeId, decodeId } from "../lib/idCodec";
 import { useAuth } from "../auth/AuthContext";
+import { useOptionalActiveProject } from "../context/ActiveProjectContext";
 import {
   ApiError,
   createContractCompareRun,
@@ -137,6 +138,7 @@ const formBtnSecondary = "flex items-center justify-center gap-1.5 bg-white bord
 const formBtnStyle = { borderRadius: "6px", transition: "all 200ms ease" };
 export function ContractDetailPage() {
   const { logout, token } = useAuth();
+  const { setActiveProject } = useOptionalActiveProject();
   const { contractId: rawContractId } = useParams();
   const contractId = decodeId(rawContractId);
   const navigate = useNavigate();
@@ -166,6 +168,11 @@ export function ContractDetailPage() {
       setIsLoading(true);
       setError("");
       setExistingCompareRuns([]);
+      if (!Number.isInteger(contractId) || contractId <= 0) {
+        setIsLoading(false);
+        setError("Invalid contract ID format.");
+        return;
+      }
       try {
         const [contractPayload, draftPayload] = await Promise.all([
           getContract(token, contractId),
@@ -173,6 +180,9 @@ export function ContractDetailPage() {
         ]);
         if (!isCurrent) return;
         setContract(contractPayload);
+        if (contractPayload?.project_id) {
+          setActiveProject({ id: contractPayload.project_id, name: contractPayload.project_name });
+        }
         setDrafts(draftPayload);
         setIsLoading(false);
         try {
@@ -207,7 +217,15 @@ export function ContractDetailPage() {
     setTargetDraftId(v => (v && readyDrafts.some(d => String(d.id) === v)) ? v : String(readyDrafts[1]?.id ?? readyDrafts[0].id));
   }, [drafts]);
   async function reloadContract() {
-    try { const p = await getContract(token, contractId); setContract(p); setError(""); return true; }
+    try {
+      const p = await getContract(token, contractId);
+      setContract(p);
+      if (p?.project_id) {
+        setActiveProject({ id: p.project_id, name: p.project_name });
+      }
+      setError("");
+      return true;
+    }
     catch (e) { if (e instanceof ApiError && e.status === 401) { logout(); return false; } setError(e.message); return false; }
   }
   async function reloadDrafts() {
@@ -285,7 +303,8 @@ export function ContractDetailPage() {
   const parsedDrafts = drafts.filter(hasParsedStatus);
   const compareReadyDrafts = drafts.filter(isCompareReadyDraft);
   const compareReady = compareReadyDrafts.length >= 2;
-  const projectPath = contract ? `/projects/${encodeId(contract.project_id)}` : "/dashboard";
+  const projectPath = contract?.project_id ? `/projects/${encodeId(contract.project_id)}` : "/dashboard";
+  const chatPath = contractId ? `/contracts/${encodeId(contractId)}/chat` : "/contracts";
   const projectName = contract?.project_name || "Project";
   return (
     <>
@@ -316,7 +335,7 @@ export function ContractDetailPage() {
           {/* Header actions */}
           <div className="flex items-center gap-2 shrink-0 mt-1">
             <Link
-              to={`/contracts/${encodeId(contractId)}/chat`}
+              to={chatPath}
               className="flex items-center gap-2 px-4 py-2 bg-white border border-[#E6E8EA] text-[#1E2026] no-underline font-semibold text-[13px]"
               style={{ borderRadius: "8px", transition: "all 200ms ease" }}
               onMouseEnter={e => { e.currentTarget.style.borderColor = "#1E2026"; e.currentTarget.style.boxShadow = "rgba(0,0,0,0.06) 0px 2px 8px"; }}

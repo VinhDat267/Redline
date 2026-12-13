@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, Eye, FileText, GitMerge, LogOut, Sparkles, Folde
 import { decodeId, encodeId } from "../lib/idCodec";
 import { InlineDiff } from "../components/InlineDiff";
 import { useAuth } from "../auth/AuthContext";
+import { useOptionalActiveProject } from "../context/ActiveProjectContext";
 import { Sidebar } from "../components/ScreenFrame";
 import { Toast } from "../components/Toast";
 import {
@@ -138,6 +139,7 @@ function clampPage(value, totalPages) {
 }
 export function CompareScreenPage() {
   const { logout, token } = useAuth();
+  const { setActiveProject } = useOptionalActiveProject();
   const navigate = useNavigate();
   const { compareRunId: rawCompareRunId } = useParams();
   const compareRunId = decodeId(rawCompareRunId);
@@ -240,6 +242,12 @@ export function CompareScreenPage() {
         }
         const normalizedQueuePage = normalizeQueuePage(queuePayload);
         setCompareRun(compareRunPayload);
+        if (compareRunPayload?.document?.project_id) {
+          setActiveProject({
+            id: compareRunPayload.document.project_id,
+            name: compareRunPayload.document.project_name
+          });
+        }
         setQueue(normalizedQueuePage.items);
         setQueueMeta(normalizedQueuePage);
         setAiBatchJob(compareRunPayload.active_ai_batch_job ?? compareRunPayload.ai_batch_summary ?? null);

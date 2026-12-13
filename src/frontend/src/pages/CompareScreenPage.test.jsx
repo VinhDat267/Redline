@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { AuthProvider } from "../auth/AuthContext";
+import { ActiveProjectProvider, useActiveProject } from "../context/ActiveProjectContext";
 import { CompareScreenPage } from "./CompareScreenPage";
 
 function jsonResponse(payload, status = 200) {
@@ -841,5 +842,53 @@ describe("CompareScreenPage", () => {
       expect(within(queueSection).getByRole("button", { name: /removed password reset appendix/i })).toBeInTheDocument();
     });
     expect(within(queueSection).queryByRole("button", { name: /modified data retention window/i })).not.toBeInTheDocument();
+  });
+
+  test("rejects invalid comparison run ID without making API calls", async () => {
+    renderCompareScreen("/compare-runs/foobar");
+
+    expect(await screen.findByText(/invalid comparison run id/i)).toBeInTheDocument();
+    const resourceCalls = fetch.mock.calls.filter(([url]) => !String(url).includes("/api/v1/auth/my-invitations"));
+    expect(resourceCalls).toEqual([]);
+  });
+
+  test("syncs ActiveProjectContext when deep-linking directly to compare workspace", async () => {
+    function ActiveProjectProbe() {
+      const { activeProject } = useActiveProject();
+      return <span data-testid="active-project-probe">{activeProject ? `${activeProject.id}:${activeProject.name}` : "none"}</span>;
+    }
+
+    fetch.mockImplementation((input) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/compare-runs/55")) {
+        const payload = buildCompareRunPayload();
+        payload.data.document.project_id = 11;
+        return Promise.resolve(jsonResponse(payload));
+      }
+      if (url.includes("/api/v1/compare-runs/55/change-items")) {
+        return Promise.resolve(jsonResponse(buildQueuePagePayload()));
+      }
+      if (url.endsWith("/api/v1/change-items/900")) {
+        return Promise.resolve(jsonResponse(buildChangeItemDetailPayload()));
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url}`));
+    });
+
+    render(
+      <AuthProvider initialSession={session}>
+        <ActiveProjectProvider>
+          <ActiveProjectProbe />
+          <MemoryRouter initialEntries={["/compare-runs/55"]}>
+            <Routes>
+              <Route element={<CompareScreenPage />} path="/compare-runs/:compareRunId" />
+            </Routes>
+          </MemoryRouter>
+        </ActiveProjectProvider>
+      </AuthProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("active-project-probe")).toHaveTextContent("11:Project #11");
+    });
   });
 });

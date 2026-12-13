@@ -9,6 +9,7 @@ import {
 import { Toast } from "../components/Toast";
 
 import { useAuth } from "../auth/AuthContext";
+import { useOptionalActiveProject } from "../context/ActiveProjectContext";
 import { Sidebar } from "../components/ScreenFrame";
 import {
   ApiError, cancelContractChatAttempt, createContractChatAttempt,
@@ -182,8 +183,10 @@ const COMPARE_PROMPT_EXAMPLES = [
 
 export function ContractChatPage() {
   const { logout, token, user } = useAuth();
+  const { setActiveProject } = useOptionalActiveProject();
   const { contractId: rawContractId } = useParams();
   const contractId = decodeId(rawContractId);
+  const contractPath = contractId ? `/contracts/${encodeId(contractId)}` : "/contracts";
   const userIdRef = useRef(user?.id ?? null);
   userIdRef.current = user?.id ?? null;
   const streamAbortRef = useRef(null);
@@ -215,6 +218,11 @@ export function ContractChatPage() {
     let ok = true;
     async function load() {
       setIsLoading(true); setError("");
+      if (!Number.isInteger(contractId) || contractId <= 0) {
+        setIsLoading(false);
+        setError("Invalid contract ID format.");
+        return;
+      }
       try {
         const [cr, dr, rr, sr] = await Promise.all([
           getContract(token, contractId),
@@ -223,6 +231,9 @@ export function ContractChatPage() {
           listContractChatSessions(token, contractId)
         ]);
         if (!ok) return;
+        if (cr?.project_id) {
+          setActiveProject({ id: cr.project_id, name: cr.project_name });
+        }
         let loadedCompareRuns = rr;
         const latest = sr[sr.length - 1];
         if (latest?.compare_run_id && !loadedCompareRuns.some(r => String(r.id) === String(latest.compare_run_id))) {
@@ -620,7 +631,7 @@ export function ContractChatPage() {
 
         {/* Top bar */}
         <div style={{ flexShrink: 0, height: "52px", borderBottom: "1px solid #E6E8EA", background: "#fff", display: "flex", alignItems: "center", padding: "0 20px", gap: "10px", zIndex: 10 }}>
-          <Link to={`/contracts/${encodeId(contractId)}`}
+          <Link to={contractPath}
             aria-label="Back to contract"
             style={{ display: "flex", alignItems: "center", gap: "5px", padding: "5px 12px", borderRadius: "7px", border: "1px solid #E6E8EA", background: "#fff", color: "#474D57", fontSize: "12px", fontWeight: 700, textDecoration: "none", transition: "all 150ms", flexShrink: 0 }}
             onMouseEnter={e => e.currentTarget.style.background = "#F4F5F7"}
@@ -875,7 +886,7 @@ export function ContractChatPage() {
               ? `${selectedCompareRunLabel} / compare truth`
               : selectedDraft ? `${selectedDraft.version_label} / ${formatDateTime(selectedDraft.uploaded_at)}` : "Choose a parsed draft to begin."}
           </div>
-          <Link to={`/contracts/${encodeId(contractId)}`}
+          <Link to={contractPath}
             style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "11px", fontWeight: 700, color: "#1EAEDB", textDecoration: "none" }}>
             <FileText size={11} /> Open contract workspace
           </Link>

@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { AuthProvider } from "../auth/AuthContext";
+import { ACTIVE_PROJECT_STORAGE_KEY, ActiveProjectProvider, useActiveProject } from "../context/ActiveProjectContext";
 import { ProjectAnalyticsPage } from "./ProjectAnalyticsPage";
 
 // Mock recharts ResponsiveContainer to avoid resize-observer issues in jsdom
@@ -161,5 +162,67 @@ describe("ProjectAnalyticsPage", () => {
     // Empty charts show "No data yet"
     const noDataTexts = screen.getAllByText("No data yet");
     expect(noDataTexts.length).toBeGreaterThan(0);
+  });
+
+  test("rejects invalid project ID without making API calls", async () => {
+    renderAnalytics("/projects/foobar/analytics");
+
+    expect(await screen.findByText(/invalid project id/i)).toBeInTheDocument();
+    const resourceCalls = fetch.mock.calls.filter(([url]) => !String(url).includes("/api/v1/auth/my-invitations"));
+    expect(resourceCalls).toEqual([]);
+  });
+
+  test("syncs ActiveProjectContext when deep-linking directly to project analytics", async () => {
+    function ActiveProjectProbe() {
+      const { activeProject } = useActiveProject();
+      return <span data-testid="active-project-probe">{activeProject ? `${activeProject.id}:${activeProject.name}` : "none"}</span>;
+    }
+
+    fetch.mockImplementation((input) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/projects/1")) {
+        return Promise.resolve(jsonResponse({ data: { id: 1, name: "Analytics Workspace", description: "" } }));
+      }
+      if (url.endsWith("/api/v1/projects/1/analytics")) {
+        return Promise.resolve(
+          jsonResponse({
+            data: {
+              total_changes: 0,
+              total_compare_runs: 0,
+              change_types: { added: 0, removed: 0, modified: 0 },
+              review_status: { open: 0, in_review: 0, resolved: 0 },
+              ai_generation: { pending: 0, generated: 0, failed: 0 },
+              risk_levels: { low: 0, medium: 0, high: 0 },
+              ai_accuracy_pct: null,
+              ai_avg_confidence: null,
+              compare_runs: {},
+              per_document: [],
+            },
+          })
+        );
+      }
+      return Promise.reject(new Error(`Unhandled: ${url}`));
+    });
+
+    render(
+      <AuthProvider initialSession={session}>
+        <ActiveProjectProvider>
+          <ActiveProjectProbe />
+          <MemoryRouter initialEntries={["/projects/1/analytics"]}>
+            <Routes>
+              <Route element={<ProjectAnalyticsPage />} path="/projects/:projectId/analytics" />
+            </Routes>
+          </MemoryRouter>
+        </ActiveProjectProvider>
+      </AuthProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("active-project-probe")).toHaveTextContent("1:Analytics Workspace");
+    });
+    expect(JSON.parse(window.localStorage.getItem(ACTIVE_PROJECT_STORAGE_KEY))).toEqual({
+      id: 1,
+      name: "Analytics Workspace"
+    });
   });
 });
