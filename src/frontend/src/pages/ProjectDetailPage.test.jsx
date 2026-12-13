@@ -1,10 +1,43 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { AuthProvider } from "../auth/AuthContext";
+import { AuthProvider, useAuth } from "../auth/AuthContext";
 import { ACTIVE_PROJECT_STORAGE_KEY, ActiveProjectProvider } from "../context/ActiveProjectContext";
 import { ProjectDetailPage } from "./ProjectDetailPage";
+
+class SpyEventSource {
+  static instances = [];
+
+  constructor(url, options) {
+    this.url = url;
+    this.options = options;
+    this.listeners = {};
+    this.onerror = null;
+    this.close = vi.fn();
+    SpyEventSource.instances.push(this);
+  }
+
+  addEventListener(type, listener) {
+    if (!this.listeners[type]) {
+      this.listeners[type] = [];
+    }
+    this.listeners[type].push(listener);
+  }
+
+  removeEventListener(type, listener) {
+    if (this.listeners[type]) {
+      this.listeners[type] = this.listeners[type].filter((item) => item !== listener);
+    }
+  }
+
+  emitProjectUpdate(payload) {
+    const list = [...(this.listeners.project_update || [])];
+    for (const listener of list) {
+      listener({ type: "project_update", data: JSON.stringify(payload) });
+    }
+  }
+}
 
 function jsonResponse(payload, status = 200) {
   return {
@@ -97,7 +130,11 @@ function renderProjectDetail(path = "/projects/1") {
 }
 
 describe("ProjectDetailPage", () => {
+  let originalEventSource;
+
   beforeEach(() => {
+    originalEventSource = globalThis.EventSource;
+    SpyEventSource.instances = [];
     vi.stubGlobal("fetch", vi.fn());
     window.localStorage.clear();
   });
@@ -105,6 +142,7 @@ describe("ProjectDetailPage", () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+    globalThis.EventSource = originalEventSource;
   });
 
   test("creates a document from the project workspace and refreshes the inventory", async () => {
@@ -874,5 +912,169 @@ describe("ProjectDetailPage", () => {
         name: "Deep-Link Workspace"
       });
     });
+  });
+
+  test("ignores SSE events carrying a mismatched project_id", async () => {
+    globalThis.EventSource = SpyEventSource;
+
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+      if (url.endsWith("/api/v1/projects/1") && method === "GET") {
+        return Promise.resolve(jsonResponse(buildProjectPayload()));
+      }
+      if (url.includes("/api/v1/projects/1/") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      if (url.endsWith("/api/v1/auth/my-invitations")) {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url} ${method}`));
+    });
+
+    render(
+      <AuthProvider initialSession={session}>
+        <ActiveProjectProvider>
+          <MemoryRouter initialEntries={["/projects/1"]}>
+            <Routes>
+              <Route element={<ProjectDetailPage />} path="/projects/:projectId" />
+              <Route element={<p>Dashboard Route</p>} path="/dashboard" />
+            </Routes>
+          </MemoryRouter>
+        </ActiveProjectProvider>
+      </AuthProvider>
+    );
+
+    expect(await screen.findByRole("heading", { name: /starter workspace/i })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(JSON.parse(window.localStorage.getItem(ACTIVE_PROJECT_STORAGE_KEY))).toEqual({
+        id: 1,
+        name: "Starter Workspace"
+      });
+    });
+
+    expect(SpyEventSource.instances).toHaveLength(1);
+    const projectFetchCountBefore = fetch.mock.calls.filter(([url]) =>
+      String(url).includes("/api/v1/projects/1")
+    ).length;
+
+    act(() => {
+      SpyEventSource.instances[0].emitProjectUpdate({
+        type: "project_deleted",
+        project_id: 999
+      });
+      SpyEventSource.instances[0].emitProjectUpdate({
+        type: "member_removed",
+        project_id: 999,
+        data: { user_id: 1 }
+      });
+      SpyEventSource.instances[0].emitProjectUpdate({
+        type: "document_created",
+        project_id: 999,
+        actor_display_name: "Mallory",
+        data: { title: "Foreign Doc" }
+      });
+    });
+
+    expect(screen.queryByText("Dashboard Route")).not.toBeInTheDocument();
+    expect(screen.queryByText(/foreign doc/i)).not.toBeInTheDocument();
+    expect(JSON.parse(window.localStorage.getItem(ACTIVE_PROJECT_STORAGE_KEY))).toEqual({
+      id: 1,
+      name: "Starter Workspace"
+    });
+    const projectFetchCountAfter = fetch.mock.calls.filter(([url]) =>
+      String(url).includes("/api/v1/projects/1")
+    ).length;
+    expect(projectFetchCountAfter).toBe(projectFetchCountBefore);
+  });
+
+  test("handles member_removed SSE event using up-to-date user.id without stale closure", async () => {
+    globalThis.EventSource = SpyEventSource;
+
+    function AuthProfileSwitchButton() {
+      const { updateProfile, user } = useAuth();
+      return (
+        <button
+          type="button"
+          onClick={() => void updateProfile({ display_name: "Updated Reviewer" })}
+        >
+          Sync User ({user?.id})
+        </button>
+      );
+    }
+
+    const initialSessionWithStaleUser = {
+      token: "token-123",
+      user: {
+        id: 99,
+        email: "old@example.com",
+        display_name: "Old User",
+        is_active: true
+      }
+    };
+
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+      if (url.endsWith("/api/v1/projects/1") && method === "GET") {
+        return Promise.resolve(jsonResponse(buildProjectPayload()));
+      }
+      if (url.includes("/api/v1/projects/1/") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      if (url.endsWith("/api/v1/auth/me") && method === "PATCH") {
+        return Promise.resolve(
+          jsonResponse({
+            data: {
+              id: 1,
+              email: "reviewer@example.com",
+              display_name: "Updated Reviewer",
+              is_active: true
+            }
+          })
+        );
+      }
+      if (url.endsWith("/api/v1/auth/my-invitations")) {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url} ${method}`));
+    });
+
+    render(
+      <AuthProvider initialSession={initialSessionWithStaleUser}>
+        <ActiveProjectProvider>
+          <MemoryRouter initialEntries={["/projects/1"]}>
+            <AuthProfileSwitchButton />
+            <Routes>
+              <Route element={<ProjectDetailPage />} path="/projects/:projectId" />
+              <Route element={<p>Dashboard Route</p>} path="/dashboard" />
+            </Routes>
+          </MemoryRouter>
+        </ActiveProjectProvider>
+      </AuthProvider>
+    );
+
+    expect(await screen.findByRole("heading", { name: /starter workspace/i })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(JSON.parse(window.localStorage.getItem(ACTIVE_PROJECT_STORAGE_KEY))).toEqual({
+        id: 1,
+        name: "Starter Workspace"
+      });
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /sync user \(99\)/i }));
+    expect(await screen.findByRole("button", { name: /sync user \(1\)/i })).toBeInTheDocument();
+
+    act(() => {
+      const latestSource = SpyEventSource.instances[SpyEventSource.instances.length - 1];
+      latestSource.emitProjectUpdate({
+        type: "member_removed",
+        project_id: 1,
+        data: { user_id: 1 }
+      });
+    });
+
+    expect(await screen.findByText("Dashboard Route")).toBeInTheDocument();
+    expect(window.localStorage.getItem(ACTIVE_PROJECT_STORAGE_KEY)).toBeNull();
   });
 });

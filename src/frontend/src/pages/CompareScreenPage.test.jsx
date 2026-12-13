@@ -895,4 +895,207 @@ describe("CompareScreenPage", () => {
       expect(screen.getByTestId("active-project-probe")).toHaveTextContent("11:Project #11");
     });
   });
+
+  test("does not refetch compare run or queue when clicking another item on the current queue page", async () => {
+    const queueItems = [
+      buildQueueItem({
+        id: 900,
+        summary: "Modified paragraph in body",
+        old_content: "Original paragraph.",
+        new_content: "Updated paragraph."
+      }),
+      buildQueueItem({
+        id: 901,
+        change_type: "added",
+        section_title: "Security",
+        summary: "Added admin MFA requirement",
+        old_content: "",
+        new_content: "The system shall enforce MFA for admin users.",
+        sort_key: "0000:000001:00000002"
+      })
+    ];
+
+    fetch.mockImplementation((input) => {
+      const url = String(input);
+
+      if (url.endsWith("/api/v1/compare-runs/55")) {
+        return Promise.resolve(
+          jsonResponse(
+            buildCompareRunPayload({
+              summary: { total_changes: 2, added: 1, removed: 0, modified: 1 },
+              selected_change_item_id: 900
+            })
+          )
+        );
+      }
+
+      if (url.includes("/api/v1/compare-runs/55/change-items")) {
+        return Promise.resolve(jsonResponse(buildQueuePagePayload(queueItems)));
+      }
+
+      if (url.endsWith("/api/v1/change-items/900")) {
+        return Promise.resolve(jsonResponse(buildChangeItemDetailPayload(queueItems[0])));
+      }
+
+      if (url.endsWith("/api/v1/change-items/901")) {
+        return Promise.resolve(jsonResponse(buildChangeItemDetailPayload(queueItems[1])));
+      }
+
+      return Promise.reject(new Error(`Unhandled request: ${url}`));
+    });
+
+    renderCompareScreen("/compare-runs/55");
+
+    expect(await screen.findByText((_, el) => el?.textContent === "Updated paragraph.")).toBeInTheDocument();
+
+    const compareRunCallsBefore = fetch.mock.calls.filter(([url]) =>
+      String(url).endsWith("/api/v1/compare-runs/55")
+    ).length;
+    const queueCallsBefore = fetch.mock.calls.filter(([url]) =>
+      String(url).includes("/api/v1/compare-runs/55/change-items")
+    ).length;
+
+    fireEvent.click(screen.getByRole("button", { name: /added admin mfa requirement/i }));
+
+    expect(
+      await screen.findByText((_, el) => el?.textContent === "The system shall enforce MFA for admin users.")
+    ).toBeInTheDocument();
+
+    const compareRunCallsAfter = fetch.mock.calls.filter(([url]) =>
+      String(url).endsWith("/api/v1/compare-runs/55")
+    ).length;
+    const queueCallsAfter = fetch.mock.calls.filter(([url]) =>
+      String(url).includes("/api/v1/compare-runs/55/change-items")
+    ).length;
+
+    expect(compareRunCallsAfter).toBe(compareRunCallsBefore);
+    expect(queueCallsAfter).toBe(queueCallsBefore);
+    expect(
+      fetch.mock.calls.filter(([url]) => String(url).endsWith("/api/v1/change-items/901")).length
+    ).toBe(1);
+  });
+
+  test("clamps pageStartIndex to valid page when filters shrink queueTotalCount below requested page", async () => {
+    const matchingItem = buildQueueItem({
+      id: 904,
+      change_type: "added",
+      section_title: "Sessions",
+      summary: "Added session timeout policy",
+      old_content: "",
+      new_content: "Idle sessions expire after 15 minutes."
+    });
+
+    fetch.mockImplementation((input) => {
+      const url = String(input);
+
+      if (url.endsWith("/api/v1/compare-runs/55")) {
+        return Promise.resolve(
+          jsonResponse(
+            buildCompareRunPayload({
+              summary: { total_changes: 6, added: 2, removed: 1, modified: 3 },
+              selected_change_item_id: 900
+            })
+          )
+        );
+      }
+
+      if (url.includes("/api/v1/compare-runs/55/change-items")) {
+        const requestUrl = new URL(url, "http://localhost");
+        const offset = Number(requestUrl.searchParams.get("offset") ?? 0);
+        const limit = Number(requestUrl.searchParams.get("limit") ?? 4);
+        const filtered = [matchingItem];
+        return Promise.resolve(
+          jsonResponse(
+            buildQueuePagePayload(filtered.slice(offset, offset + limit), {
+              total_count: filtered.length,
+              limit,
+              offset
+            })
+          )
+        );
+      }
+
+      if (url.endsWith("/api/v1/change-items/904")) {
+        return Promise.resolve(jsonResponse(buildChangeItemDetailPayload(matchingItem)));
+      }
+
+      return Promise.reject(new Error(`Unhandled request: ${url}`));
+    });
+
+    renderCompareScreen("/compare-runs/55?page=2&search=session");
+
+    expect(
+      await screen.findByRole("button", { name: /added session timeout policy/i })
+    ).toBeInTheDocument();
+  });
+
+  test("locates off-page deep-linked change respecting active filters", async () => {
+    const allItems = [
+      buildQueueItem({ id: 900, change_type: "modified", summary: "Mod 1" }),
+      buildQueueItem({ id: 901, change_type: "added", summary: "Add 1", sort_key: "02" }),
+      buildQueueItem({ id: 902, change_type: "added", summary: "Add 2", sort_key: "03" }),
+      buildQueueItem({ id: 903, change_type: "added", summary: "Add 3", sort_key: "04" }),
+      buildQueueItem({ id: 904, change_type: "added", summary: "Add 4", sort_key: "05" }),
+      buildQueueItem({ id: 905, change_type: "added", summary: "Add 5 target", sort_key: "06" })
+    ];
+
+    fetch.mockImplementation((input) => {
+      const url = String(input);
+
+      if (url.endsWith("/api/v1/compare-runs/55")) {
+        return Promise.resolve(
+          jsonResponse(
+            buildCompareRunPayload({
+              summary: { total_changes: allItems.length, added: 5, removed: 0, modified: 1 },
+              selected_change_item_id: 900
+            })
+          )
+        );
+      }
+
+      if (url.includes("/api/v1/compare-runs/55/change-items")) {
+        const requestUrl = new URL(url, "http://localhost");
+        const params = requestUrl.searchParams;
+        const changeType = params.get("change_type");
+        const filtered = changeType ? allItems.filter((item) => item.change_type === changeType) : allItems;
+        if (!params.has("limit")) {
+          return Promise.resolve(jsonResponse(buildQueuePayload(filtered)));
+        }
+        const limit = Number(params.get("limit"));
+        const offset = Number(params.get("offset") ?? 0);
+        return Promise.resolve(
+          jsonResponse(
+            buildQueuePagePayload(filtered.slice(offset, offset + limit), {
+              total_count: filtered.length,
+              limit,
+              offset
+            })
+          )
+        );
+      }
+
+      const match = url.match(/\/api\/v1\/change-items\/(\d+)$/);
+      if (match) {
+        const id = Number(match[1]);
+        const item = allItems.find((i) => i.id === id) ?? allItems[0];
+        return Promise.resolve(jsonResponse(buildChangeItemDetailPayload(item)));
+      }
+
+      return Promise.reject(new Error(`Unhandled request: ${url}`));
+    });
+
+    // Item 905 is at index 4 (page 2) under changeType=added, and would also be index 5 (page 2) unfiltered;
+    // What makes this test prove active filter forwarding is asserting change_type=added on the lookup call!
+    renderCompareScreen("/compare-runs/55?changeType=added&change=905");
+
+    expect(await screen.findByRole("button", { name: /add 5 target/i })).toBeInTheDocument();
+    expect(screen.getByText(/page 2 of 2/i)).toBeInTheDocument();
+
+    const lookupCall = fetch.mock.calls.find(([url]) => {
+      const u = String(url);
+      return u.includes("/api/v1/compare-runs/55/change-items") && !u.includes("limit=");
+    });
+    expect(lookupCall).toBeTruthy();
+    expect(String(lookupCall[0])).toContain("change_type=added");
+  });
 });

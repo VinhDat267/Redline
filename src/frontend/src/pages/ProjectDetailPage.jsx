@@ -278,8 +278,112 @@ export function ProjectDetailPage() {
     };
   }, [logout, projectId, token]);
 
+  // Lightweight refresh helpers for SSE event handler & mutations
+  const refreshMemberInventory = useCallback(async () => {
+    if (!hasValidProjectId) return;
+    try {
+      const memberPayload = await listProjectMembers(token, projectId);
+      setMembers(memberPayload);
+    } catch { /* silent */ }
+  }, [hasValidProjectId, projectId, token]);
+
+  const loadProjectData = useCallback(async () => {
+    if (!hasValidProjectId) return;
+    try {
+      const p = await getProject(token, projectId);
+      setProject(p);
+      setActiveProject(p);
+    } catch { /* silent */ }
+  }, [hasValidProjectId, projectId, setActiveProject, token]);
+
+  const refreshDocumentInventory = useCallback(async () => {
+    if (!hasValidProjectId) return false;
+    try {
+      const documentPayload = await listProjectContracts(token, projectId);
+      setDocuments(documentPayload);
+      setError("");
+      return true;
+    } catch (refreshError) {
+      if (refreshError instanceof ApiError && refreshError.status === 401) {
+        logout();
+        return false;
+      }
+
+      setError(refreshError.message);
+      return false;
+    }
+  }, [hasValidProjectId, logout, projectId, token]);
+
+  const refreshRequirementInventory = useCallback(async () => {
+    if (!hasValidProjectId) return false;
+    try {
+      const requirementPayload = await listProjectRequirements(token, projectId);
+      setRequirements(requirementPayload);
+      setError("");
+      return true;
+    } catch (refreshError) {
+      if (refreshError instanceof ApiError && refreshError.status === 401) {
+        logout();
+        return false;
+      }
+
+      setError(refreshError.message);
+      return false;
+    }
+  }, [hasValidProjectId, logout, projectId, token]);
+
+  const refreshInvitationInventory = useCallback(async () => {
+    if (!hasValidProjectId) return false;
+    try {
+      const invitationPayload = await listProjectInvitations(token, projectId);
+      setInvitations(invitationPayload);
+      setError("");
+      return true;
+    } catch (refreshError) {
+      if (refreshError instanceof ApiError && refreshError.status === 401) {
+        logout();
+        return false;
+      }
+
+      setError(refreshError.message);
+      return false;
+    }
+  }, [hasValidProjectId, logout, projectId, token]);
+
+  const refreshActivityLogs = useCallback(async () => {
+    if (!hasValidProjectId) return;
+    try {
+      const activityPayload = await listProjectActivityLogs(token, projectId);
+      setActivityLogs(activityPayload);
+    } catch { /* silent */ }
+  }, [hasValidProjectId, projectId, token]);
+
+  const refreshTestCaseInventory = useCallback(async () => {
+    if (!hasValidProjectId) return false;
+    try {
+      const testCasePayload = await listProjectTestCases(token, projectId);
+      setTestCases(testCasePayload);
+      setError("");
+      return true;
+    } catch (refreshError) {
+      if (refreshError instanceof ApiError && refreshError.status === 401) {
+        logout();
+        return false;
+      }
+
+      setError(refreshError.message);
+      return false;
+    }
+  }, [hasValidProjectId, logout, projectId, token]);
+
   // ── Real-time SSE: auto-refresh on project events from other members ──
   const handleProjectEvent = useCallback((event) => {
+    if (!event || !hasValidProjectId) {
+      return;
+    }
+    if (event.project_id != null && Number(event.project_id) !== Number(projectId)) {
+      return;
+    }
     const { type, data, actor_display_name } = event;
     const actor = actor_display_name || "A team member";
 
@@ -310,7 +414,7 @@ export function ProjectDetailPage() {
         setFeedback(`${actor} ${data?.updated ? "updated a member role" : "added a new member"}`);
         break;
       case "member_removed":
-        if (data?.user_id === user?.id) {
+        if (user?.id != null && data?.user_id != null && Number(data.user_id) === Number(user.id)) {
           clearActiveProject();
           navigate("/dashboard");
           return;
@@ -368,106 +472,22 @@ export function ProjectDetailPage() {
       default:
         break;
     }
-  }, [projectId, token]);
+  }, [
+    clearActiveProject,
+    hasValidProjectId,
+    loadProjectData,
+    navigate,
+    projectId,
+    refreshActivityLogs,
+    refreshDocumentInventory,
+    refreshInvitationInventory,
+    refreshMemberInventory,
+    refreshRequirementInventory,
+    refreshTestCaseInventory,
+    user?.id
+  ]);
 
   useProjectEvents(hasValidProjectId ? projectId : null, handleProjectEvent);
-
-  // Lightweight refresh helpers for SSE event handler
-  async function refreshMemberInventory() {
-    if (!hasValidProjectId) return;
-    try {
-      const memberPayload = await listProjectMembers(token, projectId);
-      setMembers(memberPayload);
-    } catch { /* silent */ }
-  }
-  async function loadProjectData() {
-    if (!hasValidProjectId) return;
-    try {
-      const p = await getProject(token, projectId);
-      setProject(p);
-      setActiveProject(p);
-    } catch { /* silent */ }
-  }
-
-  async function refreshDocumentInventory() {
-    if (!hasValidProjectId) return false;
-    try {
-      const documentPayload = await listProjectContracts(token, projectId);
-      setDocuments(documentPayload);
-      setError("");
-      return true;
-    } catch (refreshError) {
-      if (refreshError instanceof ApiError && refreshError.status === 401) {
-        logout();
-        return false;
-      }
-
-      setError(refreshError.message);
-      return false;
-    }
-  }
-
-  async function refreshRequirementInventory() {
-    if (!hasValidProjectId) return false;
-    try {
-      const requirementPayload = await listProjectRequirements(token, projectId);
-      setRequirements(requirementPayload);
-      setError("");
-      return true;
-    } catch (refreshError) {
-      if (refreshError instanceof ApiError && refreshError.status === 401) {
-        logout();
-        return false;
-      }
-
-      setError(refreshError.message);
-      return false;
-    }
-  }
-
-  async function refreshInvitationInventory() {
-    if (!hasValidProjectId) return false;
-    try {
-      const invitationPayload = await listProjectInvitations(token, projectId);
-      setInvitations(invitationPayload);
-      setError("");
-      return true;
-    } catch (refreshError) {
-      if (refreshError instanceof ApiError && refreshError.status === 401) {
-        logout();
-        return false;
-      }
-
-      setError(refreshError.message);
-      return false;
-    }
-  }
-
-  async function refreshActivityLogs() {
-    if (!hasValidProjectId) return;
-    try {
-      const activityPayload = await listProjectActivityLogs(token, projectId);
-      setActivityLogs(activityPayload);
-    } catch { /* silent */ }
-  }
-
-  async function refreshTestCaseInventory() {
-    if (!hasValidProjectId) return false;
-    try {
-      const testCasePayload = await listProjectTestCases(token, projectId);
-      setTestCases(testCasePayload);
-      setError("");
-      return true;
-    } catch (refreshError) {
-      if (refreshError instanceof ApiError && refreshError.status === 401) {
-        logout();
-        return false;
-      }
-
-      setError(refreshError.message);
-      return false;
-    }
-  }
 
   function openCreateDocumentForm() {
     if (!hasValidProjectId) return;

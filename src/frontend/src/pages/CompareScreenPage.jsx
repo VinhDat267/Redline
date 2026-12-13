@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, ArrowRight, Eye, FileText, GitMerge, LogOut, Sparkles, FolderDown, ArrowUpToLine, FileDiff, Flag, List, CircleDashed, Clock, CheckCircle2, Bot, Activity, XCircle, FileCode, Edit, Code, Database, Info, GitCommit, FileWarning, Calendar, Hash, RefreshCw, Download } from "lucide-react";
 import { decodeId, encodeId } from "../lib/idCodec";
@@ -147,7 +147,7 @@ export function CompareScreenPage() {
   const [compareRun, setCompareRun] = useState(null);
   const [queue, setQueue] = useState([]);
   const [queueMeta, setQueueMeta] = useState({
-    total_count: 0,
+    total_count: null,
     limit: QUEUE_PAGE_SIZE,
     offset: 0,
     review_counts: summarizeReviewCounts([])
@@ -167,16 +167,23 @@ export function CompareScreenPage() {
   const aiStatusFilter = searchParams.get("aiStatus") ?? "all";
   const normalizedSearch = normalizeQueueSearch(queueSearch);
   const filteredQueue = queue;
-  const queueTotalCount = Number.isFinite(Number(queueMeta.total_count))
+  const hasLoadedQueueMeta =
+    queueMeta.total_count !== null && Number.isFinite(Number(queueMeta.total_count));
+  const queueTotalCount = hasLoadedQueueMeta
     ? Number(queueMeta.total_count)
     : filteredQueue.length;
   const requestedPage = parsePositiveInteger(searchParams.get("page"), 1);
-  const pageStartIndex = (requestedPage - 1) * QUEUE_PAGE_SIZE;
   const totalPages = Math.max(1, Math.ceil(queueTotalCount / QUEUE_PAGE_SIZE));
-  const currentPage = clampPage(requestedPage, totalPages);
+  const currentPage = hasLoadedQueueMeta ? clampPage(requestedPage, totalPages) : requestedPage;
+  const pageStartIndex = (currentPage - 1) * QUEUE_PAGE_SIZE;
   const hasValidCompareRunId = Number.isInteger(compareRunId) && compareRunId > 0;
   const requestedChangeRaw = searchParams.get("change");
   const requestedChangeNumber = requestedChangeRaw ? decodeId(requestedChangeRaw) : null;
+  const requestedChangeNumberRef = useRef(requestedChangeNumber);
+  requestedChangeNumberRef.current = requestedChangeNumber;
+  const setSearchParamsRef = useRef(setSearchParams);
+  setSearchParamsRef.current = setSearchParams;
+  const resolvedChangePageRef = useRef(null);
   const selectedChangeId = !hasValidCompareRunId
     ? null
     : Number.isInteger(requestedChangeNumber) && requestedChangeNumber > 0
@@ -204,30 +211,52 @@ export function CompareScreenPage() {
       if (!hasValidCompareRunId) {
         setCompareRun(null);
         setQueue([]);
+        setQueueMeta({
+          total_count: null,
+          limit: QUEUE_PAGE_SIZE,
+          offset: 0,
+          review_counts: summarizeReviewCounts([])
+        });
         setSelectedChange(null);
         setIsWorkspaceLoading(false);
         setError("Invalid comparison run ID format.");
         return;
       }
       try {
-        if (requestedChangeNumber) {
-          const fullQueuePayload = await listCompareRunChangeItems(token, compareRunId, {});
-          const normalizedFull = Array.isArray(fullQueuePayload)
-            ? fullQueuePayload
-            : (fullQueuePayload?.items ?? []);
-          const matchedIndex = normalizedFull.findIndex((item) => item.id === requestedChangeNumber);
-          if (matchedIndex !== -1) {
-            const targetPage = Math.floor(matchedIndex / QUEUE_PAGE_SIZE) + 1;
-            if (targetPage !== requestedPage) {
-              setSearchParams(
-                (prev) => {
-                  const next = new URLSearchParams(prev);
-                  next.set("page", String(targetPage));
-                  return next;
-                },
-                { replace: true }
-              );
+        const targetChangeId = requestedChangeNumberRef.current;
+        if (targetChangeId) {
+          const lookupKey = `${compareRunId}|${targetChangeId}|${normalizedSearch}|${changeTypeFilter}|${reviewStatusFilter}|${aiStatusFilter}`;
+          const alreadyResolved =
+            resolvedChangePageRef.current?.key === lookupKey &&
+            resolvedChangePageRef.current?.targetPage === requestedPage;
+          if (!alreadyResolved) {
+            const fullQueuePayload = await listCompareRunChangeItems(token, compareRunId, {
+              search: normalizedSearch,
+              changeType: changeTypeFilter,
+              reviewStatus: reviewStatusFilter,
+              aiStatus: aiStatusFilter
+            });
+            if (!isCurrent) {
               return;
+            }
+            const normalizedFull = Array.isArray(fullQueuePayload)
+              ? fullQueuePayload
+              : (fullQueuePayload?.items ?? []);
+            const matchedIndex = normalizedFull.findIndex((item) => item.id === targetChangeId);
+            if (matchedIndex !== -1) {
+              const targetPage = Math.floor(matchedIndex / QUEUE_PAGE_SIZE) + 1;
+              resolvedChangePageRef.current = { key: lookupKey, targetPage };
+              if (targetPage !== requestedPage) {
+                setSearchParamsRef.current(
+                  (prev) => {
+                    const next = new URLSearchParams(prev);
+                    next.set("page", String(targetPage));
+                    return next;
+                  },
+                  { replace: true }
+                );
+                return;
+              }
             }
           }
         }
@@ -279,14 +308,14 @@ export function CompareScreenPage() {
     aiStatusFilter,
     changeTypeFilter,
     compareRunId,
+    hasValidCompareRunId,
     logout,
     normalizedSearch,
     pageStartIndex,
     reviewStatusFilter,
+    setActiveProject,
     token,
-    requestedChangeNumber,
-    requestedPage,
-    setSearchParams
+    requestedPage
   ]);
   useEffect(() => {
     if (!hasValidCompareRunId || !displayedAiBatchJob || !isActiveAiBatchJob(displayedAiBatchJob)) {

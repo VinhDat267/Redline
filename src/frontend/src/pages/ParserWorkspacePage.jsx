@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { decodeId, encodeId } from "../lib/idCodec";
 import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronDown, FileSearch, FileText, GitCompare, Heading, List, Play, Sparkles, XCircle } from "lucide-react";
@@ -1010,18 +1010,29 @@ export function ParserWorkspacePage() {
   const [rejectionReason, setRejectionReason] = useState("");
   const [error, setError] = useState("");
   const requestedVersionId = parseRequestedVersionId(searchParams.get("version"));
+  const workspaceRequestIdRef = useRef(0);
+  const surfaceRequestIdRef = useRef(0);
+  const candidatesRequestIdRef = useRef(0);
 
   async function loadSurface(versionId, surfaceId) {
-    if (!surfaceId) {
+    const requestId = ++surfaceRequestIdRef.current;
+    if (!versionId || !surfaceId) {
       setSurfaceDetail(null);
+      setIsSurfaceLoading(false);
       return;
     }
 
     setIsSurfaceLoading(true);
     try {
       const payload = await getParserSurface(token, versionId, surfaceId);
+      if (requestId !== surfaceRequestIdRef.current) {
+        return;
+      }
       setSurfaceDetail(payload);
     } catch (loadError) {
+      if (requestId !== surfaceRequestIdRef.current) {
+        return;
+      }
       if (loadError instanceof ApiError && loadError.status === 401) {
         logout();
         return;
@@ -1030,21 +1041,31 @@ export function ParserWorkspacePage() {
       setError(loadError.message);
       setSurfaceDetail(null);
     } finally {
-      setIsSurfaceLoading(false);
+      if (requestId === surfaceRequestIdRef.current) {
+        setIsSurfaceLoading(false);
+      }
     }
   }
 
   async function loadRequirementCandidates(version) {
+    const requestId = ++candidatesRequestIdRef.current;
     if (!isVersionCompareReady(version)) {
       setCandidateResult(buildEmptyCandidateState());
+      setIsCandidatesLoading(false);
       return;
     }
 
     setIsCandidatesLoading(true);
     try {
       const payload = await listRequirementCandidates(token, version.id);
+      if (requestId !== candidatesRequestIdRef.current) {
+        return;
+      }
       setCandidateResult(payload);
     } catch (loadError) {
+      if (requestId !== candidatesRequestIdRef.current) {
+        return;
+      }
       if (loadError instanceof ApiError && loadError.status === 401) {
         logout();
         return;
@@ -1053,19 +1074,26 @@ export function ParserWorkspacePage() {
       setCandidateResult(buildEmptyCandidateState());
       setError(loadError.message);
     } finally {
-      setIsCandidatesLoading(false);
+      if (requestId === candidatesRequestIdRef.current) {
+        setIsCandidatesLoading(false);
+      }
     }
   }
 
   async function loadWorkspace(versionId = null, options = {}) {
     const { preferredGroup = "body", preferredSurfaceId = null } = options;
+    const requestId = ++workspaceRequestIdRef.current;
+    surfaceRequestIdRef.current += 1;
+    candidatesRequestIdRef.current += 1;
 
     setIsWorkspaceLoading(true);
     setError("");
 
     if (!Number.isInteger(routeDocumentId) || routeDocumentId <= 0) {
       setWorkspace(null);
+      setSelectedVersionId(null);
       setSurfaceDetail(null);
+      setCandidateResult(buildEmptyCandidateState());
       setIsWorkspaceLoading(false);
       setError("Invalid document ID format.");
       return;
@@ -1073,13 +1101,17 @@ export function ParserWorkspacePage() {
 
     try {
       const payload = await getParserWorkspace(token, routeDocumentId, versionId);
+      if (requestId !== workspaceRequestIdRef.current) {
+        return;
+      }
+      const selectedVersionPayload = payload?.selected_version ?? null;
       setWorkspace(payload);
       if (payload?.document?.project_id) {
         setActiveProject({ id: payload.document.project_id, name: payload.document.project_name });
       }
-      setSelectedVersionId(payload.selected_version.id);
+      setSelectedVersionId(selectedVersionPayload?.id ?? null);
       const nextSurfaceSelection = getDefaultSurfaceSelection(
-        payload.surface_groups,
+        payload?.surface_groups,
         preferredGroup,
         preferredSurfaceId
       );
@@ -1087,13 +1119,21 @@ export function ParserWorkspacePage() {
       setActiveSurfaceId(nextSurfaceSelection.surfaceId);
       setSelectedInspector(null);
 
-      if (nextSurfaceSelection.surfaceId) {
-        await loadSurface(payload.selected_version.id, nextSurfaceSelection.surfaceId);
+      if (selectedVersionPayload?.id && nextSurfaceSelection.surfaceId) {
+        await loadSurface(selectedVersionPayload.id, nextSurfaceSelection.surfaceId);
       } else {
+        surfaceRequestIdRef.current += 1;
         setSurfaceDetail(null);
+        setIsSurfaceLoading(false);
       }
-      await loadRequirementCandidates(payload.selected_version);
+      if (requestId !== workspaceRequestIdRef.current) {
+        return;
+      }
+      await loadRequirementCandidates(selectedVersionPayload);
     } catch (loadError) {
+      if (requestId !== workspaceRequestIdRef.current) {
+        return;
+      }
       if (loadError instanceof ApiError && loadError.status === 401) {
         logout();
         return;
@@ -1101,24 +1141,19 @@ export function ParserWorkspacePage() {
 
       setError(loadError.message);
     } finally {
-      setIsWorkspaceLoading(false);
+      if (requestId === workspaceRequestIdRef.current) {
+        setIsWorkspaceLoading(false);
+      }
     }
   }
 
   useEffect(() => {
-    let isCurrent = true;
-
-    async function bootstrapWorkspace() {
-      if (!isCurrent) {
-        return;
-      }
-      await loadWorkspace(requestedVersionId);
-    }
-
-    void bootstrapWorkspace();
+    void loadWorkspace(requestedVersionId);
 
     return () => {
-      isCurrent = false;
+      workspaceRequestIdRef.current += 1;
+      surfaceRequestIdRef.current += 1;
+      candidatesRequestIdRef.current += 1;
     };
   }, [routeDocumentId, requestedVersionId, token]);
 
@@ -1362,7 +1397,7 @@ export function ParserWorkspacePage() {
           </button>
           {sidebarOpen.versions && (
             <div className="px-4 pb-3 space-y-1.5">
-              {isWorkspaceLoading ? (
+              {isWorkspaceLoading && !workspace ? (
                 <div className="flex items-center gap-2 py-2">
                   <div className="w-4 h-4 rounded-full border-2 animate-spin" style={{ borderColor: '#F0B90B40', borderTopColor: '#F0B90B' }} />
                   <p className="text-[12px]" style={{ color: '#848E9C' }}>Loading versions...</p>
@@ -1706,12 +1741,18 @@ export function ParserWorkspacePage() {
                   : <FileSearch size={36} style={{ color: '#848E9C', opacity: 0.5 }} />}
               </div>
               <h3 className="text-[17px] font-bold mb-2" style={{ color: '#1E2026' }}>
-                {selectedVersion?.parse_status === 'failed' ? 'Parse failed' : 'Not parsed yet'}
+                {!selectedVersion
+                  ? 'No versions uploaded yet'
+                  : selectedVersion.parse_status === 'failed'
+                    ? 'Parse failed'
+                    : 'Not parsed yet'}
               </h3>
               <p className="text-[13px] max-w-xs" style={{ color: '#848E9C', lineHeight: '1.6' }}>
-                {selectedVersion?.parse_status === 'failed'
-                  ? 'Review the Diagnostics Log in the sidebar for errors, then fix the source file and re-run parse.'
-                  : 'Click "Re-parse" in the sidebar to extract and view intelligent document blocks.'}
+                {!selectedVersion
+                  ? 'Upload a DOCX or PDF version to this document to inspect parsed content.'
+                  : selectedVersion.parse_status === 'failed'
+                    ? 'Review the Diagnostics Log in the sidebar for errors, then fix the source file and re-run parse.'
+                    : 'Click "Re-parse" in the sidebar to extract and view intelligent document blocks.'}
               </p>
               {selectedVersion && selectedVersion.parse_status !== 'failed' && (
                 <button

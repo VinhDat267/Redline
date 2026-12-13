@@ -859,4 +859,62 @@ describe("DocumentDetailPage", () => {
       expect(screen.getByTestId("active-project-probe")).toHaveTextContent("4:Project #4");
     });
   });
+
+  test("preserves exact modal input DOM node and focus across keystrokes without remounting", async () => {
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+
+      if (url.endsWith("/api/v1/documents/10") && method === "GET") {
+        return Promise.resolve(jsonResponse(buildDocumentPayload()));
+      }
+
+      if (url.endsWith("/api/v1/documents/10/versions") && method === "GET") {
+        return Promise.resolve(jsonResponse(buildVersionListPayload([buildVersion({})])));
+      }
+
+      return Promise.reject(new Error(`Unhandled request: ${url} ${method}`));
+    });
+
+    renderDocumentDetail();
+
+    expect(
+      await screen.findByRole("heading", { name: /software requirements specification/i })
+    ).toBeInTheDocument();
+
+    const inventoryHeadingBefore = screen.getByRole("heading", { name: /version inventory/i });
+
+    fireEvent.click(screen.getByRole("button", { name: /upload version/i }));
+    expect(await screen.findByRole("dialog", { name: /upload document version/i })).toBeInTheDocument();
+
+    const versionInput = screen.getByLabelText(/version label/i);
+    versionInput.focus();
+    expect(document.activeElement).toBe(versionInput);
+
+    fireEvent.change(versionInput, { target: { value: "v" } });
+    expect(screen.getByLabelText(/version label/i)).toBe(versionInput);
+    expect(document.activeElement).toBe(versionInput);
+
+    fireEvent.change(versionInput, { target: { value: "v2.0" } });
+    expect(screen.getByLabelText(/version label/i)).toBe(versionInput);
+    expect(document.activeElement).toBe(versionInput);
+    expect(screen.getByRole("heading", { name: /version inventory/i })).toBe(inventoryHeadingBefore);
+
+    fireEvent.click(screen.getByRole("button", { name: /^cancel$/i }));
+
+    fireEvent.click(screen.getByRole("button", { name: /edit metadata/i }));
+    expect(await screen.findByRole("dialog", { name: /document metadata/i })).toBeInTheDocument();
+
+    const titleInput = screen.getByLabelText(/document title/i);
+    titleInput.focus();
+    expect(document.activeElement).toBe(titleInput);
+
+    fireEvent.change(titleInput, { target: { value: "Updated Title 1" } });
+    expect(screen.getByLabelText(/document title/i)).toBe(titleInput);
+    expect(document.activeElement).toBe(titleInput);
+
+    fireEvent.change(titleInput, { target: { value: "Updated Title 12" } });
+    expect(screen.getByLabelText(/document title/i)).toBe(titleInput);
+    expect(document.activeElement).toBe(titleInput);
+  });
 });

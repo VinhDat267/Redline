@@ -46,6 +46,44 @@ const EMPTY_VERSION_FORM = { version_label: "", notes: "" };
 const SUPPORTED_VERSION_FILE_RE = /\.(docx|pdf)$/i;
 const SUPPORTED_VERSION_FILE_ACCEPT = ".docx,.pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf";
 
+/* ── Binance-spec UI helpers (module scope to preserve component identity across renders) ── */
+const inputCls = "h-10 px-3 bg-[#F5F5F5] border border-[#E6E8EA] text-[14px] font-medium text-[#1E2026] placeholder-[#848E9C] w-full";
+const inputStyle = { borderRadius: "8px", outline: "none", transition: "border-color 200ms ease" };
+const pillBtnCls = "flex items-center gap-2 bg-[#F0B90B] text-[#1E2026] px-5 py-2 font-semibold text-[14px] border-none cursor-pointer disabled:opacity-50";
+const pillBtnStyle = { borderRadius: "50px", boxShadow: "rgb(153,153,153) 0px 2px 10px -3px", transition: "all 200ms ease" };
+const formBtnPrimary = "flex items-center justify-center gap-1.5 bg-[#F0B90B] text-[#1E2026] px-5 py-2 font-semibold text-[14px] border-none cursor-pointer disabled:opacity-50";
+const formBtnSecondary = "flex items-center justify-center gap-1.5 bg-white border border-[#E6E8EA] text-[#32313A] px-5 py-2 font-semibold text-[14px] cursor-pointer";
+const formBtnStyle = { borderRadius: "6px", transition: "all 200ms ease" };
+
+function Card({ title, aside, children }) {
+  return (
+    <div className="bg-white border border-[#E6E8EA] overflow-hidden" style={{ borderRadius: "12px", boxShadow: "rgba(32,32,37,0.05) 0px 3px 5px 0px" }}>
+      {title && <div className="px-5 py-4 border-b border-[#E6E8EA] flex items-center justify-between"><h3 className="text-[16px] font-semibold text-[#1E2026]">{title}</h3>{aside && <span className="text-[12px] font-semibold text-[#848E9C]">{aside}</span>}</div>}
+      <div className="p-5">{children}</div>
+    </div>
+  );
+}
+
+function ModalShell({ open, busy, icon, title: modalTitle, subtitle, onClose, children }) {
+  if (!open) return null;
+  const IconEl = icon;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: "rgba(30,32,38,0.4)", backdropFilter: "blur(4px)" }} onClick={() => { if (!busy) onClose(); }}>
+      <div aria-label={modalTitle} aria-modal="true" className="w-full max-w-[480px] bg-white border border-[#E6E8EA] overflow-hidden" onClick={e => e.stopPropagation()} role="dialog" style={{ borderRadius: "12px", boxShadow: "rgba(0,0,0,0.15) 0px 8px 30px", animation: "ddModalIn 0.2s ease-out" }}>
+        <div className="relative px-6 pt-6 pb-4 border-b border-[#E6E8EA] bg-[#F5F5F5]">
+          <button className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center bg-transparent border-none text-[#848E9C] cursor-pointer" style={{ borderRadius: "6px" }} disabled={busy} onClick={onClose} type="button"><X size={18} /></button>
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 flex items-center justify-center" style={{ borderRadius: "8px", background: "rgba(240,185,11,0.1)" }}><IconEl size={20} className="text-[#F0B90B]" /></div>
+            <div><h2 className="text-[18px] font-semibold text-[#1E2026]">{modalTitle}</h2><p className="text-[13px] font-medium text-[#848E9C]">{subtitle}</p></div>
+          </div>
+        </div>
+        {children}
+      </div>
+      <style>{`@keyframes ddModalIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }`}</style>
+    </div>
+  );
+}
+
 export function DocumentDetailPage() {
   const { logout, token } = useAuth();
   const { setActiveProject } = useOptionalActiveProject();
@@ -223,44 +261,6 @@ export function DocumentDetailPage() {
   const compareReadyVersions = versions.filter(isCompareReadyVersion);
   const compareReady = compareReadyVersions.length >= 2;
   const projectPath = document?.project_id ? `/projects/${encodeId(document.project_id)}` : "/dashboard";
-
-  /* ── Binance-spec inline helpers ── */
-  function Card({ title, aside, children }) {
-    return (
-      <div className="bg-white border border-[#E6E8EA] overflow-hidden" style={{ borderRadius: "12px", boxShadow: "rgba(32,32,37,0.05) 0px 3px 5px 0px" }}>
-        {title && <div className="px-5 py-4 border-b border-[#E6E8EA] flex items-center justify-between"><h3 className="text-[16px] font-semibold text-[#1E2026]">{title}</h3>{aside && <span className="text-[12px] font-semibold text-[#848E9C]">{aside}</span>}</div>}
-        <div className="p-5">{children}</div>
-      </div>
-    );
-  }
-
-  const inputCls = "h-10 px-3 bg-[#F5F5F5] border border-[#E6E8EA] text-[14px] font-medium text-[#1E2026] placeholder-[#848E9C] w-full";
-  const inputStyle = { borderRadius: "8px", outline: "none", transition: "border-color 200ms ease" };
-  const pillBtnCls = "flex items-center gap-2 bg-[#F0B90B] text-[#1E2026] px-5 py-2 font-semibold text-[14px] border-none cursor-pointer disabled:opacity-50";
-  const pillBtnStyle = { borderRadius: "50px", boxShadow: "rgb(153,153,153) 0px 2px 10px -3px", transition: "all 200ms ease" };
-  const formBtnPrimary = "flex items-center justify-center gap-1.5 bg-[#F0B90B] text-[#1E2026] px-5 py-2 font-semibold text-[14px] border-none cursor-pointer disabled:opacity-50";
-  const formBtnSecondary = "flex items-center justify-center gap-1.5 bg-white border border-[#E6E8EA] text-[#32313A] px-5 py-2 font-semibold text-[14px] cursor-pointer";
-  const formBtnStyle = { borderRadius: "6px", transition: "all 200ms ease" };
-
-  function ModalShell({ open, busy, icon, title: modalTitle, subtitle, onClose, children }) {
-    if (!open) return null;
-    const IconEl = icon;
-    return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: "rgba(30,32,38,0.4)", backdropFilter: "blur(4px)" }} onClick={() => { if (!busy) onClose(); }}>
-        <div aria-label={modalTitle} aria-modal="true" className="w-full max-w-[480px] bg-white border border-[#E6E8EA] overflow-hidden" onClick={e => e.stopPropagation()} role="dialog" style={{ borderRadius: "12px", boxShadow: "rgba(0,0,0,0.15) 0px 8px 30px", animation: "ddModalIn 0.2s ease-out" }}>
-          <div className="relative px-6 pt-6 pb-4 border-b border-[#E6E8EA] bg-[#F5F5F5]">
-            <button className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center bg-transparent border-none text-[#848E9C] cursor-pointer" style={{ borderRadius: "6px" }} disabled={busy} onClick={onClose} type="button"><X size={18} /></button>
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 flex items-center justify-center" style={{ borderRadius: "8px", background: "rgba(240,185,11,0.1)" }}><IconEl size={20} className="text-[#F0B90B]" /></div>
-              <div><h2 className="text-[18px] font-semibold text-[#1E2026]">{modalTitle}</h2><p className="text-[13px] font-medium text-[#848E9C]">{subtitle}</p></div>
-            </div>
-          </div>
-          {children}
-        </div>
-        <style>{`@keyframes ddModalIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }`}</style>
-      </div>
-    );
-  }
 
   return (
     <>

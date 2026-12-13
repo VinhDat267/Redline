@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -860,5 +860,277 @@ describe("ParserWorkspacePage", () => {
     await waitFor(() => {
       expect(screen.getByTestId("active-project-probe")).toHaveTextContent("8:Project #8");
     });
+  });
+
+  test("renders clean empty state without TypeError when document has zero versions", async () => {
+    const emptyWorkspacePayload = {
+      data: {
+        document: {
+          id: 10,
+          project_id: 1,
+          title: "Zero Version Specification",
+          document_type: "SRS",
+          description: "Empty document."
+        },
+        versions: [],
+        selected_version: null,
+        parse_run: null,
+        summary: {
+          total_surfaces: 0,
+          total_blocks: 0,
+          table_count: 0,
+          row_count: 0,
+          warning_count: 0
+        },
+        surface_groups: {
+          body: [],
+          headers: [],
+          footers: [],
+          footnotes: [],
+          endnotes: []
+        },
+        compare_readiness: {
+          is_ready: false,
+          status: "not_ready",
+          message: "No versions uploaded yet."
+        }
+      }
+    };
+
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      if (url.includes("/api/v1/documents/10/parser-workspace")) {
+        return Promise.resolve(jsonResponse(emptyWorkspacePayload));
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url} ${init.method || "GET"}`));
+    });
+
+    renderParserWorkspace();
+
+    expect(await screen.findByText("Zero Version Specification")).toBeInTheDocument();
+    expect(screen.queryByText(/cannot read/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/typeerror/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/not parsed yet|no versions/i)).toBeInTheDocument();
+  });
+
+  test("discards stale version and surface responses that resolve out of order", async () => {
+    function createDeferred() {
+      let resolve;
+      let reject;
+      const promise = new Promise((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      return { promise, resolve, reject };
+    }
+
+    const deferredWorkspace102 = createDeferred();
+    const deferredWorkspace101Second = createDeferred();
+    const deferredHeader402 = createDeferred();
+    const deferredBody401Second = createDeferred();
+    let workspace101Calls = 0;
+    let body401Calls = 0;
+
+    const payload101 = buildParsedWorkspacePayloadForVersion(101);
+    const payload102 = buildParsedWorkspacePayloadForVersion(102);
+
+    const body101Initial = buildBodySurfacePayload();
+    body101Initial.data.items[1].raw_content = "Initial v1.0 body text";
+
+    const body101Latest = buildBodySurfacePayload();
+    body101Latest.data.items[1].raw_content = "Fresh v1.0 body text";
+
+    const body102Stale = buildBodySurfacePayload();
+    body102Stale.data.items[1].raw_content = "Stale v1.1 body text";
+
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+
+      if (url.endsWith("/api/v1/documents/10/parser-workspace")) {
+        return Promise.resolve(jsonResponse(payload101));
+      }
+
+      if (url.includes("/api/v1/documents/10/parser-workspace?version_id=102")) {
+        return deferredWorkspace102.promise;
+      }
+
+      if (url.includes("/api/v1/documents/10/parser-workspace?version_id=101")) {
+        workspace101Calls += 1;
+        return deferredWorkspace101Second.promise;
+      }
+
+      if (url.endsWith("/api/v1/document-versions/101/parser-surfaces/401")) {
+        body401Calls += 1;
+        if (body401Calls === 1) {
+          return Promise.resolve(jsonResponse(body101Initial));
+        }
+        return deferredBody401Second.promise;
+      }
+
+      if (url.endsWith("/api/v1/document-versions/101/parser-surfaces/402")) {
+        return deferredHeader402.promise;
+      }
+
+      if (url.endsWith("/api/v1/document-versions/102/parser-surfaces/401")) {
+        return Promise.resolve(jsonResponse(body102Stale));
+      }
+
+      if (url.endsWith("/requirement-candidates")) {
+        return Promise.resolve(jsonResponse(buildEmptyCandidatePayload()));
+      }
+
+      return Promise.reject(new Error(`Unhandled request: ${url} ${init.method || "GET"}`));
+    });
+
+    renderParserWorkspace();
+
+    expect(await screen.findByText("Initial v1.0 body text")).toBeInTheDocument();
+
+    // 1. Rapidly switch surface: click Headers (402), then Body (401), resolve Body first, Header second
+    fireEvent.click(screen.getByRole("tab", { name: /headers1/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /body4/i }));
+
+    await act(async () => {
+      deferredBody401Second.resolve(jsonResponse(body101Latest));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(await screen.findByText("Fresh v1.0 body text")).toBeInTheDocument();
+
+    await act(async () => {
+      deferredHeader402.resolve(jsonResponse(buildHeaderSurfacePayload()));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.queryByText("Release Notes")).not.toBeInTheDocument();
+    expect(screen.getByText("Fresh v1.0 body text")).toBeInTheDocument();
+
+    // 2. Rapidly switch version: click v1.1 (102), then v1.0 (101), resolve v1.0 first, v1.1 second
+    fireEvent.click(screen.getByRole("button", { name: /v1\.1/i }));
+    fireEvent.click(screen.getByRole("button", { name: /v1\.0/i }));
+
+    expect(workspace101Calls).toBe(1);
+    await act(async () => {
+      deferredWorkspace101Second.resolve(jsonResponse(payload101));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(await screen.findByText("Fresh v1.0 body text")).toBeInTheDocument();
+
+    await act(async () => {
+      deferredWorkspace102.resolve(jsonResponse(payload102));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.queryByText("Stale v1.1 body text")).not.toBeInTheDocument();
+    expect(screen.getByText("Fresh v1.0 body text")).toBeInTheDocument();
+  });
+
+  test("discards stale requirement candidate responses when switching versions", async () => {
+    function createDeferred() {
+      let resolve;
+      let reject;
+      const promise = new Promise((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      return { promise, resolve, reject };
+    }
+
+    const deferredCandidates102 = createDeferred();
+    const payload101 = buildParsedWorkspacePayloadForVersion(101);
+    const payload102 = buildParsedWorkspacePayloadForVersion(102);
+
+    const fresh101Candidates = {
+      data: {
+        summary: { total: 1, pending: 1, accepted: 0, rejected: 0 },
+        provider_used: "fake",
+        fallback_used: false,
+        error_message: null,
+        candidates: [
+          {
+            id: 1001,
+            requirement_code: "REQ-FRESH-101",
+            title: "Fresh v1.0 Obligation",
+            description: "Belongs to v1.0",
+            status: "pending",
+            confidence: 0.9
+          }
+        ]
+      }
+    };
+
+    const stale102Candidates = {
+      data: {
+        summary: { total: 1, pending: 1, accepted: 0, rejected: 0 },
+        provider_used: "fake",
+        fallback_used: false,
+        error_message: null,
+        candidates: [
+          {
+            id: 2001,
+            requirement_code: "REQ-STALE-102",
+            title: "Stale v1.1 Obligation",
+            description: "Belongs to v1.1",
+            status: "pending",
+            confidence: 0.85
+          }
+        ]
+      }
+    };
+
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+
+      if (url.includes("/api/v1/documents/10/parser-workspace?version_id=102")) {
+        return Promise.resolve(jsonResponse(payload102));
+      }
+
+      if (url.includes("/api/v1/documents/10/parser-workspace")) {
+        return Promise.resolve(jsonResponse(payload101));
+      }
+
+      if (url.includes("/parser-surfaces/")) {
+        return Promise.resolve(jsonResponse(buildBodySurfacePayload()));
+      }
+
+      if (url.endsWith("/api/v1/document-versions/101/requirement-candidates")) {
+        return Promise.resolve(jsonResponse(fresh101Candidates));
+      }
+
+      if (url.endsWith("/api/v1/document-versions/102/requirement-candidates")) {
+        return deferredCandidates102.promise;
+      }
+
+      return Promise.reject(new Error(`Unhandled request: ${url} ${init.method || "GET"}`));
+    });
+
+    renderParserWorkspace();
+
+    expect(await screen.findByText("REQ-FRESH-101")).toBeInTheDocument();
+
+    // Switch to v1.1 so loadRequirementCandidates(102) starts and stays pending
+    fireEvent.click(screen.getByRole("button", { name: /v1\.1/i }));
+    await waitFor(() => {
+      expect(
+        fetch.mock.calls.some(([url]) =>
+          String(url).endsWith("/api/v1/document-versions/102/requirement-candidates")
+        )
+      ).toBe(true);
+    });
+
+    // Switch back to v1.0 before v1.1 candidates resolve
+    fireEvent.click(screen.getByRole("button", { name: /v1\.0/i }));
+    expect(await screen.findByText("REQ-FRESH-101")).toBeInTheDocument();
+
+    // Now resolve stale v1.1 candidates response
+    await act(async () => {
+      deferredCandidates102.resolve(jsonResponse(stale102Candidates));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.queryByText("REQ-STALE-102")).not.toBeInTheDocument();
+    expect(screen.getByText("REQ-FRESH-101")).toBeInTheDocument();
   });
 });
