@@ -198,10 +198,14 @@ describe("ReviewPanelPage", () => {
       }
 
       if (url.endsWith("/api/v1/change-items/900") && method === "PATCH") {
+        // Echo the saved status. Answering "resolved" here made the page auto-advance to
+        // item 901 after 600ms, so on a slow run the comment posted below landed on an
+        // item that was no longer selected and the test failed intermittently.
+        const body = JSON.parse(init.body);
         return Promise.resolve(
           jsonResponse(
             buildChangeItemDetailPayload({
-              review_status: "resolved",
+              review_status: body.review_status,
               assignee_user_id: 1,
               assignee_display_name: "Redline Tester"
             })
@@ -241,7 +245,10 @@ describe("ReviewPanelPage", () => {
     fireEvent.change(within(reviewActionsSection).getByLabelText(/assignee/i), {
       target: { value: "1" }
     });
-    fireEvent.click(within(reviewActionsSection).getByRole("button", { name: /save/i }));
+    const saveButton = within(reviewActionsSection).getByRole("button", { name: /save/i });
+    // Save stays disabled until the selected change item has loaded.
+    await waitFor(() => expect(saveButton).not.toBeDisabled());
+    fireEvent.click(saveButton);
 
     await waitFor(() => {
       expect(fetch).toHaveBeenCalledWith(
@@ -251,6 +258,7 @@ describe("ReviewPanelPage", () => {
         })
       );
     });
+    expect(await screen.findByText(/review saved successfully/i)).toBeInTheDocument();
 
     /* Open the comments drawer first */
     fireEvent.click(screen.getByRole("button", { name: /toggle comments/i }));
@@ -258,7 +266,9 @@ describe("ReviewPanelPage", () => {
     fireEvent.change(screen.getByLabelText(/add comment/i), {
       target: { value: "Need a security regression check before resolving this item." }
     });
-    fireEvent.click(screen.getByRole("button", { name: /post/i }));
+    const postButton = screen.getByRole("button", { name: /post/i });
+    await waitFor(() => expect(postButton).not.toBeDisabled());
+    fireEvent.click(postButton);
 
     expect(
       await screen.findByText("Need a security regression check before resolving this item.")

@@ -711,19 +711,27 @@ describe("ParserWorkspacePage", () => {
 
     expect(await screen.findByRole("heading", { name: /ai obligation extraction/i })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /extract obligations with ai/i }));
+    // Candidate actions stay disabled while the workspace finishes loading; a click on a
+    // disabled button is silently ignored, which made this test fail on slow runs.
+    const extractButton = screen.getByRole("button", { name: /extract obligations with ai/i });
+    await waitFor(() => expect(extractButton).not.toBeDisabled());
+    fireEvent.click(extractButton);
 
     expect(await screen.findByText("REQ-AUTH-001")).toBeInTheDocument();
     expect(screen.getByText("REQ-AUDIT-002")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /confirm req-auth-001/i }));
+    const confirmButton = screen.getByRole("button", { name: /confirm req-auth-001/i });
+    await waitFor(() => expect(confirmButton).not.toBeDisabled());
+    fireEvent.click(confirmButton);
 
     await waitFor(() => {
       expect(screen.getByLabelText(/accepted 1/i)).toBeInTheDocument();
     });
 
     // Reject with dialog
-    fireEvent.click(screen.getByRole("button", { name: /reject req-audit-002/i }));
+    const rejectButton = screen.getByRole("button", { name: /reject req-audit-002/i });
+    await waitFor(() => expect(rejectButton).not.toBeDisabled());
+    fireEvent.click(rejectButton);
 
     // Rejection dialog should appear
     const dialog = await screen.findByRole("dialog", { name: /rejection reason/i });
