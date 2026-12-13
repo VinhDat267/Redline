@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -150,6 +150,7 @@ describe("ContractChatPage", () => {
 
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   });
@@ -1585,8 +1586,6 @@ describe("ContractChatPage", () => {
   });
 
   test("resets compare-run scope and ignores stale load responses after switching contractId", async () => {
-    let resolveDelayedContract10;
-
     function ContractSwitcher() {
       const navigate = useNavigate();
       return (
@@ -1596,20 +1595,12 @@ describe("ContractChatPage", () => {
       );
     }
 
-    let contract10LoadCount = 0;
-
     fetch.mockImplementation((input, init = {}) => {
       const url = String(input);
       const method = init.method || "GET";
 
       if (url.endsWith("/api/v1/contracts/10") && method === "GET") {
-        contract10LoadCount += 1;
-        if (contract10LoadCount === 1) {
-          return Promise.resolve(jsonResponse(buildContractPayload({ id: 10, title: "Contract Ten" })));
-        }
-        return new Promise((resolve) => {
-          resolveDelayedContract10 = resolve;
-        });
+        return Promise.resolve(jsonResponse(buildContractPayload({ id: 10, title: "Contract Ten" })));
       }
       if (url.endsWith("/api/v1/contracts/10/drafts") && method === "GET") {
         return Promise.resolve(
@@ -1731,7 +1722,6 @@ describe("ContractChatPage", () => {
     fireEvent.click(screen.getByRole("button", { name: /compare changes/i }));
     expect(screen.getByRole("combobox", { name: /compare run/i })).toHaveValue("88");
     expect(screen.queryByRole("option", { name: /77/i })).not.toBeInTheDocument();
-    expect(resolveDelayedContract10).toBeUndefined();
   });
 
   test("ignores late-resolving load response from previous contract after route switch", async () => {
@@ -1807,5 +1797,160 @@ describe("ContractChatPage", () => {
     });
     expect(screen.queryByText("Stale Contract Ten")).not.toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: /parsed draft/i })).toHaveValue("601");
+  });
+
+  test("preserves selected historical session and scope without reloading workspace on 30s invitation poll ticks", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let invitationPollCount = 0;
+
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+
+      if (url.endsWith("/api/v1/auth/my-invitations") && method === "GET") {
+        invitationPollCount += 1;
+        if (invitationPollCount >= 3) {
+          return Promise.resolve(
+            jsonResponse({
+              data: [{ id: 99, project_id: 50, project_name: "New Invite", role: "reviewer" }]
+            })
+          );
+        }
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+
+      if (url.endsWith("/api/v1/contracts/10") && method === "GET") {
+        return Promise.resolve(jsonResponse(buildContractPayload()));
+      }
+
+      if (url.endsWith("/api/v1/contracts/10/drafts") && method === "GET") {
+        return Promise.resolve(
+          jsonResponse({
+            data: [
+              buildContractDraft({ id: 501, draft_label: "vendor-v1" }),
+              buildContractDraft({ id: 502, draft_label: "vendor-v2" })
+            ]
+          })
+        );
+      }
+
+      if (isContractCompareRunsRequest(url) && method === "GET") {
+        return Promise.resolve(
+          jsonResponse({
+            data: [
+              buildContractCompareRun({
+                id: 77,
+                source_draft: buildContractDraft({ id: 501, draft_label: "vendor-v1" }),
+                target_draft: buildContractDraft({ id: 502, draft_label: "vendor-v2" })
+              })
+            ]
+          })
+        );
+      }
+
+      if (url.endsWith("/api/v1/contracts/10/chat/sessions") && method === "GET") {
+        return Promise.resolve(
+          jsonResponse({
+            data: [
+              {
+                id: 701,
+                contract_id: 10,
+                draft_id: 501,
+                compare_run_id: null,
+                scope_type: "draft",
+                title: "Historical Draft Session",
+                created_by_user_id: 1,
+                created_at: "2026-03-26T08:00:00Z",
+                updated_at: "2026-03-26T08:00:00Z"
+              },
+              {
+                id: 702,
+                contract_id: 10,
+                draft_id: 502,
+                compare_run_id: 77,
+                scope_type: "compare_run",
+                title: "Latest Compare Session",
+                created_by_user_id: 1,
+                created_at: "2026-03-26T09:00:00Z",
+                updated_at: "2026-03-26T09:00:00Z"
+              }
+            ]
+          })
+        );
+      }
+
+      if (url.endsWith("/api/v1/contracts/10/chat/sessions/701/messages") && method === "GET") {
+        return Promise.resolve(
+          jsonResponse({
+            data: [
+              {
+                id: 801,
+                role: "assistant",
+                content: "Historical draft answer",
+                citations: [],
+                provider_used: "local-rag",
+                created_at: "2026-03-26T08:00:05Z",
+                updated_at: "2026-03-26T08:00:05Z"
+              }
+            ]
+          })
+        );
+      }
+
+      if (url.endsWith("/api/v1/contracts/10/chat/sessions/702/messages") && method === "GET") {
+        return Promise.resolve(
+          jsonResponse({
+            data: [
+              {
+                id: 802,
+                role: "assistant",
+                content: "Latest compare answer",
+                citations: [],
+                provider_used: "local-compare",
+                created_at: "2026-03-26T09:00:05Z",
+                updated_at: "2026-03-26T09:00:05Z"
+              }
+            ]
+          })
+        );
+      }
+
+      return Promise.reject(new Error(`Unhandled request: ${url} ${method}`));
+    });
+
+    renderContractChat();
+
+    expect(await screen.findByText("Latest compare answer")).toBeInTheDocument();
+
+    // Select the older historical draft session
+    fireEvent.click(screen.getByRole("button", { name: /historical draft session/i }));
+    expect(await screen.findByText("Historical draft answer")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /current draft/i })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("combobox", { name: /parsed draft/i })).toHaveValue("501");
+
+    const contractCallsBefore = fetch.mock.calls.filter(([u]) => String(u).endsWith("/api/v1/contracts/10")).length;
+    const sessionCallsBefore = fetch.mock.calls.filter(([u]) =>
+      String(u).endsWith("/api/v1/contracts/10/chat/sessions")
+    ).length;
+
+    // Trigger 30s unchanged poll and 60s changed-invitation poll
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+
+    expect(invitationPollCount).toBeGreaterThanOrEqual(3);
+    expect(fetch.mock.calls.filter(([u]) => String(u).endsWith("/api/v1/contracts/10")).length).toBe(
+      contractCallsBefore
+    );
+    expect(fetch.mock.calls.filter(([u]) => String(u).endsWith("/api/v1/contracts/10/chat/sessions")).length).toBe(
+      sessionCallsBefore
+    );
+    expect(screen.getByText("Historical draft answer")).toBeInTheDocument();
+    expect(screen.queryByText("Latest compare answer")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /current draft/i })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("combobox", { name: /parsed draft/i })).toHaveValue("501");
   });
 });

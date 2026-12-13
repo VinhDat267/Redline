@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { AuthProvider } from "../auth/AuthContext";
@@ -1097,5 +1097,190 @@ describe("CompareScreenPage", () => {
     });
     expect(lookupCall).toBeTruthy();
     expect(String(lookupCall[0])).toContain("change_type=added");
+  });
+
+  test("fetches offset=4 directly without transient offset=0 clamping on filter and run transitions to ?page=2", async () => {
+    const run55Items = [
+      buildQueueItem({ id: 900, summary: "Rare match", sort_key: "01" }),
+      buildQueueItem({ id: 901, summary: "Common item 2", sort_key: "02" }),
+      buildQueueItem({ id: 902, summary: "Common item 3", sort_key: "03" }),
+      buildQueueItem({ id: 903, summary: "Common item 4", sort_key: "04" }),
+      buildQueueItem({ id: 904, summary: "Common item 5", sort_key: "05" }),
+      buildQueueItem({ id: 905, summary: "Common item 6", sort_key: "06" })
+    ];
+    const run56Items = [
+      buildQueueItem({ id: 950, compare_run_id: 56, summary: "Run 56 item 1", sort_key: "01" }),
+      buildQueueItem({ id: 951, compare_run_id: 56, summary: "Run 56 item 2", sort_key: "02" }),
+      buildQueueItem({ id: 952, compare_run_id: 56, summary: "Run 56 item 3", sort_key: "03" }),
+      buildQueueItem({ id: 953, compare_run_id: 56, summary: "Run 56 item 4", sort_key: "04" }),
+      buildQueueItem({ id: 954, compare_run_id: 56, summary: "Run 56 page 2 item", sort_key: "05" }),
+      buildQueueItem({ id: 955, compare_run_id: 56, summary: "Run 56 item 6", sort_key: "06" })
+    ];
+
+    function NavigationHarness() {
+      const navigate = useNavigate();
+      return (
+        <div>
+          <button type="button" onClick={() => navigate("/compare-runs/55?page=2")}>
+            Clear filter to page 2
+          </button>
+          <button type="button" onClick={() => navigate("/compare-runs/56?page=2")}>
+            Switch to run 56 page 2
+          </button>
+        </div>
+      );
+    }
+
+    fetch.mockImplementation((input) => {
+      const url = String(input);
+
+      if (url.endsWith("/api/v1/compare-runs/55")) {
+        return Promise.resolve(
+          jsonResponse(
+            buildCompareRunPayload({
+              id: 55,
+              summary: { total_changes: 6, added: 0, removed: 0, modified: 6 },
+              selected_change_item_id: 900
+            })
+          )
+        );
+      }
+
+      if (url.endsWith("/api/v1/compare-runs/56")) {
+        return Promise.resolve(
+          jsonResponse(
+            buildCompareRunPayload({
+              id: 56,
+              summary: { total_changes: 6, added: 0, removed: 0, modified: 6 },
+              selected_change_item_id: 950
+            })
+          )
+        );
+      }
+
+      if (url.includes("/api/v1/compare-runs/55/change-items")) {
+        const requestUrl = new URL(url, "http://localhost");
+        const search = requestUrl.searchParams.get("search") ?? "";
+        const limit = Number(requestUrl.searchParams.get("limit") ?? 4);
+        const offset = Number(requestUrl.searchParams.get("offset") ?? 0);
+        const filtered = search === "rare" ? [run55Items[0]] : run55Items;
+        return Promise.resolve(
+          jsonResponse(
+            buildQueuePagePayload(filtered.slice(offset, offset + limit), {
+              total_count: filtered.length,
+              limit,
+              offset
+            })
+          )
+        );
+      }
+
+      if (url.includes("/api/v1/compare-runs/56/change-items")) {
+        const requestUrl = new URL(url, "http://localhost");
+        const limit = Number(requestUrl.searchParams.get("limit") ?? 4);
+        const offset = Number(requestUrl.searchParams.get("offset") ?? 0);
+        return Promise.resolve(
+          jsonResponse(
+            buildQueuePagePayload(run56Items.slice(offset, offset + limit), {
+              total_count: run56Items.length,
+              limit,
+              offset
+            })
+          )
+        );
+      }
+
+      const match = url.match(/\/api\/v1\/change-items\/(\d+)$/);
+      if (match) {
+        const id = Number(match[1]);
+        const item = [...run55Items, ...run56Items].find((entry) => entry.id === id) ?? run55Items[0];
+        return Promise.resolve(jsonResponse(buildChangeItemDetailPayload(item)));
+      }
+
+      return Promise.reject(new Error(`Unhandled request: ${url}`));
+    });
+
+    render(
+      <AuthProvider initialSession={session}>
+        <MemoryRouter initialEntries={["/compare-runs/55?search=rare"]}>
+          <NavigationHarness />
+          <Routes>
+            <Route element={<CompareScreenPage />} path="/compare-runs/:compareRunId" />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>
+    );
+
+    expect(await screen.findByRole("button", { name: /rare match/i })).toBeInTheDocument();
+
+    const callsBeforeFilterTransition = fetch.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: /clear filter to page 2/i }));
+
+    expect(await screen.findByRole("button", { name: /common item 5/i })).toBeInTheDocument();
+    expect(screen.getByText(/page 2 of 2/i)).toBeInTheDocument();
+
+    const filterTransitionQueueOffsets = fetch.mock.calls
+      .slice(callsBeforeFilterTransition)
+      .filter(([u]) => String(u).includes("/api/v1/compare-runs/55/change-items"))
+      .map(([u]) => new URL(String(u), "http://localhost").searchParams.get("offset"));
+    expect(filterTransitionQueueOffsets).toEqual(["4"]);
+
+    // Navigate back to a 1-item filter first, then switch compareRunId to 56?page=2
+    fireEvent.click(screen.getByRole("button", { name: /clear filter to page 2/i }));
+    const searchInput = screen.getByRole("searchbox", { name: /search queue/i });
+    fireEvent.change(searchInput, { target: { value: "rare" } });
+    expect(await screen.findByRole("button", { name: /rare match/i })).toBeInTheDocument();
+
+    const callsBeforeRunTransition = fetch.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: /switch to run 56 page 2/i }));
+
+    expect(await screen.findByRole("button", { name: /run 56 page 2 item/i })).toBeInTheDocument();
+    expect(screen.getByText(/page 2 of 2/i)).toBeInTheDocument();
+
+    const runTransitionQueueOffsets = fetch.mock.calls
+      .slice(callsBeforeRunTransition)
+      .filter(([u]) => String(u).includes("/api/v1/compare-runs/56/change-items"))
+      .map(([u]) => new URL(String(u), "http://localhost").searchParams.get("offset"));
+    expect(runTransitionQueueOffsets).toEqual(["4"]);
+  });
+
+  test("does not reload compare workspace on 30s invitation poll ticks", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let pollCalls = 0;
+
+    fetch.mockImplementation((input) => {
+      const url = String(input);
+
+      if (url.includes("/api/v1/auth/my-invitations")) {
+        pollCalls += 1;
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      if (url.endsWith("/api/v1/compare-runs/55")) {
+        return Promise.resolve(jsonResponse(buildCompareRunPayload()));
+      }
+      if (url.includes("/api/v1/compare-runs/55/change-items")) {
+        return Promise.resolve(jsonResponse(buildQueuePagePayload()));
+      }
+      if (url.endsWith("/api/v1/change-items/900")) {
+        return Promise.resolve(jsonResponse(buildChangeItemDetailPayload()));
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url}`));
+    });
+
+    renderCompareScreen();
+    expect(await screen.findByRole("heading", { name: /compare workspace/i })).toBeInTheDocument();
+
+    const compareRunCallsBefore = fetch.mock.calls.filter(([u]) =>
+      String(u).endsWith("/api/v1/compare-runs/55")
+    ).length;
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+
+    expect(pollCalls).toBeGreaterThanOrEqual(2);
+    expect(
+      fetch.mock.calls.filter(([u]) => String(u).endsWith("/api/v1/compare-runs/55")).length
+    ).toBe(compareRunCallsBefore);
   });
 });

@@ -1133,4 +1133,43 @@ describe("ParserWorkspacePage", () => {
     expect(screen.queryByText("REQ-STALE-102")).not.toBeInTheDocument();
     expect(screen.getByText("REQ-FRESH-101")).toBeInTheDocument();
   });
+
+  test("ignores invalid ?version= query parameters such as bad-token and scientific notation 1e2", async () => {
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+
+      if (url.includes("/api/v1/documents/10/parser-workspace")) {
+        return Promise.resolve(jsonResponse(buildParsedWorkspacePayload()));
+      }
+
+      if (url.endsWith("/api/v1/document-versions/101/parser-surfaces/401")) {
+        return Promise.resolve(jsonResponse(buildBodySurfacePayload()));
+      }
+
+      if (url.endsWith("/api/v1/document-versions/101/requirement-candidates")) {
+        return Promise.resolve(jsonResponse(buildEmptyCandidatePayload()));
+      }
+
+      return Promise.reject(new Error(`Unhandled request: ${url} ${init.method || "GET"}`));
+    });
+
+    renderParserWorkspace("/documents/10/parser?version=1e2");
+
+    expect(await screen.findByRole("heading", { name: /parser workspace/i })).toBeInTheDocument();
+    const firstWorkspaceCall = fetch.mock.calls.find(([url]) =>
+      String(url).includes("/api/v1/documents/10/parser-workspace")
+    );
+    expect(String(firstWorkspaceCall?.[0])).toMatch(/\/api\/v1\/documents\/10\/parser-workspace$/);
+
+    cleanup();
+    fetch.mockClear();
+
+    renderParserWorkspace("/documents/10/parser?version=bad-token");
+
+    expect(await screen.findByRole("heading", { name: /parser workspace/i })).toBeInTheDocument();
+    const secondWorkspaceCall = fetch.mock.calls.find(([url]) =>
+      String(url).includes("/api/v1/documents/10/parser-workspace")
+    );
+    expect(String(secondWorkspaceCall?.[0])).toMatch(/\/api\/v1\/documents\/10\/parser-workspace$/);
+  });
 });

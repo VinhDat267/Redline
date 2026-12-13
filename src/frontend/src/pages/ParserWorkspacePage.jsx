@@ -95,13 +95,7 @@ function getDefaultSurfaceSelection(surfaceGroups, preferredGroup = "body", pref
 }
 
 function parseRequestedVersionId(rawValue) {
-  if (!rawValue) return null;
-  const parsedValue = Number(rawValue);
-  if (Number.isInteger(parsedValue) && parsedValue > 0) {
-    return parsedValue;
-  }
-  const decoded = decodeId(String(rawValue));
-  return Number.isInteger(decoded) && decoded > 0 ? decoded : null;
+  return decodeId(rawValue);
 }
 
 function buildEmptyCandidateState() {

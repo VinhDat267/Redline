@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -86,6 +87,7 @@ describe("AuthProvider session security", () => {
 
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     window.localStorage.clear();
     window.sessionStorage.clear();
@@ -654,6 +656,155 @@ describe("AuthProvider session security", () => {
 
     await act(async () => {
       userBInvitesResolve?.(jsonResponse([]));
+    });
+  });
+
+  test("keeps logout identity stable and avoids redundant re-renders on unchanged 30s invitation polls", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let pollCalls = 0;
+    const renderSnapshots = [];
+
+    function PollStabilityProbe() {
+      const auth = useAuth();
+      const renderCountRef = useRef(0);
+      renderCountRef.current += 1;
+      renderSnapshots.push({
+        renderCount: renderCountRef.current,
+        contextValue: auth,
+        logout: auth.logout
+      });
+
+      return (
+        <div>
+          <output data-testid="stability-renders">{renderCountRef.current}</output>
+          <output data-testid="stability-invites">{JSON.stringify(auth.pendingProjectInvitations)}</output>
+        </div>
+      );
+    }
+
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+
+      if (url.includes("/api/v1/auth/my-invitations") && method === "GET") {
+        pollCalls += 1;
+        if (pollCalls <= 2) {
+          return Promise.resolve(jsonResponse({ data: [] }));
+        }
+        return Promise.resolve(
+          jsonResponse({
+            data: [{ id: 99, project_id: 50, project_name: "New Invite", role: "reviewer" }]
+          })
+        );
+      }
+
+      return Promise.reject(new Error(`Unhandled request: ${url} ${method}`));
+    });
+
+    render(
+      <AuthProvider initialSession={storedSession}>
+        <PollStabilityProbe />
+      </AuthProvider>
+    );
+
+    await waitFor(() => {
+      expect(pollCalls).toBe(1);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const baselineSnapshot = renderSnapshots.at(-1);
+
+    // 30s tick with unchanged [] payload must not recreate logout, context value, or re-render consumers
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+
+    expect(pollCalls).toBe(2);
+    const snapshotAfterUnchangedPoll = renderSnapshots.at(-1);
+    expect(snapshotAfterUnchangedPoll.renderCount).toBe(baselineSnapshot.renderCount);
+    expect(snapshotAfterUnchangedPoll.contextValue).toBe(baselineSnapshot.contextValue);
+    expect(snapshotAfterUnchangedPoll.logout).toBe(baselineSnapshot.logout);
+
+    // 60s tick with a real invitation change updates UI, but logout identity remains strictly identical
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+
+    expect(pollCalls).toBe(3);
+    expect(screen.getByTestId("stability-invites")).toHaveTextContent("New Invite");
+    const snapshotAfterChangedPoll = renderSnapshots.at(-1);
+    expect(snapshotAfterChangedPoll.logout).toBe(baselineSnapshot.logout);
+
+    // 90s tick with identical non-empty invitation payload must not trigger redundant re-renders
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+
+    expect(pollCalls).toBe(4);
+    const snapshotAfterRepeatInvitePoll = renderSnapshots.at(-1);
+    expect(snapshotAfterRepeatInvitePoll.renderCount).toBe(snapshotAfterChangedPoll.renderCount);
+    expect(snapshotAfterRepeatInvitePoll.contextValue).toBe(snapshotAfterChangedPoll.contextValue);
+    expect(snapshotAfterRepeatInvitePoll.logout).toBe(baselineSnapshot.logout);
+  });
+
+  test("synchronizes sessionCsrfRef across changePassword CSRF rotation so immediate logout sends the rotated token", async () => {
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+
+      if (url.includes("/api/v1/auth/my-invitations") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+
+      if (url.includes("/api/v1/auth/me/password") && method === "POST") {
+        return Promise.resolve(
+          jsonResponse({
+            data: {
+              user: { ...storedSession.user },
+              csrf_token: "rotated-csrf-token"
+            }
+          })
+        );
+      }
+
+      if (url.includes("/api/v1/auth/logout") && method === "POST") {
+        return Promise.resolve(jsonResponse({}, 204));
+      }
+
+      return Promise.reject(new Error(`Unhandled request: ${url} ${method}`));
+    });
+
+    function RotationLogoutProbe() {
+      const { changePassword, logout } = useAuth();
+      return (
+        <button
+          type="button"
+          onClick={async () => {
+            await changePassword({ current_password: "old-password", new_password: "new-password" });
+            logout();
+          }}
+        >
+          Rotate and logout
+        </button>
+      );
+    }
+
+    render(
+      <AuthProvider initialSession={storedSession}>
+        <RotationLogoutProbe />
+      </AuthProvider>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /rotate and logout/i }));
+
+    await waitFor(() => {
+      const logoutCall = fetch.mock.calls.find(
+        ([url, opts]) => String(url).includes("/api/v1/auth/logout") && opts?.method === "POST"
+      );
+      expect(logoutCall).toBeTruthy();
+      expect(logoutCall[1].headers["X-CSRF-Token"]).toBe("rotated-csrf-token");
     });
   });
 });

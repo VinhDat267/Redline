@@ -147,6 +147,7 @@ export function CompareScreenPage() {
   const [compareRun, setCompareRun] = useState(null);
   const [queue, setQueue] = useState([]);
   const [queueMeta, setQueueMeta] = useState({
+    scopeKey: null,
     total_count: null,
     limit: QUEUE_PAGE_SIZE,
     offset: 0,
@@ -166,9 +167,13 @@ export function CompareScreenPage() {
   const reviewStatusFilter = searchParams.get("reviewStatus") ?? "all";
   const aiStatusFilter = searchParams.get("aiStatus") ?? "all";
   const normalizedSearch = normalizeQueueSearch(queueSearch);
+  const queueScopeKey = `${compareRunId ?? "invalid"}|${normalizedSearch}|${changeTypeFilter}|${reviewStatusFilter}|${aiStatusFilter}`;
   const filteredQueue = queue;
+  const isQueueMetaForCurrentScope = queueMeta.scopeKey === queueScopeKey;
   const hasLoadedQueueMeta =
-    queueMeta.total_count !== null && Number.isFinite(Number(queueMeta.total_count));
+    isQueueMetaForCurrentScope &&
+    queueMeta.total_count !== null &&
+    Number.isFinite(Number(queueMeta.total_count));
   const queueTotalCount = hasLoadedQueueMeta
     ? Number(queueMeta.total_count)
     : filteredQueue.length;
@@ -184,13 +189,17 @@ export function CompareScreenPage() {
   const setSearchParamsRef = useRef(setSearchParams);
   setSearchParamsRef.current = setSearchParams;
   const resolvedChangePageRef = useRef(null);
+  const lastCompareRunIdRef = useRef(compareRunId);
+  const lastQueueScopeKeyRef = useRef(queueScopeKey);
   const selectedChangeId = !hasValidCompareRunId
     ? null
     : Number.isInteger(requestedChangeNumber) && requestedChangeNumber > 0
       ? requestedChangeNumber
       : resolveSelectedChangeId(compareRun, filteredQueue, requestedChangeNumber);
   const selectedQueueItem = getSelectedQueueItem(filteredQueue, selectedChangeId);
-  const reviewCounts = queueMeta.review_counts ?? summarizeReviewCounts(queue);
+  const reviewCounts = isQueueMetaForCurrentScope
+    ? (queueMeta.review_counts ?? summarizeReviewCounts(queue))
+    : summarizeReviewCounts([]);
   const aiGenerationSummary = summarizeAiGeneration(queue);
   const displayedAiBatchJob =
     aiBatchJob ?? compareRun?.active_ai_batch_job ?? compareRun?.ai_batch_summary ?? null;
@@ -205,6 +214,11 @@ export function CompareScreenPage() {
   useEffect(() => {
     let isCurrent = true;
     async function loadCompareWorkspace() {
+      const didRunChange = lastCompareRunIdRef.current !== compareRunId;
+      const didScopeChange = lastQueueScopeKeyRef.current !== queueScopeKey;
+      lastCompareRunIdRef.current = compareRunId;
+      lastQueueScopeKeyRef.current = queueScopeKey;
+
       setIsWorkspaceLoading(true);
       setError("");
       setAiMessage("");
@@ -212,15 +226,32 @@ export function CompareScreenPage() {
         setCompareRun(null);
         setQueue([]);
         setQueueMeta({
+          scopeKey: queueScopeKey,
           total_count: null,
           limit: QUEUE_PAGE_SIZE,
           offset: 0,
           review_counts: summarizeReviewCounts([])
         });
         setSelectedChange(null);
+        setAiBatchJob(null);
         setIsWorkspaceLoading(false);
         setError("Invalid comparison run ID format.");
         return;
+      }
+      if (didRunChange) {
+        setCompareRun(null);
+        setQueue([]);
+        setSelectedChange(null);
+        setAiBatchJob(null);
+      }
+      if (didScopeChange) {
+        setQueueMeta({
+          scopeKey: queueScopeKey,
+          total_count: null,
+          limit: QUEUE_PAGE_SIZE,
+          offset: 0,
+          review_counts: summarizeReviewCounts([])
+        });
       }
       try {
         const targetChangeId = requestedChangeNumberRef.current;
@@ -284,7 +315,7 @@ export function CompareScreenPage() {
           });
         }
         setQueue(normalizedQueuePage.items);
-        setQueueMeta(normalizedQueuePage);
+        setQueueMeta({ ...normalizedQueuePage, scopeKey: queueScopeKey });
         setAiBatchJob(compareRunPayload.active_ai_batch_job ?? compareRunPayload.ai_batch_summary ?? null);
       } catch (loadError) {
         if (loadError instanceof ApiError && loadError.status === 401) {
@@ -312,6 +343,7 @@ export function CompareScreenPage() {
     logout,
     normalizedSearch,
     pageStartIndex,
+    queueScopeKey,
     reviewStatusFilter,
     setActiveProject,
     token,
@@ -354,7 +386,7 @@ export function CompareScreenPage() {
           const normalizedQueuePage = normalizeQueuePage(queuePayload);
           setCompareRun(compareRunPayload);
           setQueue(normalizedQueuePage.items);
-          setQueueMeta(normalizedQueuePage);
+          setQueueMeta({ ...normalizedQueuePage, scopeKey: queueScopeKey });
           setAiBatchJob(
             jobDone
               ? (compareRunPayload.active_ai_batch_job ?? compareRunPayload.ai_batch_summary ?? jobPayload)
@@ -421,6 +453,7 @@ export function CompareScreenPage() {
     logout,
     normalizedSearch,
     pageStartIndex,
+    queueScopeKey,
     reviewStatusFilter,
     selectedChangeId,
     token
