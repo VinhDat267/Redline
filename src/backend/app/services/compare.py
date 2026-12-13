@@ -364,11 +364,11 @@ def _load_compare_run_batch_job_summaries(
                 active_jobs_by_run[job.compare_run_id] = job
 
     active_summaries = {
-        run_id: ai_batch_job_service._serialize_job(job, active=True)
+        run_id: ai_batch_job_service.serialize_job(job, active=True)
         for run_id, job in active_jobs_by_run.items()
     }
     latest_summaries = {
-        run_id: ai_batch_job_service._serialize_job(
+        run_id: ai_batch_job_service.serialize_job(
             job, active=job.status in ai_batch_job_service.ACTIVE_JOB_STATUSES
         )
         for run_id, job in latest_jobs_by_run.items()

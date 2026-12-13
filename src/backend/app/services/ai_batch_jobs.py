@@ -49,7 +49,7 @@ def create_compare_run_ai_batch_job(
 
     existing_job = _get_active_ai_batch_job(session, compare_run_id)
     if existing_job is not None:
-        return _serialize_job(existing_job, active=True)
+        return serialize_job(existing_job, active=True)
 
     selected_change_items = _load_selected_change_items(session, compare_run_id, change_item_ids)
     if not selected_change_items:
@@ -86,7 +86,7 @@ def create_compare_run_ai_batch_job(
         session.rollback()
         winning_job = _get_active_ai_batch_job(session, compare_run_id)
         if winning_job is not None:
-            return _serialize_job(winning_job, active=True)
+            return serialize_job(winning_job, active=True)
         raise
 
     for change_item in selected_change_items:
@@ -100,14 +100,14 @@ def create_compare_run_ai_batch_job(
         )
 
     session.flush()
-    return _serialize_job(job, active=True)
+    return serialize_job(job, active=True)
 
 
 def get_ai_batch_job_detail(session: Session, job_id: int) -> dict[str, object]:
     job = session.get(AIBatchJob, job_id)
     if job is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="AI batch job not found")
-    return _serialize_job(job, active=job.status in ACTIVE_JOB_STATUSES)
+    return serialize_job(job, active=job.status in ACTIVE_JOB_STATUSES)
 
 
 def list_ai_batch_job_items(session: Session, job_id: int) -> list[dict[str, object]]:
@@ -142,7 +142,7 @@ def get_active_ai_batch_job_summary(session: Session, compare_run_id: int) -> di
     job = _get_active_ai_batch_job(session, compare_run_id)
     if job is None:
         return None
-    return _serialize_job(job, active=True)
+    return serialize_job(job, active=True)
 
 
 def get_latest_ai_batch_job_summary(session: Session, compare_run_id: int) -> dict[str, object] | None:
@@ -153,7 +153,7 @@ def get_latest_ai_batch_job_summary(session: Session, compare_run_id: int) -> di
     )
     if job is None:
         return None
-    return _serialize_job(job, active=job.status in ACTIVE_JOB_STATUSES)
+    return serialize_job(job, active=job.status in ACTIVE_JOB_STATUSES)
 
 
 def _queued_job_claim_statement():
@@ -632,7 +632,7 @@ def _refresh_job_progress(session: Session, job: AIBatchJob) -> None:
     job.failed_count = sum(1 for item in items if item.status == "failed")
 
 
-def _serialize_job(job: AIBatchJob, *, active: bool) -> dict[str, object]:
+def serialize_job(job: AIBatchJob, *, active: bool) -> dict[str, object]:
     return {
         "job_id": job.id,
         "compare_run_id": job.compare_run_id,

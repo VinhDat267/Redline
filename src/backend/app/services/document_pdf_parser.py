@@ -15,6 +15,7 @@ from PIL import Image
 
 from app.core.config import Settings, settings
 from app.services.document_parser import (
+    _SECTION_TITLE_MAX_LENGTH,
     ParsedBlockDraft,
     ParsedDocumentDraft,
     ParsedSurfaceDraft,
@@ -581,7 +582,7 @@ def _build_page_surfaces(pages: list[_PageText]) -> tuple[list[ParsedSurfaceDraf
             block_type, heading_level = _classify_pdf_block(normalized)
             section_title = current_section_title
             if block_type == "heading":
-                section_title = normalized[:255]
+                section_title = normalized[:_SECTION_TITLE_MAX_LENGTH]
                 current_section_title = section_title
 
             blocks.append(

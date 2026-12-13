@@ -270,19 +270,6 @@ def _serialize_comment(comment: ReviewComment) -> dict[str, object]:
     }
 
 
-def _get_change_item_project_id(session: Session, change_item_id: int) -> int:
-    project_id = session.scalar(
-        select(Document.project_id)
-        .join(DocumentVersion, DocumentVersion.document_id == Document.id)
-        .join(CompareRun, CompareRun.source_version_id == DocumentVersion.id)
-        .join(ChangeItem, ChangeItem.compare_run_id == CompareRun.id)
-        .where(ChangeItem.id == change_item_id)
-    )
-    if project_id is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Change item not found")
-    return project_id
-
-
 def _serialize_ai_review_draft(ai_review_draft) -> dict[str, object] | None:
     if ai_review_draft is None:
         return None
