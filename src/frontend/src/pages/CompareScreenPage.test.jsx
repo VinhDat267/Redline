@@ -845,11 +845,15 @@ describe("CompareScreenPage", () => {
   });
 
   test("rejects invalid comparison run ID without making API calls", async () => {
-    renderCompareScreen("/compare-runs/foobar");
+    renderCompareScreen("/compare-runs/foobar?change=900");
 
     expect(await screen.findByText(/invalid comparison run id/i)).toBeInTheDocument();
     const resourceCalls = fetch.mock.calls.filter(([url]) => !String(url).includes("/api/v1/auth/my-invitations"));
     expect(resourceCalls).toEqual([]);
+    const compareRunLinks = screen
+      .queryAllByRole("link")
+      .filter((link) => (link.getAttribute("href") || "").includes("/compare-runs/"));
+    expect(compareRunLinks).toEqual([]);
   });
 
   test("syncs ActiveProjectContext when deep-linking directly to compare workspace", async () => {

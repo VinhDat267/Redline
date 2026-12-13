@@ -382,10 +382,18 @@ describe("SummaryExportPage", () => {
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:redline-summary");
   });
 
-  test("rejects invalid comparison run ID without making API calls", async () => {
+  test("rejects invalid comparison run ID without making API calls and disables action buttons", async () => {
     renderSummaryPage("/compare-runs/foobar/summary");
 
     expect(await screen.findByText(/invalid comparison run id/i)).toBeInTheDocument();
+    const generateButtons = screen.getAllByRole("button", { name: /generate summary/i });
+    generateButtons.forEach((btn) => expect(btn).toBeDisabled());
+    const exportDocxButtons = screen.getAllByRole("button", { name: /export docx/i });
+    exportDocxButtons.forEach((btn) => expect(btn).toBeDisabled());
+    const compareRunLinks = screen
+      .queryAllByRole("link")
+      .filter((link) => (link.getAttribute("href") || "").includes("/compare-runs/"));
+    expect(compareRunLinks).toEqual([]);
     const resourceCalls = fetch.mock.calls.filter(([url]) => !String(url).includes("/api/v1/auth/my-invitations"));
     expect(resourceCalls).toEqual([]);
   });

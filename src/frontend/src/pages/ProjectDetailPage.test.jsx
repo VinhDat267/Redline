@@ -841,10 +841,13 @@ describe("ProjectDetailPage", () => {
     expect(screen.getByText("compare_run")).toBeInTheDocument();
   });
 
-  test("rejects invalid project ID without making API calls", async () => {
+  test("rejects invalid project ID without making API calls and disables action triggers", async () => {
     renderProjectDetail("/projects/foobar");
 
     expect(await screen.findByText(/invalid project id/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /new contract/i })).toBeDisabled();
+    fireEvent.click(screen.getByRole("tab", { name: /compliance checks/i }));
+    expect(screen.getByRole("button", { name: /new compliance check/i })).toBeDisabled();
     const resourceCalls = fetch.mock.calls.filter(([url]) => !String(url).includes("/api/v1/auth/my-invitations"));
     expect(resourceCalls).toEqual([]);
   });

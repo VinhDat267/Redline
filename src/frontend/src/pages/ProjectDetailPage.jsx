@@ -170,6 +170,7 @@ export function ProjectDetailPage() {
   const navigate = useNavigate();
   const { projectId: rawProjectId } = useParams();
   const projectId = decodeId(rawProjectId);
+  const hasValidProjectId = Number.isInteger(projectId) && projectId > 0;
   const [project, setProject] = useState(null);
   const [documents, setDocuments] = useState([]);
   const [members, setMembers] = useState([]);
@@ -225,7 +226,7 @@ export function ProjectDetailPage() {
       setIsLoading(true);
       setError("");
 
-      if (!Number.isInteger(projectId) || projectId <= 0) {
+      if (!hasValidProjectId) {
         setIsLoading(false);
         setError("Invalid project ID format.");
         return;
@@ -369,16 +370,18 @@ export function ProjectDetailPage() {
     }
   }, [projectId, token]);
 
-  useProjectEvents(Number.isInteger(projectId) && projectId > 0 ? projectId : null, handleProjectEvent);
+  useProjectEvents(hasValidProjectId ? projectId : null, handleProjectEvent);
 
   // Lightweight refresh helpers for SSE event handler
   async function refreshMemberInventory() {
+    if (!hasValidProjectId) return;
     try {
       const memberPayload = await listProjectMembers(token, projectId);
       setMembers(memberPayload);
     } catch { /* silent */ }
   }
   async function loadProjectData() {
+    if (!hasValidProjectId) return;
     try {
       const p = await getProject(token, projectId);
       setProject(p);
@@ -387,6 +390,7 @@ export function ProjectDetailPage() {
   }
 
   async function refreshDocumentInventory() {
+    if (!hasValidProjectId) return false;
     try {
       const documentPayload = await listProjectContracts(token, projectId);
       setDocuments(documentPayload);
@@ -404,6 +408,7 @@ export function ProjectDetailPage() {
   }
 
   async function refreshRequirementInventory() {
+    if (!hasValidProjectId) return false;
     try {
       const requirementPayload = await listProjectRequirements(token, projectId);
       setRequirements(requirementPayload);
@@ -421,6 +426,7 @@ export function ProjectDetailPage() {
   }
 
   async function refreshInvitationInventory() {
+    if (!hasValidProjectId) return false;
     try {
       const invitationPayload = await listProjectInvitations(token, projectId);
       setInvitations(invitationPayload);
@@ -438,6 +444,7 @@ export function ProjectDetailPage() {
   }
 
   async function refreshActivityLogs() {
+    if (!hasValidProjectId) return;
     try {
       const activityPayload = await listProjectActivityLogs(token, projectId);
       setActivityLogs(activityPayload);
@@ -445,6 +452,7 @@ export function ProjectDetailPage() {
   }
 
   async function refreshTestCaseInventory() {
+    if (!hasValidProjectId) return false;
     try {
       const testCasePayload = await listProjectTestCases(token, projectId);
       setTestCases(testCasePayload);
@@ -462,6 +470,7 @@ export function ProjectDetailPage() {
   }
 
   function openCreateDocumentForm() {
+    if (!hasValidProjectId) return;
     setShowDocumentForm(true);
     setEditingDocumentId(null);
     setDeleteTarget(null);
@@ -478,6 +487,7 @@ export function ProjectDetailPage() {
   }
 
   function openCreateRequirementForm() {
+    if (!hasValidProjectId) return;
     setShowRequirementForm(true);
     setEditingRequirementId(null);
     setRequirementDeleteTarget(null);
@@ -510,6 +520,7 @@ export function ProjectDetailPage() {
   }
 
   function openCreateTestCaseForm() {
+    if (!hasValidProjectId) return;
     setShowTestCaseForm(true);
     setEditingTestCaseId(null);
     setTestCaseDeleteTarget(null);
@@ -553,6 +564,10 @@ export function ProjectDetailPage() {
 
   async function handleDocumentSubmit(event) {
     event.preventDefault();
+    if (!hasValidProjectId) {
+      setError("Invalid project ID format.");
+      return;
+    }
 
     const normalizedTitle = documentForm.title.trim();
     if (!normalizedTitle) {
@@ -635,6 +650,10 @@ export function ProjectDetailPage() {
 
   async function handleRequirementSubmit(event) {
     event.preventDefault();
+    if (!hasValidProjectId) {
+      setError("Invalid project ID format.");
+      return;
+    }
 
     const normalizedTitle = requirementForm.title.trim();
     if (!normalizedTitle) {
@@ -726,6 +745,10 @@ export function ProjectDetailPage() {
 
   async function handleTestCaseSubmit(event) {
     event.preventDefault();
+    if (!hasValidProjectId) {
+      setError("Invalid project ID format.");
+      return;
+    }
 
     const normalizedTitle = testCaseForm.title.trim();
     if (!normalizedTitle) {
@@ -812,6 +835,10 @@ export function ProjectDetailPage() {
   }
 
   async function handleAddMember(email) {
+    if (!hasValidProjectId) {
+      setError("Invalid project ID format.");
+      return false;
+    }
     setIsAddingMember(true);
     setError("");
     setFeedback("");
@@ -841,6 +868,10 @@ export function ProjectDetailPage() {
   }
 
   async function handleRevokeInvitation(invitationId) {
+    if (!hasValidProjectId) {
+      setError("Invalid project ID format.");
+      return;
+    }
     setRevokingInvitationId(invitationId);
     setError("");
     setFeedback("");
@@ -868,7 +899,7 @@ export function ProjectDetailPage() {
   }
 
   async function confirmDeleteMember() {
-    if (!memberDeleteTarget) return;
+    if (!hasValidProjectId || !memberDeleteTarget) return;
     setIsDeletingMember(true);
     setError("");
     setFeedback("");
@@ -1008,7 +1039,7 @@ export function ProjectDetailPage() {
               <Card
                 title="Contract Inventory"
                 aside={documents.length > 0 ? (
-                  <button className={pillBtnCls} style={pillBtnStyle} onClick={openCreateDocumentForm} type="button"><Plus size={14} /> New Contract</button>
+                  <button className={pillBtnCls} disabled={!hasValidProjectId} style={pillBtnStyle} onClick={openCreateDocumentForm} type="button"><Plus size={14} /> New Contract</button>
                 ) : undefined}
               >
                 {isLoading ? (
@@ -1037,7 +1068,7 @@ export function ProjectDetailPage() {
                     <FolderOpen size={32} className="mb-3 text-[#848E9C]" />
                     <h3 className="text-[16px] font-semibold text-[#1E2026] mb-1">No contracts yet</h3>
                     <p className="text-[14px] font-medium text-[#848E9C] mb-4">Create your first contract to start reviewing.</p>
-                    <button className={pillBtnCls} style={pillBtnStyle} onClick={openCreateDocumentForm} type="button"><Plus size={16} /> New Contract</button>
+                    <button className={pillBtnCls} disabled={!hasValidProjectId} style={pillBtnStyle} onClick={openCreateDocumentForm} type="button"><Plus size={16} /> New Contract</button>
                   </div>
                 )}
               </Card>
@@ -1093,7 +1124,7 @@ export function ProjectDetailPage() {
                     />
                   </div>
                 )}
-                <button className={pillBtnCls} style={{ ...pillBtnStyle, padding: "6px 14px", fontSize: "13px" }} onClick={openCreateRequirementForm} type="button" disabled={documents.length === 0}><Plus size={14} /> New Obligation</button>
+                <button className={pillBtnCls} style={{ ...pillBtnStyle, padding: "6px 14px", fontSize: "13px" }} onClick={openCreateRequirementForm} type="button" disabled={!hasValidProjectId || documents.length === 0}><Plus size={14} /> New Obligation</button>
               </div>
             }
           >
@@ -1164,7 +1195,7 @@ export function ProjectDetailPage() {
                     onBlur={e => { e.target.style.borderColor = "#E6E8EA"; }}
                   />
                 )}
-                <button className={pillBtnCls} style={{ ...pillBtnStyle, padding: "6px 14px", fontSize: "13px" }} onClick={openCreateTestCaseForm} type="button"><Plus size={14} /> New Compliance Check</button>
+                <button className={pillBtnCls} disabled={!hasValidProjectId} style={{ ...pillBtnStyle, padding: "6px 14px", fontSize: "13px" }} onClick={openCreateTestCaseForm} type="button"><Plus size={14} /> New Compliance Check</button>
               </div>
             }
           >
@@ -1222,8 +1253,9 @@ export function ProjectDetailPage() {
                   isCurrentUserOwner && (
                     <button
                       className={pillBtnCls}
+                      disabled={!hasValidProjectId}
                       style={{ ...pillBtnStyle, padding: "6px 14px", fontSize: "13px" }}
-                      onClick={() => { setShowMemberForm(true); setError(""); setFeedback(""); }}
+                      onClick={() => { if (!hasValidProjectId) return; setShowMemberForm(true); setError(""); setFeedback(""); }}
                       type="button"
                     >
                       <Plus size={14} /> Invite Member
@@ -1285,8 +1317,9 @@ export function ProjectDetailPage() {
                     {isCurrentUserOwner && (
                       <button
                         className={pillBtnCls}
+                        disabled={!hasValidProjectId}
                         style={{ ...pillBtnStyle, padding: "6px 18px", fontSize: "13px" }}
-                        onClick={() => { setShowMemberForm(true); setError(""); }}
+                        onClick={() => { if (!hasValidProjectId) return; setShowMemberForm(true); setError(""); }}
                         type="button"
                       >
                         <Plus size={14} /> Invite First Member

@@ -51,6 +51,7 @@ export function DocumentDetailPage() {
   const { setActiveProject } = useOptionalActiveProject();
   const { documentId: rawDocumentId } = useParams();
   const documentId = decodeId(rawDocumentId);
+  const hasValidDocumentId = Number.isInteger(documentId) && documentId > 0;
   const navigate = useNavigate();
   const [document, setDocument] = useState(null);
   const [versions, setVersions] = useState([]);
@@ -81,7 +82,7 @@ export function DocumentDetailPage() {
     let isCurrent = true;
     async function load() {
       setIsLoading(true); setError("");
-      if (!Number.isInteger(documentId) || documentId <= 0) {
+      if (!hasValidDocumentId) {
         setIsLoading(false);
         setError("Invalid document ID format.");
         return;
@@ -115,6 +116,7 @@ export function DocumentDetailPage() {
   }, [versions]);
 
   async function reloadDocument() {
+    if (!hasValidDocumentId) return false;
     try {
       const p = await getDocument(token, documentId);
       setDocument(p);
@@ -127,6 +129,7 @@ export function DocumentDetailPage() {
     catch (e) { if (e instanceof ApiError && e.status === 401) { logout(); return false; } setError(e.message); return false; }
   }
   async function reloadVersions() {
+    if (!hasValidDocumentId) return false;
     try { const p = await listDocumentVersions(token, documentId); setVersions(p); setError(""); return true; }
     catch (e) { if (e instanceof ApiError && e.status === 401) { logout(); return false; } setError(e.message); return false; }
   }
@@ -142,12 +145,13 @@ export function DocumentDetailPage() {
     setActiveModal(null);
   }
 
-  function openDocumentModal() { resetDocumentEditor(); setError(""); setActiveModal("document"); }
-  function openUploadModal() { resetUploadForm(); setError(""); setActiveModal("upload"); }
-  function beginVersionEdit(version) { setEditingVersionId(version.id); setDeleteVersionTarget(null); setVersionForm({ version_label: version.version_label, notes: version.notes || "" }); setError(""); setActiveModal("version"); }
+  function openDocumentModal() { if (!hasValidDocumentId) return; resetDocumentEditor(); setError(""); setActiveModal("document"); }
+  function openUploadModal() { if (!hasValidDocumentId) return; resetUploadForm(); setError(""); setActiveModal("upload"); }
+  function beginVersionEdit(version) { if (!hasValidDocumentId) return; setEditingVersionId(version.id); setDeleteVersionTarget(null); setVersionForm({ version_label: version.version_label, notes: version.notes || "" }); setError(""); setActiveModal("version"); }
 
   async function handleDocumentSubmit(event) {
     event.preventDefault();
+    if (!hasValidDocumentId) { setError("Invalid document ID format."); return; }
     const t = documentForm.title.trim();
     if (!t) { setError("Document title is required."); return; }
     setIsSavingDocument(true); setError(""); setFeedback("");
@@ -161,7 +165,7 @@ export function DocumentDetailPage() {
 
   async function handleVersionSubmit(event) {
     event.preventDefault();
-    if (!editingVersionId) return;
+    if (!hasValidDocumentId || !editingVersionId) return;
     const l = versionForm.version_label.trim();
     if (!l) { setError("Version label is required."); return; }
     setIsSavingVersion(true); setError(""); setFeedback("");
@@ -174,7 +178,7 @@ export function DocumentDetailPage() {
   }
 
   async function handleDeleteVersion() {
-    if (!deleteVersionTarget) return;
+    if (!hasValidDocumentId || !deleteVersionTarget) return;
     setIsDeletingVersion(true); setError(""); setFeedback("");
     try {
       await deleteDocumentVersion(token, deleteVersionTarget.id);
@@ -187,6 +191,7 @@ export function DocumentDetailPage() {
 
   async function handleUploadSubmit(event) {
     event.preventDefault(); setUploadError(""); setFeedback("");
+    if (!hasValidDocumentId) { setUploadError("Invalid document ID format."); return; }
     const l = uploadVersionLabel.trim();
     if (!l) { setUploadError("Version label is required."); return; }
     if (!uploadFile || !SUPPORTED_VERSION_FILE_RE.test(uploadFile.name)) { setUploadError("Please choose a .docx or .pdf file."); return; }
@@ -201,6 +206,7 @@ export function DocumentDetailPage() {
 
   async function handleCompareSubmit(event) {
     event.preventDefault(); setCompareError("");
+    if (!hasValidDocumentId) { setCompareError("Invalid document ID format."); return; }
     if (!sourceVersionId || !targetVersionId) { setCompareError("Choose both source and target versions."); return; }
     if (sourceVersionId === targetVersionId) { setCompareError("Source and target must be different."); return; }
     const ids = new Set(versions.filter(isCompareReadyVersion).map(v => String(v.id)));
@@ -276,7 +282,7 @@ export function DocumentDetailPage() {
             <p className="text-[14px] font-medium text-[#848E9C] mt-2" style={{ lineHeight: "1.43" }}>Version inventory for parser truth, compare, and review workflows.</p>
           </div>
           <div className="flex items-center gap-3 shrink-0 mt-2">
-            <button className="flex items-center gap-2 px-4 py-2 bg-white border border-[#E6E8EA] text-[#1E2026] font-semibold text-[13px] cursor-pointer" style={{ borderRadius: "6px", transition: "all 200ms ease" }} onClick={openDocumentModal} type="button">
+            <button className="flex items-center gap-2 px-4 py-2 bg-white border border-[#E6E8EA] text-[#1E2026] font-semibold text-[13px] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed" disabled={!hasValidDocumentId} style={{ borderRadius: "6px", transition: "all 200ms ease" }} onClick={openDocumentModal} type="button">
               <Pencil size={14} /> Edit Metadata
             </button>
           </div>
@@ -306,7 +312,7 @@ export function DocumentDetailPage() {
                 ? <span className="px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider bg-[#FFF8E1] border border-[#FFE082] text-[#FF8F00]" style={{ borderRadius: "4px" }}>Compare ready</span>
                 : <span className="px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider bg-[#F5F5F5] border border-[#E6E8EA] text-[#848E9C]" style={{ borderRadius: "4px" }}>Compare locked</span>}
             </div>
-            <button className={pillBtnCls} style={pillBtnStyle} onClick={openUploadModal} type="button"><UploadCloud size={16} /> Upload Version</button>
+            <button className={pillBtnCls} disabled={!hasValidDocumentId} style={pillBtnStyle} onClick={openUploadModal} type="button"><UploadCloud size={16} /> Upload Version</button>
           </div>
 
           {isLoading ? (
@@ -353,7 +359,7 @@ export function DocumentDetailPage() {
               <UploadCloud size={32} className="text-[#848E9C] mb-3" />
               <p className="text-[16px] font-semibold text-[#1E2026] mb-1">No versions uploaded yet</p>
               <p className="text-[14px] font-medium text-[#848E9C] mb-4">Upload your first DOCX or PDF file to start managing versions.</p>
-              <button className={pillBtnCls} style={pillBtnStyle} onClick={openUploadModal} type="button"><UploadCloud size={16} /> Upload First Version</button>
+              <button className={pillBtnCls} disabled={!hasValidDocumentId} style={pillBtnStyle} onClick={openUploadModal} type="button"><UploadCloud size={16} /> Upload First Version</button>
             </div>
           )}
         </Card>

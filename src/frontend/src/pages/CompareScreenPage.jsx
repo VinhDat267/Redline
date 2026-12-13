@@ -174,11 +174,14 @@ export function CompareScreenPage() {
   const pageStartIndex = (requestedPage - 1) * QUEUE_PAGE_SIZE;
   const totalPages = Math.max(1, Math.ceil(queueTotalCount / QUEUE_PAGE_SIZE));
   const currentPage = clampPage(requestedPage, totalPages);
+  const hasValidCompareRunId = Number.isInteger(compareRunId) && compareRunId > 0;
   const requestedChangeRaw = searchParams.get("change");
   const requestedChangeNumber = requestedChangeRaw ? decodeId(requestedChangeRaw) : null;
-  const selectedChangeId = Number.isInteger(requestedChangeNumber) && requestedChangeNumber > 0
-    ? requestedChangeNumber
-    : resolveSelectedChangeId(compareRun, filteredQueue, requestedChangeNumber);
+  const selectedChangeId = !hasValidCompareRunId
+    ? null
+    : Number.isInteger(requestedChangeNumber) && requestedChangeNumber > 0
+      ? requestedChangeNumber
+      : resolveSelectedChangeId(compareRun, filteredQueue, requestedChangeNumber);
   const selectedQueueItem = getSelectedQueueItem(filteredQueue, selectedChangeId);
   const reviewCounts = queueMeta.review_counts ?? summarizeReviewCounts(queue);
   const aiGenerationSummary = summarizeAiGeneration(queue);
@@ -198,7 +201,10 @@ export function CompareScreenPage() {
       setIsWorkspaceLoading(true);
       setError("");
       setAiMessage("");
-      if (!Number.isInteger(compareRunId) || compareRunId <= 0) {
+      if (!hasValidCompareRunId) {
+        setCompareRun(null);
+        setQueue([]);
+        setSelectedChange(null);
         setIsWorkspaceLoading(false);
         setError("Invalid comparison run ID format.");
         return;
@@ -283,7 +289,7 @@ export function CompareScreenPage() {
     setSearchParams
   ]);
   useEffect(() => {
-    if (!displayedAiBatchJob || !isActiveAiBatchJob(displayedAiBatchJob)) {
+    if (!hasValidCompareRunId || !displayedAiBatchJob || !isActiveAiBatchJob(displayedAiBatchJob)) {
       return undefined;
     }
     let isCurrent = true;
@@ -393,7 +399,7 @@ export function CompareScreenPage() {
   useEffect(() => {
     let isCurrent = true;
     async function loadSelectedChange() {
-      if (!selectedChangeId) {
+      if (!hasValidCompareRunId || !selectedChangeId) {
         setSelectedChange(null);
         return;
       }
@@ -423,7 +429,7 @@ export function CompareScreenPage() {
     return () => {
       isCurrent = false;
     };
-  }, [logout, selectedChangeId, token]);
+  }, [hasValidCompareRunId, logout, selectedChangeId, token]);
   async function handleGenerateAiDrafts() {
     if (!compareRun) {
       return;

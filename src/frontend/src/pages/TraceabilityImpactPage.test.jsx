@@ -732,6 +732,10 @@ describe("TraceabilityImpactPage", () => {
     renderImpactPage("/compare-runs/foobar/impact");
 
     expect(await screen.findByText(/invalid comparison run id/i)).toBeInTheDocument();
+    const compareRunLinks = screen
+      .queryAllByRole("link")
+      .filter((link) => (link.getAttribute("href") || "").includes("/compare-runs/"));
+    expect(compareRunLinks).toEqual([]);
     const resourceCalls = fetch.mock.calls.filter(([url]) => !String(url).includes("/api/v1/auth/my-invitations"));
     expect(resourceCalls).toEqual([]);
   });

@@ -141,6 +141,7 @@ export function ContractDetailPage() {
   const { setActiveProject } = useOptionalActiveProject();
   const { contractId: rawContractId } = useParams();
   const contractId = decodeId(rawContractId);
+  const hasValidContractId = Number.isInteger(contractId) && contractId > 0;
   const navigate = useNavigate();
   const [contract, setContract] = useState(null);
   const [drafts, setDrafts] = useState([]);
@@ -168,7 +169,7 @@ export function ContractDetailPage() {
       setIsLoading(true);
       setError("");
       setExistingCompareRuns([]);
-      if (!Number.isInteger(contractId) || contractId <= 0) {
+      if (!hasValidContractId) {
         setIsLoading(false);
         setError("Invalid contract ID format.");
         return;
@@ -217,6 +218,7 @@ export function ContractDetailPage() {
     setTargetDraftId(v => (v && readyDrafts.some(d => String(d.id) === v)) ? v : String(readyDrafts[1]?.id ?? readyDrafts[0].id));
   }, [drafts]);
   async function reloadContract() {
+    if (!hasValidContractId) return false;
     try {
       const p = await getContract(token, contractId);
       setContract(p);
@@ -229,6 +231,7 @@ export function ContractDetailPage() {
     catch (e) { if (e instanceof ApiError && e.status === 401) { logout(); return false; } setError(e.message); return false; }
   }
   async function reloadDrafts() {
+    if (!hasValidContractId) return false;
     try { const p = await listContractDrafts(token, contractId); setDrafts(p); setError(""); return true; }
     catch (e) { if (e instanceof ApiError && e.status === 401) { logout(); return false; } setError(e.message); return false; }
   }
@@ -239,6 +242,7 @@ export function ContractDetailPage() {
   }
   async function handleContractSubmit(event) {
     event.preventDefault();
+    if (!hasValidContractId) { setError("Invalid contract ID format."); return; }
     const normalizedTitle = contractForm.title.trim();
     if (!normalizedTitle) { setError("Contract title is required."); return; }
     setIsSavingContract(true); setError(""); setFeedback("");
@@ -255,6 +259,7 @@ export function ContractDetailPage() {
   }
   async function handleUploadSubmit(event) {
     event.preventDefault(); setUploadError(""); setFeedback("");
+    if (!hasValidContractId) { setUploadError("Invalid contract ID format."); return; }
     const normalizedLabel = uploadDraftLabel.trim();
     if (!normalizedLabel) { setUploadError("Draft label is required."); return; }
     if (normalizedLabel.length > DRAFT_LABEL_MAX_LENGTH) { setUploadError(`Draft label must be at most ${DRAFT_LABEL_MAX_LENGTH} characters (currently ${normalizedLabel.length}).`); return; }
@@ -282,6 +287,7 @@ export function ContractDetailPage() {
   });
   async function handleCompareSubmit(event) {
     event.preventDefault(); setCompareError("");
+    if (!hasValidContractId) { setCompareError("Invalid contract ID format."); return; }
     if (!sourceDraftId || !targetDraftId) { setCompareError("Choose both source and target drafts."); return; }
     if (sourceDraftId === targetDraftId) { setCompareError("Source and target drafts must be different."); return; }
     const readyDraftIds = new Set(drafts.filter(isCompareReadyDraft).map(d => String(d.id)));
@@ -344,11 +350,12 @@ export function ContractDetailPage() {
               <MessageSquare size={14} /> Contract Q&A
             </Link>
             <button
-              className="flex items-center gap-2 px-4 py-2 bg-white border border-[#E6E8EA] text-[#1E2026] font-semibold text-[13px] cursor-pointer"
+              className="flex items-center gap-2 px-4 py-2 bg-white border border-[#E6E8EA] text-[#1E2026] font-semibold text-[13px] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              disabled={!hasValidContractId}
               style={{ borderRadius: "8px", transition: "all 200ms ease" }}
               onMouseEnter={e => { e.currentTarget.style.borderColor = "#1E2026"; e.currentTarget.style.boxShadow = "rgba(0,0,0,0.06) 0px 2px 8px"; }}
               onMouseLeave={e => { e.currentTarget.style.borderColor = "#E6E8EA"; e.currentTarget.style.boxShadow = "none"; }}
-              onClick={() => setActiveModal("contract")}
+              onClick={() => { if (hasValidContractId) setActiveModal("contract"); }}
               type="button"
             >
               <Pencil size={14} /> Edit Metadata
@@ -390,7 +397,7 @@ export function ContractDetailPage() {
                   <span className="px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider bg-[#F5F5F5] border border-[#E6E8EA] text-[#848E9C]" style={{ borderRadius: "4px" }}>Compare locked</span>
                 )}
               </div>
-              <button className={pillBtnCls} style={{ ...pillBtnStyle, padding: "6px 16px", fontSize: "13px" }} onClick={() => setActiveModal("upload")} type="button">
+              <button className={pillBtnCls} disabled={!hasValidContractId} style={pillBtnStyle} onClick={() => { if (hasValidContractId) setActiveModal("upload"); }} type="button">
                 <UploadCloud size={14} /> Upload Draft
               </button>
             </div>
@@ -472,7 +479,7 @@ export function ContractDetailPage() {
               <UploadCloud size={36} className="text-[#848E9C] mb-3" />
               <p className="text-[15px] font-semibold text-[#1E2026] mb-1">No contract drafts yet</p>
               <p className="text-[13px] font-medium text-[#848E9C] mb-5">Upload the first DOCX or PDF draft to start contract review.</p>
-              <button className={pillBtnCls} style={pillBtnStyle} onClick={() => setActiveModal("upload")} type="button">
+              <button className={pillBtnCls} disabled={!hasValidContractId} style={pillBtnStyle} onClick={() => { if (hasValidContractId) setActiveModal("upload"); }} type="button">
                 <UploadCloud size={16} /> Upload First Draft
               </button>
             </div>

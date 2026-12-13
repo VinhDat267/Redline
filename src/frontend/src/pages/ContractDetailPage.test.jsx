@@ -461,10 +461,13 @@ describe("ContractDetailPage", () => {
     expect(screen.queryByText("parsed_with_warnings")).not.toBeInTheDocument();
   });
 
-  test("rejects invalid contract ID without making API calls", async () => {
+  test("rejects invalid contract ID without making API calls and disables action triggers", async () => {
     renderContractDetail("/contracts/foobar");
 
     expect(await screen.findByText(/invalid contract id/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /edit metadata/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^upload draft$/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /upload first draft/i })).toBeDisabled();
     const resourceCalls = fetch.mock.calls.filter(([url]) => !String(url).includes("/api/v1/auth/my-invitations"));
     expect(resourceCalls).toEqual([]);
   });
