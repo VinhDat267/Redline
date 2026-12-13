@@ -118,6 +118,94 @@ describe("AuthProvider session security", () => {
     expect(fetch.mock.calls[0][1].headers.Authorization).toBeUndefined();
   });
 
+  test("clears stored session when /auth/me fails with 403 Forbidden", async () => {
+    window.sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(storedSession));
+    fetch.mockResolvedValueOnce(jsonResponse({ detail: "Forbidden" }, 403));
+
+    render(
+      <AuthProvider>
+        <AuthProbe />
+      </AuthProvider>
+    );
+
+    expect(screen.getByTestId("auth-state")).toHaveTextContent("checking:signed-out");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("auth-state")).toHaveTextContent("ready:signed-out");
+    });
+
+    expect(window.sessionStorage.getItem(AUTH_STORAGE_KEY)).toBeNull();
+    expect(window.localStorage.getItem(AUTH_STORAGE_KEY)).toBeNull();
+  });
+
+  test("preserves stored session when /auth/me fails with HTTP 502", async () => {
+    window.sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(storedSession));
+    fetch.mockImplementation((input) => {
+      const url = String(input);
+      if (url.includes("/api/v1/auth/me")) {
+        return Promise.resolve(jsonResponse({ detail: "Bad Gateway" }, 502));
+      }
+      if (url.includes("/api/v1/auth/my-invitations")) {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      return Promise.resolve(jsonResponse({}));
+    });
+
+    render(
+      <AuthProvider>
+        <AuthProbe />
+      </AuthProvider>
+    );
+
+    expect(screen.getByTestId("auth-state")).toHaveTextContent("checking:signed-out");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("auth-state")).toHaveTextContent("ready:signed-in");
+    });
+
+    expect(screen.getByTestId("user-email")).toHaveTextContent("reviewer@example.com");
+    expect(JSON.parse(window.sessionStorage.getItem(AUTH_STORAGE_KEY))).toMatchObject({
+      csrf_token: "stale-csrf-token",
+      user: {
+        email: "reviewer@example.com"
+      }
+    });
+  });
+
+  test("preserves stored session when /auth/me fails with a network error (status 0)", async () => {
+    window.sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(storedSession));
+    fetch.mockImplementation((input) => {
+      const url = String(input);
+      if (url.includes("/api/v1/auth/me")) {
+        return Promise.reject(new TypeError("Failed to fetch"));
+      }
+      if (url.includes("/api/v1/auth/my-invitations")) {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      return Promise.resolve(jsonResponse({}));
+    });
+
+    render(
+      <AuthProvider>
+        <AuthProbe />
+      </AuthProvider>
+    );
+
+    expect(screen.getByTestId("auth-state")).toHaveTextContent("checking:signed-out");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("auth-state")).toHaveTextContent("ready:signed-in");
+    });
+
+    expect(screen.getByTestId("user-email")).toHaveTextContent("reviewer@example.com");
+    expect(JSON.parse(window.sessionStorage.getItem(AUTH_STORAGE_KEY))).toMatchObject({
+      csrf_token: "stale-csrf-token",
+      user: {
+        email: "reviewer@example.com"
+      }
+    });
+  });
+
   test("refreshes user details when a stored session is accepted", async () => {
     window.sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(storedSession));
     fetch.mockResolvedValueOnce(

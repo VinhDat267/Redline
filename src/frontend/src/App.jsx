@@ -1,4 +1,4 @@
-import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
+import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 
 import { useAuth } from "./auth/AuthContext";
 import { AppLayout } from "./components/AppLayout";
@@ -23,9 +23,62 @@ export function buildAuthReturnPath(location) {
   return `${location.pathname}${location.search}${location.hash}`;
 }
 
-function RequireAuth({ children }) {
+function AuthLoadingFallback() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="min-h-screen flex items-center justify-center bg-white"
+    >
+      <div className="flex flex-col items-center gap-3">
+        <div
+          className="w-12 h-12 bg-[#F0B90B] flex items-center justify-center text-[#1E2026] font-bold text-xl animate-pulse"
+          style={{ borderRadius: "6px" }}
+          aria-hidden="true"
+        >
+          R
+        </div>
+        <p className="text-[14px] text-[#848E9C] font-medium">Securing your workspace...</p>
+      </div>
+    </div>
+  );
+}
+
+function NotFoundPage() {
   const { isAuthenticated } = useAuth();
+  const targetPath = isAuthenticated ? "/dashboard" : "/";
+  const targetLabel = isAuthenticated ? "Back to dashboard" : "Back to home";
+
+  return (
+    <main className="min-h-screen flex items-center justify-center bg-white px-6 py-12">
+      <div className="max-w-md w-full rounded-lg border border-[#E6E8EA] bg-white p-8 text-center shadow-sm">
+        <p className="text-[13px] font-semibold uppercase tracking-wider text-[#848E9C] mb-2">
+          404
+        </p>
+        <h1 className="text-[24px] font-semibold text-[#1E2026] mb-2">
+          Page not found
+        </h1>
+        <p className="text-[14px] text-[#848E9C] mb-6 leading-relaxed">
+          The page you requested does not exist or may have been moved.
+        </p>
+        <Link
+          to={targetPath}
+          className="inline-flex items-center justify-center rounded-md bg-[#F0B90B] hover:bg-[#FFD000] text-[#1E2026] font-medium text-[14px] px-5 py-2.5 transition-colors"
+        >
+          {targetLabel}
+        </Link>
+      </div>
+    </main>
+  );
+}
+
+function RequireAuth({ children }) {
+  const { isAuthenticated, isAuthReady } = useAuth();
   const location = useLocation();
+
+  if (!isAuthReady) {
+    return <AuthLoadingFallback />;
+  }
 
   if (!isAuthenticated) {
     return <Navigate replace state={{ from: buildAuthReturnPath(location) }} to="/login" />;
@@ -35,7 +88,11 @@ function RequireAuth({ children }) {
 }
 
 function LandingOrDashboard() {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, isAuthReady } = useAuth();
+
+  if (!isAuthReady) {
+    return <AuthLoadingFallback />;
+  }
 
   if (isAuthenticated) {
     return <Navigate replace to="/dashboard" />;
@@ -73,6 +130,8 @@ export function AppRoutes() {
         <Route path="/compare-runs/:compareRunId/impact" element={<TraceabilityImpactPage />} />
         <Route path="/compare-runs/:compareRunId/summary" element={<SummaryExportPage />} />
       </Route>
+
+      <Route path="*" element={<NotFoundPage />} />
     </Routes>
   );
 }

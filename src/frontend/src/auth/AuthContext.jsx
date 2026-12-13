@@ -2,6 +2,7 @@ import { createContext, startTransition, useCallback, useContext, useEffect, use
 
 import {
   acceptProjectInvitation,
+  ApiError,
   changeCurrentUserPassword,
   declineMyProjectInvitation,
   deleteAvatar as deleteAvatarApi,
@@ -179,19 +180,39 @@ export function AuthProvider({ children, initialSession = null }) {
           });
           setIsAuthReady(true);
         });
-      } catch {
+      } catch (err) {
         if (didCancel) {
           return;
         }
 
-        if (!sessionCsrfRef.current || sessionCsrfRef.current === storedCsrfToken) {
-          sessionCsrfRef.current = null;
-          sessionUserIdRef.current = null;
-          clearCachedContractChatPartials();
-          writeStoredSession(null);
+        const isUnauthorized = err instanceof ApiError && (err.status === 401 || err.status === 403);
+
+        if (isUnauthorized) {
+          if (!sessionCsrfRef.current || sessionCsrfRef.current === storedCsrfToken) {
+            sessionCsrfRef.current = null;
+            sessionUserIdRef.current = null;
+            clearCachedContractChatPartials();
+            writeStoredSession(null);
+            startTransition(() => {
+              setLiveInvitations(null);
+              setSession(null);
+              setIsAuthReady(true);
+            });
+            return;
+          }
+        } else if (!sessionCsrfRef.current || sessionCsrfRef.current === storedCsrfToken) {
+          // Preserve stored session on transient network/5xx failures
+          sessionCsrfRef.current = storedCsrfToken;
+          sessionUserIdRef.current = storedSession.user?.id ?? null;
           startTransition(() => {
-            setLiveInvitations(null);
-            setSession(null);
+            setSession((currentSession) => {
+              const currentCsrfToken = getSessionCsrfToken(currentSession);
+              if (currentCsrfToken && currentCsrfToken !== storedCsrfToken) {
+                return currentSession;
+              }
+
+              return storedSession;
+            });
             setIsAuthReady(true);
           });
           return;

@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { AuthProvider } from "./auth/AuthContext";
+import { AuthProvider, AUTH_STORAGE_KEY } from "./auth/AuthContext";
 import { ActiveProjectProvider } from "./context/ActiveProjectContext";
 import { AppRoutes, buildAuthReturnPath } from "./App";
 
@@ -492,5 +492,88 @@ describe("Redline authenticated routes", () => {
     });
 
     expect(await screen.findByRole("link", { name: "Invited Project" })).toBeInTheDocument();
+  });
+
+  test("RequireAuth renders loading state and does not redirect to /login while isAuthReady is false", async () => {
+    window.sessionStorage.setItem(
+      AUTH_STORAGE_KEY,
+      JSON.stringify({
+        csrf_token: "stored-csrf",
+        user: session.user,
+        pending_project_invitations: []
+      })
+    );
+
+    let resolveAuthMe;
+    fetch.mockImplementation((input) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/auth/me")) {
+        return new Promise((resolve) => {
+          resolveAuthMe = resolve;
+        });
+      }
+      if (url.endsWith("/api/v1/projects")) {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      if (url.endsWith("/api/v1/auth/my-invitations")) {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url}`));
+    });
+
+    renderRoutes("/dashboard");
+
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /sign in/i })).not.toBeInTheDocument();
+
+    resolveAuthMe(jsonResponse({ data: session.user }));
+
+    expect(await screen.findByRole("heading", { name: /projects/i })).toBeInTheDocument();
+    window.sessionStorage.clear();
+  });
+
+  test("LandingOrDashboard renders loading state while isAuthReady is false and does not flash landing page", async () => {
+    window.sessionStorage.setItem(
+      AUTH_STORAGE_KEY,
+      JSON.stringify({
+        csrf_token: "stored-csrf",
+        user: session.user,
+        pending_project_invitations: []
+      })
+    );
+
+    let resolveAuthMe;
+    fetch.mockImplementation((input) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/auth/me")) {
+        return new Promise((resolve) => {
+          resolveAuthMe = resolve;
+        });
+      }
+      if (url.endsWith("/api/v1/projects")) {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      if (url.endsWith("/api/v1/auth/my-invitations")) {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url}`));
+    });
+
+    renderRoutes("/");
+
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /get started/i })).not.toBeInTheDocument();
+
+    resolveAuthMe(jsonResponse({ data: session.user }));
+
+    expect(await screen.findByRole("heading", { name: /projects/i })).toBeInTheDocument();
+    window.sessionStorage.clear();
+  });
+
+  test("renders friendly 404 fallback UI for unknown routes", async () => {
+    renderRoutes("/this-route-does-not-exist");
+
+    expect(await screen.findByRole("heading", { name: /page not found/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /back to/i })).toBeInTheDocument();
   });
 });

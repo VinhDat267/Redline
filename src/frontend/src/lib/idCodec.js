@@ -37,13 +37,20 @@ export function decodeId(encoded) {
 
     // If it's already a plain integer, return it (backward compat)
     const asInt = Number.parseInt(encoded, 10);
-    if (String(asInt) === String(encoded) && Number.isFinite(asInt) && asInt > 0) {
+    if (String(asInt) === String(encoded) && Number.isInteger(asInt) && asInt > 0) {
         return asInt;
     }
 
+    if (typeof encoded !== "string") return null;
+
     try {
         const decoded = sqids.decode(encoded);
-        if (decoded.length === 1 && Number.isFinite(decoded[0])) {
+        if (
+            decoded.length === 1 &&
+            Number.isInteger(decoded[0]) &&
+            decoded[0] > 0 &&
+            sqids.encode(decoded) === encoded
+        ) {
             return decoded[0];
         }
     } catch {
