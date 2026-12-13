@@ -9,6 +9,7 @@ import { decodeId } from "../lib/idCodec";
 import { diffWords } from "diff";
 
 import { useAuth } from "../auth/AuthContext";
+import { useOptionalActiveProject } from "../context/ActiveProjectContext";
 import {
   ApiError, exportCompareRunDocx, generateCompareRunAiSummaryDraft,
   getCompareRun, listCompareRunChangeItems
@@ -49,8 +50,10 @@ const RS_CFG = {
 
 export function SummaryExportPage() {
   const { logout, token } = useAuth();
+  const { setActiveProject } = useOptionalActiveProject();
   const { compareRunId: rawCompareRunId } = useParams();
   const compareRunId = decodeId(rawCompareRunId);
+  const hasValidCompareRunId = Number.isInteger(compareRunId) && compareRunId > 0;
   const [searchParams] = useSearchParams();
   const [compareRun, setCompareRun] = useState(null);
   const [queue, setQueue] = useState([]);
@@ -62,6 +65,10 @@ export function SummaryExportPage() {
   const [isExportingDocx, setIsExportingDocx] = useState(false);
 
   const handleGenerateSummary = async () => {
+    if (!hasValidCompareRunId) {
+      setError("Invalid comparison run ID format.");
+      return;
+    }
     setIsGenerating(true); setError("");
     try {
       const payload = await generateCompareRunAiSummaryDraft(token, compareRunId);
@@ -75,10 +82,18 @@ export function SummaryExportPage() {
     let ok = true;
     async function load() {
       setIsLoading(true); setError("");
+      if (!hasValidCompareRunId) {
+        setIsLoading(false);
+        setError("Invalid comparison run ID format.");
+        return;
+      }
       try {
         const [cr, q] = await Promise.all([getCompareRun(token, compareRunId), listCompareRunChangeItems(token, compareRunId)]);
         if (!ok) return;
         setCompareRun(cr); setQueue(q);
+        if (cr?.document?.project_id) {
+          setActiveProject({ id: cr.document.project_id, name: cr.document.project_name });
+        }
       } catch (e) {
         if (e instanceof ApiError && e.status === 401) { logout(); return; }
         if (ok) setError(e.message);
@@ -95,7 +110,7 @@ export function SummaryExportPage() {
   const summaryWordCount = countWords(editableText);
   const hasSummaryDraft = editableText.trim().length > 0;
   const readyToExport = reviewCounts.open === 0 && reviewCounts.inReview === 0;
-  const canExportDocx = hasSummaryDraft && !isExportingDocx;
+  const canExportDocx = hasValidCompareRunId && hasSummaryDraft && !isExportingDocx;
   const activeReviewCount = reviewCounts.open + reviewCounts.inReview;
   const totalChanges = compareRun?.summary?.total_changes ?? queue.length;
   const resolvedPct = totalChanges > 0 ? Math.round((reviewCounts.resolved / totalChanges) * 100) : 0;
@@ -105,7 +120,7 @@ export function SummaryExportPage() {
   const comparePath = buildCompareRunPath(compareRunId, "", selectedChangeId);
 
   const handleExportDocx = async () => {
-    if (!canExportDocx) {
+    if (!hasValidCompareRunId || !canExportDocx) {
       return;
     }
 
@@ -287,8 +302,8 @@ export function SummaryExportPage() {
                   </span>
                 )}
               </div>
-              <button type="button" disabled={isGenerating} onClick={handleGenerateSummary}
-                style={{ display: "flex", alignItems: "center", gap: "5px", padding: "5px 12px", borderRadius: "7px", background: hasSummaryDraft ? "#F4F5F7" : "#F0B90B", color: hasSummaryDraft ? "#474D57" : "#1E2026", border: hasSummaryDraft ? "1px solid #E6E8EA" : "none", fontSize: "11px", fontWeight: 700, cursor: isGenerating ? "not-allowed" : "pointer", opacity: isGenerating ? .6 : 1, transition: "all 150ms", flexShrink: 0 }}>
+              <button type="button" disabled={!hasValidCompareRunId || isGenerating} onClick={handleGenerateSummary}
+                style={{ display: "flex", alignItems: "center", gap: "5px", padding: "5px 12px", borderRadius: "7px", background: hasSummaryDraft ? "#F4F5F7" : "#F0B90B", color: hasSummaryDraft ? "#474D57" : "#1E2026", border: hasSummaryDraft ? "1px solid #E6E8EA" : "none", fontSize: "11px", fontWeight: 700, cursor: !hasValidCompareRunId || isGenerating ? "not-allowed" : "pointer", opacity: !hasValidCompareRunId || isGenerating ? .6 : 1, transition: "all 150ms", flexShrink: 0 }}>
                 {isGenerating ? <><div className="se-spinner" style={{ borderTopColor: hasSummaryDraft ? "#474D57" : "#1E2026" }} /> Generating…</> : <><Sparkles size={12} /> {hasSummaryDraft ? "Regenerate" : "Generate Summary"}</>}
               </button>
             </div>
@@ -307,8 +322,8 @@ export function SummaryExportPage() {
                       Click <strong>Generate Summary</strong> to create an AI-powered executive summary of all changes.
                     </p>
                   </div>
-                  <button type="button" disabled={isGenerating} onClick={handleGenerateSummary}
-                    style={{ display: "flex", alignItems: "center", gap: "6px", padding: "9px 24px", borderRadius: "8px", background: "#F0B90B", color: "#1E2026", border: "none", fontSize: "13px", fontWeight: 700, cursor: "pointer", boxShadow: "0 2px 10px rgba(240,185,11,0.3)", transition: "all 150ms" }}>
+                  <button type="button" disabled={!hasValidCompareRunId || isGenerating} onClick={handleGenerateSummary}
+                    style={{ display: "flex", alignItems: "center", gap: "6px", padding: "9px 24px", borderRadius: "8px", background: "#F0B90B", color: "#1E2026", border: "none", fontSize: "13px", fontWeight: 700, cursor: !hasValidCompareRunId || isGenerating ? "not-allowed" : "pointer", opacity: !hasValidCompareRunId || isGenerating ? .5 : 1, boxShadow: "0 2px 10px rgba(240,185,11,0.3)", transition: "all 150ms" }}>
                     {isGenerating ? <><div className="se-spinner" /> Generating…</> : <><Sparkles size={14} /> Generate Summary</>}
                   </button>
                 </div>

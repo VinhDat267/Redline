@@ -2,19 +2,19 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.schemas.common import ReadModel
+from app.schemas.common import ReadModel, normalize_label
 
 
 class ContractCreate(BaseModel):
-    title: str
-    contract_type: str | None = None
-    description: str | None = None
+    title: str = Field(max_length=255)
+    contract_type: str | None = Field(default=None, max_length=100)
+    description: str | None = Field(default=None, max_length=1000)
 
 
 class ContractUpdate(BaseModel):
-    title: str | None = None
-    contract_type: str | None = None
-    description: str | None = None
+    title: str | None = Field(default=None, max_length=255)
+    contract_type: str | None = Field(default=None, max_length=100)
+    description: str | None = Field(default=None, max_length=1000)
 
 
 class ContractRead(ReadModel):
@@ -47,6 +47,13 @@ class ContractDraftRead(ReadModel):
 class ContractDraftUpdate(BaseModel):
     draft_label: str | None = None
     notes: str | None = None
+
+    @field_validator("draft_label")
+    @classmethod
+    def normalize_draft_label(cls, value: str | None) -> str | None:
+        if value is None:
+            raise ValueError("Draft label cannot be null")
+        return normalize_label(value, label_name="Draft label")
 
 
 class ContractSummaryRead(BaseModel):

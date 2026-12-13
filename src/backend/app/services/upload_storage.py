@@ -42,6 +42,9 @@ def store_upload_file(
     max_bytes: int,
     content_type: str | None = None,
     limit_error_prefix: str = "Upload",
+    expected_magic_prefix: bytes | None = None,
+    reject_empty: bool = False,
+    magic_error_message: str = "Uploaded file content does not match the file extension",
 ) -> str:
     normalized_path = normalize_stored_upload_path(stored_path)
     if uses_object_storage():
@@ -49,6 +52,9 @@ def store_upload_file(
             upload_file,
             max_bytes,
             limit_error_prefix=limit_error_prefix,
+            expected_magic_prefix=expected_magic_prefix,
+            reject_empty=reject_empty,
+            magic_error_message=magic_error_message,
         )
         return store_bytes(normalized_path, payload, content_type=content_type)
 
@@ -59,6 +65,9 @@ def store_upload_file(
         target_path,
         max_bytes=max_bytes,
         limit_error_prefix=limit_error_prefix,
+        expected_magic_prefix=expected_magic_prefix,
+        reject_empty=reject_empty,
+        magic_error_message=magic_error_message,
     )
     return to_stored_upload_path(target_path)
 
@@ -66,12 +75,14 @@ def store_upload_file(
 def store_bytes(stored_path: str, payload: bytes, *, content_type: str | None = None) -> str:
     normalized_path = normalize_stored_upload_path(stored_path)
     if uses_object_storage():
-        _build_object_storage_client().put_object(
-            Bucket=_object_storage_bucket(),
-            Key=normalized_path,
-            Body=payload,
-            ContentType=content_type,
-        )
+        put_kwargs: dict[str, object] = {
+            "Bucket": _object_storage_bucket(),
+            "Key": normalized_path,
+            "Body": payload,
+        }
+        if content_type is not None:
+            put_kwargs["ContentType"] = content_type
+        _build_object_storage_client().put_object(**put_kwargs)
         return normalized_path
 
     target_path = uploads_root() / normalized_path
@@ -160,14 +171,39 @@ def resolve_stored_upload_path(stored_path: str) -> Path:
     return uploads_candidate
 
 
+def _validate_upload_header(
+    header_bytes: bytes,
+    *,
+    reject_empty: bool,
+    expected_magic_prefix: bytes | None,
+    magic_error_message: str,
+) -> None:
+    if reject_empty and not header_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Uploaded file cannot be empty",
+        )
+    if expected_magic_prefix is not None and not header_bytes.startswith(expected_magic_prefix):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=magic_error_message,
+        )
+
+
 def _copy_upload_file_with_limit(
     upload_file: UploadFile,
     target_path: Path,
     *,
     max_bytes: int,
     limit_error_prefix: str,
+    expected_magic_prefix: bytes | None = None,
+    reject_empty: bool = False,
+    magic_error_message: str = "Uploaded file content does not match the file extension",
 ) -> None:
     bytes_written = 0
+    header_probe = bytearray()
+    header_checked = False
+    min_probe_bytes = len(expected_magic_prefix) if expected_magic_prefix is not None else 1
     try:
         with target_path.open("wb") as output_stream:
             while True:
@@ -180,7 +216,24 @@ def _copy_upload_file_with_limit(
                         status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                         detail=f"{limit_error_prefix} must be smaller than {max_bytes // (1024 * 1024)} MB.",
                     )
+                if not header_checked:
+                    header_probe.extend(chunk[: max(0, min_probe_bytes - len(header_probe))])
+                    if len(header_probe) >= min_probe_bytes:
+                        _validate_upload_header(
+                            bytes(header_probe),
+                            reject_empty=reject_empty,
+                            expected_magic_prefix=expected_magic_prefix,
+                            magic_error_message=magic_error_message,
+                        )
+                        header_checked = True
                 output_stream.write(chunk)
+        if not header_checked:
+            _validate_upload_header(
+                bytes(header_probe),
+                reject_empty=reject_empty,
+                expected_magic_prefix=expected_magic_prefix,
+                magic_error_message=magic_error_message,
+            )
     except Exception:
         target_path.unlink(missing_ok=True)
         raise
@@ -191,9 +244,15 @@ def _read_upload_file_with_limit(
     max_bytes: int,
     *,
     limit_error_prefix: str,
+    expected_magic_prefix: bytes | None = None,
+    reject_empty: bool = False,
+    magic_error_message: str = "Uploaded file content does not match the file extension",
 ) -> bytes:
     buffer = BytesIO()
     bytes_read = 0
+    header_probe = bytearray()
+    header_checked = False
+    min_probe_bytes = len(expected_magic_prefix) if expected_magic_prefix is not None else 1
     while True:
         chunk = upload_file.file.read(UPLOAD_CHUNK_BYTES)
         if not chunk:
@@ -204,7 +263,24 @@ def _read_upload_file_with_limit(
                 status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                 detail=f"{limit_error_prefix} must be smaller than {max_bytes // (1024 * 1024)} MB.",
             )
+        if not header_checked:
+            header_probe.extend(chunk[: max(0, min_probe_bytes - len(header_probe))])
+            if len(header_probe) >= min_probe_bytes:
+                _validate_upload_header(
+                    bytes(header_probe),
+                    reject_empty=reject_empty,
+                    expected_magic_prefix=expected_magic_prefix,
+                    magic_error_message=magic_error_message,
+                )
+                header_checked = True
         buffer.write(chunk)
+    if not header_checked:
+        _validate_upload_header(
+            bytes(header_probe),
+            reject_empty=reject_empty,
+            expected_magic_prefix=expected_magic_prefix,
+            magic_error_message=magic_error_message,
+        )
     return buffer.getvalue()
 
 

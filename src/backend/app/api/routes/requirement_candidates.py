@@ -10,6 +10,7 @@ from app.schemas.requirement_candidate import (
     RequirementCandidateRead,
     RequirementCandidateRejectRequest,
 )
+from app.services import ai_rate_limit
 from app.services import project_access as project_access_service
 from app.services import requirement_candidates as candidate_service
 
@@ -36,6 +37,7 @@ def generate_requirement_candidates(
     database: Session = Depends(get_db_session),
 ):
     version = project_access_service.ensure_document_version_access_or_404(database, version_id, current_user.id)
+    ai_rate_limit.enforce_ai_requirement_extraction_rate_limit(database, current_user.id)
     result = candidate_service.generate_requirement_candidates(
         database,
         version,

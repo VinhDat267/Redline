@@ -9,7 +9,11 @@ class ReviewComment(TimestampMixin, Base):
     __tablename__ = "review_comments"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    change_item_id: Mapped[int] = mapped_column(ForeignKey("change_items.id"), nullable=False, index=True)
+    change_item_id: Mapped[int] = mapped_column(
+        ForeignKey("change_items.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
     author_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
     content: Mapped[str] = mapped_column(Text, nullable=False)
 

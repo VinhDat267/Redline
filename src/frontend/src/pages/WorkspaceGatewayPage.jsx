@@ -107,9 +107,11 @@ export function WorkspaceGatewayPage({ section = "contracts" }) {
 
   /* ── Smart fetch redirect (parser, qa, compare, review) ── */
   useEffect(() => {
-    if (!activeProject || !token) return;
+    if (!activeProject || !token) return undefined;
     const SMART_SECTIONS = ["parser", "qa", "compare", "review"];
-    if (!SMART_SECTIONS.includes(section)) return;
+    if (!SMART_SECTIONS.includes(section)) return undefined;
+
+    let isCurrent = true;
 
     async function resolveWorkspace() {
       setIsResolving(true);
@@ -118,6 +120,7 @@ export function WorkspaceGatewayPage({ section = "contracts" }) {
       try {
         // 1. Get first contract in the active project
         const contracts = await listProjectContracts(token, activeProject.id);
+        if (!isCurrent) return;
         if (!contracts || contracts.length === 0) {
           setResolveError("No contracts found in this project. Add a contract first.");
           setIsResolving(false);
@@ -133,6 +136,7 @@ export function WorkspaceGatewayPage({ section = "contracts" }) {
 
         // parser, compare, review — need drafts
         const drafts = await listContractDrafts(token, firstContract.id);
+        if (!isCurrent) return;
 
         if (section === "parser") {
           if (!drafts || drafts.length === 0) {
@@ -168,12 +172,17 @@ export function WorkspaceGatewayPage({ section = "contracts" }) {
         });
         setIsResolving(false);
       } catch (err) {
+        if (!isCurrent) return;
         setResolveError(err?.message ?? "Failed to resolve workspace.");
         setIsResolving(false);
       }
     }
 
     void resolveWorkspace();
+
+    return () => {
+      isCurrent = false;
+    };
   }, [activeProject, section, token, navigate]);
 
   /* Show a loading spinner while auto-resolving */

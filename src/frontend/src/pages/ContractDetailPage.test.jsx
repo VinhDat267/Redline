@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { AuthProvider } from "../auth/AuthContext";
+import { ActiveProjectProvider, useActiveProject } from "../context/ActiveProjectContext";
 import { ContractDetailPage } from "./ContractDetailPage";
 function jsonResponse(payload, status = 200) {
   return {
@@ -458,5 +459,63 @@ describe("ContractDetailPage", () => {
     expect(screen.getByText("Pending")).toBeInTheDocument();
     // Should NOT render raw snake_case status strings
     expect(screen.queryByText("parsed_with_warnings")).not.toBeInTheDocument();
+  });
+
+  test("rejects invalid contract ID without making API calls and disables action triggers", async () => {
+    renderContractDetail("/contracts/foobar");
+
+    expect(await screen.findByText(/invalid contract id/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /edit metadata/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^upload draft$/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /upload first draft/i })).toBeDisabled();
+    const resourceCalls = fetch.mock.calls.filter(([url]) => !String(url).includes("/api/v1/auth/my-invitations"));
+    expect(resourceCalls).toEqual([]);
+  });
+
+  test("syncs ActiveProjectContext when deep-linking directly to a contract", async () => {
+    function ActiveProjectProbe() {
+      const { activeProject } = useActiveProject();
+      return <span data-testid="active-project-probe">{activeProject ? `${activeProject.id}:${activeProject.name}` : "none"}</span>;
+    }
+
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+      if (url.endsWith("/api/v1/contracts/10") && method === "GET") {
+        return Promise.resolve(
+          jsonResponse({
+            data: {
+              id: 10, project_id: 7, project_name: "Deep-Link Project", title: "Vendor MSA",
+              contract_type: "MSA", description: null,
+              created_at: "2026-03-26T08:00:00Z", updated_at: "2026-03-26T09:00:00Z"
+            }
+          })
+        );
+      }
+      if (url.endsWith("/api/v1/contracts/10/drafts") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      if (url.includes("/api/v1/contracts/10/compare-runs") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      return Promise.reject(new Error(`Unhandled: ${url} ${method}`));
+    });
+
+    render(
+      <AuthProvider initialSession={session}>
+        <ActiveProjectProvider>
+          <ActiveProjectProbe />
+          <MemoryRouter initialEntries={["/contracts/10"]}>
+            <Routes>
+              <Route element={<ContractDetailPage />} path="/contracts/:contractId" />
+            </Routes>
+          </MemoryRouter>
+        </ActiveProjectProvider>
+      </AuthProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("active-project-probe")).toHaveTextContent("7:Deep-Link Project");
+    });
   });
 });

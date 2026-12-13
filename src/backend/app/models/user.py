@@ -13,6 +13,7 @@ class User(TimestampMixin, Base):
     display_name: Mapped[str] = mapped_column(String(255), nullable=False)
     password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     google_sub: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True, index=True)
+    email_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     token_version: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     avatar_path: Mapped[str | None] = mapped_column(String(512), nullable=True)
@@ -29,29 +30,51 @@ class User(TimestampMixin, Base):
     def avatar_url(self) -> str | None:
         return f"/uploads/avatars/{self.avatar_path}" if self.avatar_path else None
 
-    project_memberships = relationship("ProjectMember", back_populates="user")
+    project_memberships = relationship(
+        "ProjectMember",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
     sent_project_invitations = relationship(
         "ProjectInvitation",
         back_populates="invited_by",
         foreign_keys="ProjectInvitation.invited_by_user_id",
+        passive_deletes=True,
     )
-    uploaded_versions = relationship("DocumentVersion", back_populates="uploaded_by")
-    compare_runs = relationship("CompareRun", back_populates="triggered_by")
+    uploaded_versions = relationship(
+        "DocumentVersion",
+        back_populates="uploaded_by",
+        passive_deletes=True,
+    )
+    compare_runs = relationship(
+        "CompareRun",
+        back_populates="triggered_by",
+        passive_deletes=True,
+    )
     assigned_change_items = relationship(
         "ChangeItem",
         back_populates="assignee",
         foreign_keys="ChangeItem.assignee_user_id",
+        passive_deletes=True,
     )
     suggested_ai_review_drafts = relationship(
         "AIReviewDraft",
         back_populates="suggested_assignee",
         foreign_keys="AIReviewDraft.suggested_assignee_user_id",
+        passive_deletes=True,
     )
     requested_ai_batch_jobs = relationship(
         "AIBatchJob",
         foreign_keys="AIBatchJob.requested_by_user_id",
         back_populates="requested_by",
+        passive_deletes=True,
     )
     review_comments = relationship("ReviewComment", back_populates="author")
     chat_sessions = relationship("ChatSession", back_populates="created_by")
-    notifications = relationship("UserNotification", back_populates="user", cascade="all, delete-orphan")
+    notifications = relationship(
+        "UserNotification",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )

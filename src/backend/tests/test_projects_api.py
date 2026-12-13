@@ -121,7 +121,7 @@ def test_delete_project_removes_compare_runs_without_nulling_required_foreign_ke
         assert session.get(CompareRun, compare_run_id) is None
 
 
-def test_project_member_crud_flow(client, seeded_users, auth_headers):
+def test_project_member_crud_flow(client, seeded_users, auth_headers, add_project_member_for_test):
     project_response = client.post(
         "/api/v1/projects",
         json={"name": "Review Workspace", "description": "Members demo"},
@@ -129,17 +129,7 @@ def test_project_member_crud_flow(client, seeded_users, auth_headers):
     )
     project_id = project_response.json()["data"]["id"]
 
-    add_response = client.post(
-        f"/api/v1/projects/{project_id}/members",
-        json={"user_id": seeded_users[0].id, "role": "owner"},
-        headers=auth_headers,
-    )
-    assert add_response.status_code == 201
-    member_payload = add_response.json()["data"]
-    assert member_payload["result_type"] == "member_added"
-    assert member_payload["member"]["role"] == "owner"
-    assert member_payload["invitation"] is None
-    member_id = member_payload["member"]["id"]
+    member_id = add_project_member_for_test(project_id, seeded_users[0].id, role="owner")
 
     list_response = client.get(f"/api/v1/projects/{project_id}/members", headers=auth_headers)
     assert list_response.status_code == 200
@@ -166,7 +156,12 @@ def test_project_member_crud_flow(client, seeded_users, auth_headers):
     assert remaining_members[0]["role"] == "owner"
 
 
-def test_projects_are_scoped_to_membership_and_creator_is_added_as_owner(client, auth_headers, register_user):
+def test_projects_are_scoped_to_membership_and_creator_is_added_as_owner(
+    client,
+    auth_headers,
+    register_user,
+    add_project_member_for_test,
+):
     project_response = client.post(
         "/api/v1/projects",
         json={"name": "Scoped Project", "description": "Authorization coverage"},
@@ -204,20 +199,19 @@ def test_projects_are_scoped_to_membership_and_creator_is_added_as_owner(client,
     )
     assert outsider_members_response.status_code == 404
 
-    add_member_response = client.post(
-        f"/api/v1/projects/{project_id}/members",
-        json={"user_id": outsider["user"]["id"], "role": "reviewer"},
-        headers=auth_headers,
-    )
-    assert add_member_response.status_code == 201
-    assert add_member_response.json()["data"]["result_type"] == "member_added"
+    add_project_member_for_test(project_id, outsider["user"]["id"], role="reviewer")
 
     outsider_list_after_join = client.get("/api/v1/projects", headers=outsider["headers"])
     assert outsider_list_after_join.status_code == 200
     assert [project["id"] for project in outsider_list_after_join.json()["data"]] == [project_id]
 
 
-def test_project_members_without_owner_role_cannot_manage_project_or_members(client, auth_headers, register_user):
+def test_project_members_without_owner_role_cannot_manage_project_or_members(
+    client,
+    auth_headers,
+    register_user,
+    add_project_member_for_test,
+):
     project_response = client.post(
         "/api/v1/projects",
         json={"name": "Role Boundary", "description": "Only owners can administer"},
@@ -229,13 +223,7 @@ def test_project_members_without_owner_role_cannot_manage_project_or_members(cli
     reviewer = register_user(email="reviewer@example.com", display_name="Reviewer")
     other_user = register_user(email="other@example.com", display_name="Other User")
 
-    reviewer_member_response = client.post(
-        f"/api/v1/projects/{project_id}/members",
-        json={"user_id": reviewer["user"]["id"], "role": "reviewer"},
-        headers=auth_headers,
-    )
-    assert reviewer_member_response.status_code == 201
-    reviewer_member_id = reviewer_member_response.json()["data"]["member"]["id"]
+    reviewer_member_id = add_project_member_for_test(project_id, reviewer["user"]["id"], role="reviewer")
 
     invite_response = client.post(
         f"/api/v1/projects/{project_id}/members",
@@ -257,7 +245,7 @@ def test_project_members_without_owner_role_cannot_manage_project_or_members(cli
 
     create_member_response = client.post(
         f"/api/v1/projects/{project_id}/members",
-        json={"user_id": other_user["user"]["id"], "role": "reviewer"},
+        json={"user_email": other_user["user"]["email"], "role": "reviewer"},
         headers=reviewer["headers"],
     )
     assert create_member_response.status_code == 403
@@ -282,7 +270,12 @@ def test_project_members_without_owner_role_cannot_manage_project_or_members(cli
     assert revoke_invitation_response.status_code == 403
 
 
-def test_project_membership_keeps_at_least_one_owner(client, auth_headers, register_user):
+def test_project_membership_keeps_at_least_one_owner(
+    client,
+    auth_headers,
+    register_user,
+    add_project_member_for_test,
+):
     project_response = client.post(
         "/api/v1/projects",
         json={"name": "Owner Guard", "description": "Owner role cannot disappear"},
@@ -309,12 +302,7 @@ def test_project_membership_keeps_at_least_one_owner(client, auth_headers, regis
     assert delete_response.status_code == 409
 
     co_owner = register_user(email="co-owner@example.com", display_name="Co Owner")
-    add_owner_response = client.post(
-        f"/api/v1/projects/{project_id}/members",
-        json={"user_id": co_owner["user"]["id"], "role": "owner"},
-        headers=auth_headers,
-    )
-    assert add_owner_response.status_code == 201
+    add_project_member_for_test(project_id, co_owner["user"]["id"], role="owner")
 
     delete_with_replacement_response = client.delete(
         f"/api/v1/projects/{project_id}/members/{owner_member_id}",
@@ -423,3 +411,450 @@ def test_create_project_member_creates_pending_invitation_for_unverified_email(
     assert list_after_revoke_response.status_code == 200
     leftover_ids = [invitation["id"] for invitation in list_after_revoke_response.json()["data"]]
     assert sorted(leftover_ids) == sorted([unverified_invitation_id, known_user_payload["invitation"]["id"]])
+
+
+def test_inviting_unverified_user_does_not_create_project_invite_notification(
+    client,
+    auth_headers,
+    register_user,
+    monkeypatch,
+):
+    from app.services import auth as auth_service
+
+    unverified_attacker = register_user(
+        email="pre-registered-victim@example.com",
+        display_name="Pre-Registered Attacker",
+    )
+
+    project_response = client.post(
+        "/api/v1/projects",
+        json={"name": "Confidential M&A Target", "description": "Secret deal workspace"},
+        headers=auth_headers,
+    )
+    assert project_response.status_code == 201
+    project_id = project_response.json()["data"]["id"]
+
+    invite_response = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        json={"user_email": "pre-registered-victim@example.com", "role": "reviewer"},
+        headers=auth_headers,
+    )
+    assert invite_response.status_code == 201
+
+    attacker_notifications = client.get(
+        "/api/v1/notifications",
+        headers=unverified_attacker["headers"],
+    )
+    assert attacker_notifications.status_code == 200
+    assert attacker_notifications.json()["data"]["items"] == []
+    assert attacker_notifications.json()["data"]["unread_count"] == 0
+
+    monkeypatch.setattr(
+        auth_service,
+        "verify_google_credential",
+        lambda credential: {
+            "sub": "google-sub-verified-notif",
+            "email": "verified-notif@example.com",
+            "email_verified": True,
+            "name": "Verified User",
+        },
+        raising=False,
+    )
+    google_login = client.post("/api/v1/auth/google", json={"credential": "valid-token"})
+    assert google_login.status_code == 200
+    client.cookies.clear()
+
+    verified_invite = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        json={"user_email": "verified-notif@example.com", "role": "reviewer"},
+        headers=auth_headers,
+    )
+    assert verified_invite.status_code == 201
+
+    google_relogin = client.post("/api/v1/auth/google", json={"credential": "valid-token"})
+    assert google_relogin.status_code == 200
+    verified_notifications = client.get("/api/v1/notifications")
+    assert verified_notifications.status_code == 200
+    assert verified_notifications.json()["data"]["unread_count"] == 1
+    assert len(verified_notifications.json()["data"]["items"]) == 1
+    assert verified_notifications.json()["data"]["items"][0]["project_name"] == "Confidential M&A Target"
+
+
+def test_public_member_add_rejects_user_id_and_cannot_enumerate_users(client, auth_headers, register_user):
+    project_response = client.post(
+        "/api/v1/projects",
+        json={"name": "No User Enumeration", "description": "Reject user_id member add"},
+        headers=auth_headers,
+    )
+    assert project_response.status_code == 201
+    project_id = project_response.json()["data"]["id"]
+
+    outsider = register_user(email="outsider-enum@example.com", display_name="Outsider Enum")
+
+    add_by_user_id = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        json={"user_id": outsider["user"]["id"], "role": "reviewer"},
+        headers=auth_headers,
+    )
+    assert add_by_user_id.status_code == 422
+    assert outsider["user"]["email"] not in add_by_user_id.text
+
+    add_with_smuggled_user_id = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        json={
+            "user_id": outsider["user"]["id"],
+            "user_email": outsider["user"]["email"],
+            "role": "reviewer",
+        },
+        headers=auth_headers,
+    )
+    assert add_with_smuggled_user_id.status_code == 422
+
+    add_missing_user_id = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        json={"user_id": 999999, "role": "reviewer"},
+        headers=auth_headers,
+    )
+    assert add_missing_user_id.status_code == 422
+
+    assert client.get("/api/v1/projects", headers=outsider["headers"]).json()["data"] == []
+    assert client.get("/api/v1/notifications", headers=outsider["headers"]).json()["data"]["items"] == []
+    members_response = client.get(f"/api/v1/projects/{project_id}/members", headers=auth_headers)
+    assert len(members_response.json()["data"]) == 1
+
+
+def test_admin_cannot_promote_self_to_owner_or_modify_or_remove_owner(
+    client,
+    auth_headers,
+    register_user,
+    seeded_users,
+    add_project_member_for_test,
+):
+    project_response = client.post(
+        "/api/v1/projects",
+        json={"name": "Owner Hierarchy", "description": "Admins cannot touch owners"},
+        headers=auth_headers,
+    )
+    assert project_response.status_code == 201
+    project_id = project_response.json()["data"]["id"]
+
+    owner_member_id = client.get(f"/api/v1/projects/{project_id}/members", headers=auth_headers).json()["data"][0]["id"]
+    admin_user = register_user(email="project-admin@example.com", display_name="Project Admin")
+    reviewer_user = register_user(email="project-reviewer@example.com", display_name="Project Reviewer")
+
+    admin_member_id = add_project_member_for_test(project_id, admin_user["user"]["id"], role="admin")
+    reviewer_member_id = add_project_member_for_test(project_id, reviewer_user["user"]["id"], role="reviewer")
+    co_owner_member_id = add_project_member_for_test(project_id, seeded_users[0].id, role="owner")
+
+    promote_self = client.patch(
+        f"/api/v1/projects/{project_id}/members/{admin_member_id}",
+        json={"role": "owner"},
+        headers=admin_user["headers"],
+    )
+    assert promote_self.status_code == 403
+
+    promote_other = client.patch(
+        f"/api/v1/projects/{project_id}/members/{reviewer_member_id}",
+        json={"role": "owner"},
+        headers=admin_user["headers"],
+    )
+    assert promote_other.status_code == 403
+
+    invite_owner = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        json={"user_email": "invite-owner@example.com", "role": "owner"},
+        headers=admin_user["headers"],
+    )
+    assert invite_owner.status_code == 422
+
+    demote_owner = client.patch(
+        f"/api/v1/projects/{project_id}/members/{owner_member_id}",
+        json={"role": "viewer"},
+        headers=admin_user["headers"],
+    )
+    assert demote_owner.status_code == 403
+
+    delete_owner = client.delete(
+        f"/api/v1/projects/{project_id}/members/{owner_member_id}",
+        headers=admin_user["headers"],
+    )
+    assert delete_owner.status_code == 403
+
+    delete_co_owner = client.delete(
+        f"/api/v1/projects/{project_id}/members/{co_owner_member_id}",
+        headers=admin_user["headers"],
+    )
+    assert delete_co_owner.status_code == 403
+
+    update_reviewer = client.patch(
+        f"/api/v1/projects/{project_id}/members/{reviewer_member_id}",
+        json={"role": "editor"},
+        headers=admin_user["headers"],
+    )
+    assert update_reviewer.status_code == 200
+    assert update_reviewer.json()["data"]["role"] == "editor"
+
+
+def test_admin_cannot_delete_project(client, auth_headers, register_user, add_project_member_for_test):
+    project_response = client.post(
+        "/api/v1/projects",
+        json={"name": "Owner Only Delete", "description": "Admin cannot delete project"},
+        headers=auth_headers,
+    )
+    assert project_response.status_code == 201
+    project_id = project_response.json()["data"]["id"]
+
+    admin_user = register_user(email="admin-delete@example.com", display_name="Admin Delete")
+    add_project_member_for_test(project_id, admin_user["user"]["id"], role="admin")
+
+    admin_delete = client.delete(f"/api/v1/projects/{project_id}", headers=admin_user["headers"])
+    assert admin_delete.status_code == 403
+
+    still_exists = client.get(f"/api/v1/projects/{project_id}", headers=auth_headers)
+    assert still_exists.status_code == 200
+
+    owner_delete = client.delete(f"/api/v1/projects/{project_id}", headers=auth_headers)
+    assert owner_delete.status_code == 204
+
+
+def test_member_role_rejects_arbitrary_or_whitespace_strings(
+    client,
+    auth_headers,
+    register_user,
+    add_project_member_for_test,
+):
+    project_response = client.post(
+        "/api/v1/projects",
+        json={"name": "Role Validation", "description": "Strict role literals"},
+        headers=auth_headers,
+    )
+    assert project_response.status_code == 201
+    project_id = project_response.json()["data"]["id"]
+
+    member_user = register_user(email="role-target@example.com", display_name="Role Target")
+    member_id = add_project_member_for_test(project_id, member_user["user"]["id"], role="reviewer")
+
+    for bad_role in ("superadmin", " owner "):
+        create_response = client.post(
+            f"/api/v1/projects/{project_id}/members",
+            json={"user_email": f"bad-{bad_role.strip()}@example.com", "role": bad_role},
+            headers=auth_headers,
+        )
+        assert create_response.status_code == 422
+
+        patch_response = client.patch(
+            f"/api/v1/projects/{project_id}/members/{member_id}",
+            json={"role": bad_role},
+            headers=auth_headers,
+        )
+        assert patch_response.status_code == 422
+
+    invalid_email_response = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        json={"user_email": "not-an-email", "role": "reviewer"},
+        headers=auth_headers,
+    )
+    assert invalid_email_response.status_code == 422
+
+
+def test_owner_guard_and_hierarchy_handle_legacy_whitespace_owner_role(
+    client,
+    auth_headers,
+    register_user,
+    add_project_member_for_test,
+):
+    project_response = client.post(
+        "/api/v1/projects",
+        json={"name": "Whitespace Owner", "description": "Trimmed SQL owner count"},
+        headers=auth_headers,
+    )
+    assert project_response.status_code == 201
+    project_id = project_response.json()["data"]["id"]
+
+    original_owner_member_id = client.get(
+        f"/api/v1/projects/{project_id}/members",
+        headers=auth_headers,
+    ).json()["data"][0]["id"]
+
+    padded_owner = register_user(email="padded-owner@example.com", display_name="Padded Owner")
+    add_project_member_for_test(project_id, padded_owner["user"]["id"], role=" owner ")
+
+    delete_original = client.delete(
+        f"/api/v1/projects/{project_id}/members/{original_owner_member_id}",
+        headers=auth_headers,
+    )
+    assert delete_original.status_code == 204
+
+
+def test_project_schemas_enforce_varchar_max_lengths_and_patch_null_guard(client, auth_headers):
+    for payload in (
+        {"name": "p" * 256},
+        {"name": "Valid Project", "description": "d" * 1001},
+    ):
+        response = client.post("/api/v1/projects", json=payload, headers=auth_headers)
+        assert response.status_code == 422
+
+    create_response = client.post(
+        "/api/v1/projects",
+        json={"name": "p" * 255, "description": "d" * 1000},
+        headers=auth_headers,
+    )
+    assert create_response.status_code == 201
+    project_id = create_response.json()["data"]["id"]
+
+    for payload in (
+        {"name": "p" * 256},
+        {"description": "d" * 1001},
+        {"name": None},
+    ):
+        patch_response = client.patch(
+            f"/api/v1/projects/{project_id}",
+            json=payload,
+            headers=auth_headers,
+        )
+        assert patch_response.status_code == 422
+
+    partial_patch = client.patch(
+        f"/api/v1/projects/{project_id}",
+        json={"description": "Short project description"},
+        headers=auth_headers,
+    )
+    assert partial_patch.status_code == 200
+    assert partial_patch.json()["data"]["name"] == "p" * 255
+    assert partial_patch.json()["data"]["description"] == "Short project description"
+
+
+def test_list_project_members_query_count_is_constant(
+    client,
+    auth_headers,
+    add_project_member_for_test,
+    session_factory,
+):
+    from sqlalchemy import event
+
+    from app.core.security import build_demo_password_hash
+    from app.models import User
+    from app.schemas.project_invitation import ProjectInvitationRead
+    from app.schemas.project_member import ProjectMemberRead
+    from app.services import notifications as notification_service
+    from app.services import project_invitations as project_invitation_service
+    from app.services import projects as project_service
+
+    project_response = client.post(
+        "/api/v1/projects",
+        json={"name": "Member Query Count Project", "description": "Eager load members"},
+        headers=auth_headers,
+    )
+    assert project_response.status_code == 201
+    project_id = project_response.json()["data"]["id"]
+
+    with session_factory() as seed_session:
+        password_hash = build_demo_password_hash()
+        extra_users = [
+            User(
+                email=f"member-qc-{idx}@example.com",
+                display_name=f"Member {idx}",
+                password_hash=password_hash,
+            )
+            for idx in range(4)
+        ]
+        seed_session.add_all(extra_users)
+        seed_session.commit()
+        extra_user_ids = [user.id for user in extra_users]
+
+    for idx, user_id in enumerate(extra_user_ids):
+        add_project_member_for_test(project_id, user_id, role="reviewer")
+        invite_resp = client.post(
+            f"/api/v1/projects/{project_id}/members",
+            json={"user_email": f"pending-qc-{idx}@example.com", "role": "reviewer"},
+            headers=auth_headers,
+        )
+        assert invite_resp.status_code == 201
+
+    engine = session_factory.kw["bind"]
+
+    def count_queries(fn):
+        queries: list[str] = []
+
+        def _before_cursor_execute(conn, cursor, statement, parameters, context, executemany):
+            queries.append(statement)
+
+        event.listen(engine, "before_cursor_execute", _before_cursor_execute)
+        try:
+            result = fn()
+        finally:
+            event.remove(engine, "before_cursor_execute", _before_cursor_execute)
+        return result, queries
+
+    with session_factory() as session:
+        members, member_queries = count_queries(
+            lambda: [
+                ProjectMemberRead.model_validate(member).model_dump(mode="json")
+                for member in project_service.list_project_members(session, project_id)
+            ]
+        )
+    assert len(members) == 5
+    assert all(member["user_email"] and member["user_display_name"] for member in members)
+    assert len(member_queries) <= 2
+
+    with session_factory() as session:
+        invitations, invite_queries = count_queries(
+            lambda: [
+                ProjectInvitationRead.model_validate(inv).model_dump(mode="json")
+                for inv in project_invitation_service.list_project_invitations(session, project_id)
+            ]
+        )
+    assert len(invitations) == 4
+    assert all(inv["project_name"] == "Member Query Count Project" for inv in invitations)
+    assert len(invite_queries) <= 2
+
+    for idx in range(1, 5):
+        other_project = client.post(
+            "/api/v1/projects",
+            json={"name": f"Invite Project {idx}", "description": "Pending email invites"},
+            headers=auth_headers,
+        ).json()["data"]
+        resp = client.post(
+            f"/api/v1/projects/{other_project['id']}/members",
+            json={"user_email": "pending-qc-0@example.com", "role": "reviewer"},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 201
+
+    with session_factory() as session:
+        pending_for_email, pending_queries = count_queries(
+            lambda: [
+                ProjectInvitationRead.model_validate(inv).model_dump(mode="json")
+                for inv in project_invitation_service.list_pending_invitations_for_email(
+                    session,
+                    "pending-qc-0@example.com",
+                )
+            ]
+        )
+    assert len(pending_for_email) == 5
+    assert len(pending_queries) <= 2
+
+    with session_factory() as session:
+        flush_calls = 0
+        orig_flush = session.flush
+
+        def spy_flush(*args, **kwargs):
+            nonlocal flush_calls
+            flush_calls += 1
+            return orig_flush(*args, **kwargs)
+
+        session.flush = spy_flush  # type: ignore[method-assign]
+        notifications, notif_queries = count_queries(
+            lambda: notification_service.notify_project_members(
+                session,
+                project_id=project_id,
+                actor_user_id=members[0]["user_id"],
+                notification_type="document_uploaded",
+                title="Batch notice",
+            )
+        )
+        session.commit()
+    assert len(notifications) == 4
+    assert flush_calls == 1
+    assert len([q for q in notif_queries if q.lstrip().upper().startswith("SELECT")]) == 1
+

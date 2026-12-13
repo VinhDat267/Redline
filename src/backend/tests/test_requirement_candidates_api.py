@@ -263,3 +263,240 @@ def test_reject_accepted_candidate_returns_conflict(client, auth_headers, monkey
         headers=auth_headers,
     )
     assert reject_response.status_code == 409
+
+
+def test_force_regenerate_preserves_existing_pending_candidates_on_llm_failure(
+    client,
+    auth_headers,
+    monkeypatch,
+):
+    from app.services import requirement_candidates as candidate_service
+
+    monkeypatch.setattr(candidate_service, "get_llm_adapter", lambda: FakeRequirementExtractionAdapter())
+    _, _, version_id = _create_parsed_version(client, auth_headers)
+
+    initial_response = client.post(
+        f"/api/v1/document-versions/{version_id}/requirement-candidates/generate",
+        json={"force_regenerate": False},
+        headers=auth_headers,
+    )
+    assert initial_response.status_code == 200
+    assert [c["requirement_code"] for c in initial_response.json()["data"]["candidates"]] == [
+        "REQ-AUTH-001",
+        "REQ-AUDIT-002",
+    ]
+
+    class FailingRequirementExtractionAdapter:
+        def generate_requirement_candidates(self, payload):
+            return FakeExtractionResult(
+                candidates=[],
+                provider_used="gemini",
+                fallback_used=True,
+                error_message="provider unavailable",
+            )
+
+    monkeypatch.setattr(candidate_service, "get_llm_adapter", lambda: FailingRequirementExtractionAdapter())
+
+    regen_response = client.post(
+        f"/api/v1/document-versions/{version_id}/requirement-candidates/generate",
+        json={"force_regenerate": True},
+        headers=auth_headers,
+    )
+    assert regen_response.status_code == 200
+    regen_payload = regen_response.json()["data"]
+    assert regen_payload["error_message"] == "provider unavailable"
+    assert [c["requirement_code"] for c in regen_payload["candidates"]] == [
+        "REQ-AUTH-001",
+        "REQ-AUDIT-002",
+    ]
+
+    list_response = client.get(
+        f"/api/v1/document-versions/{version_id}/requirement-candidates",
+        headers=auth_headers,
+    )
+    assert list_response.status_code == 200
+    assert [c["requirement_code"] for c in list_response.json()["data"]["candidates"]] == [
+        "REQ-AUTH-001",
+        "REQ-AUDIT-002",
+    ]
+
+
+def test_generate_requirement_candidates_enforces_rate_limit(
+    client,
+    auth_headers,
+    register_user,
+    monkeypatch,
+):
+    from app.core.config import settings
+    from app.services import requirement_candidates as candidate_service
+
+    monkeypatch.setattr(candidate_service, "get_llm_adapter", lambda: FakeRequirementExtractionAdapter())
+    monkeypatch.setattr(settings, "ai_summary_rate_limit_max_attempts", 2, raising=False)
+    monkeypatch.setattr(settings, "ai_rate_limit_window_seconds", 60, raising=False)
+
+    _, _, version_id = _create_parsed_version(client, auth_headers)
+
+    outsider = register_user(email="outsider-req@example.com")
+    for _ in range(4):
+        forbidden_resp = client.post(
+            f"/api/v1/document-versions/{version_id}/requirement-candidates/generate",
+            json={"force_regenerate": False},
+            headers=outsider["headers"],
+        )
+        assert forbidden_resp.status_code == 404
+
+    first = client.post(
+        f"/api/v1/document-versions/{version_id}/requirement-candidates/generate",
+        json={"force_regenerate": False},
+        headers=auth_headers,
+    )
+    assert first.status_code == 200
+
+    second = client.post(
+        f"/api/v1/document-versions/{version_id}/requirement-candidates/generate",
+        json={"force_regenerate": False},
+        headers=auth_headers,
+    )
+    assert second.status_code == 200
+
+    limited = client.post(
+        f"/api/v1/document-versions/{version_id}/requirement-candidates/generate",
+        json={"force_regenerate": False},
+        headers=auth_headers,
+    )
+    assert limited.status_code == 429
+    assert "Retry-After" in limited.headers
+
+
+def test_generate_requirement_candidates_bounds_blocks_and_truncates_source_section(
+    client,
+    auth_headers,
+    session_factory,
+    monkeypatch,
+):
+    from app.models import DocumentBlock, DocumentVersion
+    from app.services import requirement_candidates as candidate_service
+
+    _, _, version_id = _create_parsed_version(client, auth_headers)
+
+    with session_factory() as session:
+        from sqlalchemy import select
+
+        version = session.get(DocumentVersion, version_id)
+        assert version is not None and version.active_parse_run_id is not None
+        first_block = session.scalar(
+            select(DocumentBlock)
+            .where(DocumentBlock.parse_run_id == version.active_parse_run_id)
+            .order_by(DocumentBlock.order_index)
+        )
+        assert first_block is not None
+        for idx in range(10):
+            session.add(
+                DocumentBlock(
+                    document_version_id=version.id,
+                    parse_run_id=version.active_parse_run_id,
+                    surface_id=first_block.surface_id,
+                    block_key=f"extra-block-{idx}",
+                    block_type="paragraph",
+                    section_title="Long Section",
+                    raw_content="X" * 8000,
+                    normalized_content="X" * 8000,
+                    order_index=100 + idx,
+                    surface_order_index=100 + idx,
+                )
+            )
+        session.commit()
+
+    captured_payload: dict[str, object] = {}
+
+    class BoundedCheckAdapter:
+        def generate_requirement_candidates(self, payload):
+            captured_payload.update(payload)
+            return FakeExtractionResult(
+                candidates=[
+                    FakeExtractionCandidate(
+                        requirement_code="REQ-BOUND-001",
+                        title="Bounded Requirement",
+                        description="Checks truncation and budget.",
+                        source_section="S" * 400,
+                        source_block_key="body-main-block-0001",
+                        confidence=0.9,
+                    )
+                ],
+                provider_used="fake",
+                fallback_used=False,
+                error_message=None,
+            )
+
+    monkeypatch.setattr(candidate_service, "get_llm_adapter", lambda: BoundedCheckAdapter())
+
+    response = client.post(
+        f"/api/v1/document-versions/{version_id}/requirement-candidates/generate",
+        json={"force_regenerate": False},
+        headers=auth_headers,
+    )
+    assert response.status_code == 200
+    candidates = response.json()["data"]["candidates"]
+    assert len(candidates) == 1
+    assert len(candidates[0]["source_section"]) == 255
+
+    blocks = captured_payload["blocks"]
+    total_chars = sum(len(block["content"]) for block in blocks)
+    assert total_chars <= candidate_service.MAX_EXTRACTION_BLOCK_CHARS
+    assert len(blocks) < 13
+
+
+def test_generate_requirement_candidates_batches_existing_lookup_query_count(
+    client,
+    auth_headers,
+    session_factory,
+    monkeypatch,
+):
+    from sqlalchemy import event
+
+    from app.models import DocumentVersion
+    from app.services import requirement_candidates as candidate_service
+
+    _, _, version_id = _create_parsed_version(client, auth_headers)
+
+    class ManyCandidatesAdapter:
+        def generate_requirement_candidates(self, payload):
+            return FakeExtractionResult(
+                candidates=[
+                    FakeExtractionCandidate(
+                        requirement_code=f"REQ-BATCH-{idx:03d}",
+                        title=f"Requirement {idx}",
+                        description=f"Requirement description {idx}",
+                        source_section="Functional Requirements",
+                        source_block_key=f"body-main-block-{idx:04d}",
+                        confidence=0.9,
+                    )
+                    for idx in range(10)
+                ],
+                provider_used="fake",
+                fallback_used=False,
+                error_message=None,
+            )
+
+    monkeypatch.setattr(candidate_service, "get_llm_adapter", lambda: ManyCandidatesAdapter())
+
+    queries: list[str] = []
+    engine = session_factory.kw["bind"]
+
+    def _before_cursor_execute(conn, cursor, statement, parameters, context, executemany):
+        queries.append(statement)
+
+    with session_factory() as session:
+        version = session.get(DocumentVersion, version_id)
+        assert version is not None
+        event.listen(engine, "before_cursor_execute", _before_cursor_execute)
+        try:
+            result = candidate_service.generate_requirement_candidates(session, version)
+        finally:
+            event.remove(engine, "before_cursor_execute", _before_cursor_execute)
+
+    select_queries = [q for q in queries if q.lstrip().upper().startswith("SELECT")]
+    assert len(result["candidates"]) == 10
+    assert len(select_queries) <= 5
+
+

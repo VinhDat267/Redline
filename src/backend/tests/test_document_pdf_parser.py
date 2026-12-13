@@ -1,7 +1,10 @@
 from pathlib import Path
+from types import SimpleNamespace
 
 import fitz
+import pytest
 
+from app.core.config import settings
 from app.services import document_pdf_parser
 
 
@@ -184,7 +187,6 @@ def test_encrypted_pdf_fails_fast(tmp_path: Path):
     file_path = tmp_path / "encrypted.pdf"
     _write_encrypted_pdf(file_path)
 
-    import pytest
     with pytest.raises(ValueError, match="PDF is password-protected"):
         document_pdf_parser.build_pdf_document_draft(file_path)
 
@@ -244,3 +246,236 @@ def test_hyphenation_normalization_in_parsing(tmp_path: Path):
     block = draft.surfaces[0].blocks[0]
     # Dấu gạch nối và xuống dòng phải được ghép lại thành "representative"
     assert "representative" in block.normalized_content
+
+
+@pytest.mark.parametrize("width, height", [(float("inf"), 792), (612, float("nan"))])
+def test_pdf_parser_rejects_non_finite_mediabox_dimensions(width, height):
+    page = SimpleNamespace(rect=SimpleNamespace(width=width, height=height))
+
+    with pytest.raises(ValueError, match="invalid page dimensions"):
+        document_pdf_parser._ensure_pixmap_within_bounds(page, 0, 1.0, settings)
+
+
+def test_pdf_parser_caps_max_pages_and_huge_mediabox(monkeypatch, tmp_path: Path):
+    # 1. Max pages cap
+    multi_page_path = tmp_path / "too-many-pages.pdf"
+    _write_text_pdf(
+        multi_page_path,
+        [
+            "1. Definitions\nAgreement means this services agreement on page one.",
+            "2. Services\nSupplier delivers the agreed software services on page two.",
+            "3. Payment\nCustomer pays undisputed invoices within thirty days.",
+        ],
+    )
+    monkeypatch.setattr(settings, "pdf_max_pages", 2)
+    with pytest.raises(ValueError, match="maximum"):
+        document_pdf_parser.build_pdf_document_draft(multi_page_path, parser_settings=settings)
+    monkeypatch.undo()
+
+    # 2. Huge MediaBox pixmap pixel cap (must reject without allocating huge pixmap)
+    huge_path = tmp_path / "huge-mediabox.pdf"
+    huge_doc = fitz.open()
+    huge_page = huge_doc.new_page(width=14400, height=14400)
+    huge_page.draw_rect(fitz.Rect(72, 72, 220, 220), color=(0, 0, 0), fill=(0, 0, 0))
+    huge_doc.save(huge_path)
+    huge_doc.close()
+
+    pixmap_called = False
+    orig_get_pixmap = fitz.Page.get_pixmap
+
+    def guarded_get_pixmap(self, *args, **kwargs):
+        nonlocal pixmap_called
+        pixmap_called = True
+        return orig_get_pixmap(self, *args, **kwargs)
+
+    monkeypatch.setattr(fitz.Page, "get_pixmap", guarded_get_pixmap)
+    with pytest.raises(ValueError, match="pixmap|MediaBox|pixel|dimension"):
+        document_pdf_parser.build_pdf_document_draft(huge_path, parser_settings=settings)
+    assert pixmap_called is False
+    monkeypatch.undo()
+
+    # 3. Max OCR pages cap + OCR timeout forwarded to pytesseract
+    ocr_pages_path = tmp_path / "two-scan-pages.pdf"
+    scan_doc = fitz.open()
+    for _ in range(2):
+        p = scan_doc.new_page(width=612, height=792)
+        p.draw_rect(fitz.Rect(72, 72, 300, 300), color=(0, 0, 0), fill=(0, 0, 0))
+    scan_doc.save(ocr_pages_path)
+    scan_doc.close()
+
+    seen_timeouts: list[object] = []
+
+    def fake_image_to_data(image, **kwargs):
+        seen_timeouts.append(kwargs.get("timeout"))
+        return {
+            "text": ["Agreement", "means", "this", "contract", "and", "terms", "apply", "here", "for", "all", "parties", "signed"],
+            "conf": ["95"] * 12,
+        }
+
+    monkeypatch.setattr(document_pdf_parser.pytesseract, "image_to_data", fake_image_to_data)
+    monkeypatch.setattr(settings, "pdf_max_ocr_pages", 1)
+    with pytest.raises(ValueError, match="OCR"):
+        document_pdf_parser.build_pdf_document_draft(ocr_pages_path, parser_settings=settings)
+    assert seen_timeouts == [settings.pdf_ocr_page_timeout_seconds]
+    monkeypatch.undo()
+
+    # 4. Encrypted PDF closes handle inside try...finally
+    encrypted_path = tmp_path / "encrypted-close.pdf"
+    _write_encrypted_pdf(encrypted_path)
+    closed_flags: list[bool] = []
+    orig_open = fitz.open
+
+    def spy_open(*args, **kwargs):
+        doc = orig_open(*args, **kwargs)
+        orig_close = doc.close
+
+        def wrapped_close():
+            closed_flags.append(True)
+            return orig_close()
+
+        monkeypatch.setattr(doc, "close", wrapped_close)
+        return doc
+
+    monkeypatch.setattr(document_pdf_parser.fitz, "open", spy_open)
+    with pytest.raises(ValueError, match="password-protected"):
+        document_pdf_parser.build_pdf_document_draft(encrypted_path, parser_settings=settings)
+    assert closed_flags == [True]
+
+
+def test_ocr_grouping_preserves_paragraphs_lines_hyphenation_and_block_structure(
+    monkeypatch,
+    tmp_path: Path,
+):
+    file_path = tmp_path / "ocr-grouped-structure.pdf"
+    _write_blank_pdf(file_path)
+
+    # Simulate realistic pytesseract.image_to_data output including layout rows (conf=-1)
+    ocr_rows = [
+        # Layout row (ignored because empty / conf=-1)
+        (1, 1, 0, "", -1),
+        # Block 1, Par 1, Line 1: Heading
+        (1, 1, 1, "1.", 96),
+        (1, 1, 1, "Payment", 95),
+        (1, 1, 1, "Terms", 94),
+        # Block 2, Par 1, Line 1 & 2: Paragraph with hyphenated line break
+        (2, 1, 1, "We", 93),
+        (2, 1, 1, "need", 95),
+        (2, 1, 1, "a", 97),
+        (2, 1, 1, "represen-", 91),
+        (2, 1, 2, "tative", 92),
+        (2, 1, 2, "to", 96),
+        (2, 1, 2, "approve", 95),
+        (2, 1, 2, "invoices.", 94),
+        # Block 2, Par 2, Line 1: List item
+        (2, 2, 1, "(a)", 95),
+        (2, 2, 1, "Invoices", 94),
+        (2, 2, 1, "are", 96),
+        (2, 2, 1, "due", 95),
+        (2, 2, 1, "within", 95),
+        (2, 2, 1, "thirty", 93),
+        (2, 2, 1, "days.", 95),
+        # Block 3, Par 1, Line 1: Separate paragraph
+        (3, 1, 1, "Late", 94),
+        (3, 1, 1, "payments", 92),
+        (3, 1, 1, "accrue", 93),
+        (3, 1, 1, "interest.", 95),
+    ]
+    ocr_dict = {
+        "block_num": [row[0] for row in ocr_rows],
+        "par_num": [row[1] for row in ocr_rows],
+        "line_num": [row[2] for row in ocr_rows],
+        "text": [row[3] for row in ocr_rows],
+        "conf": [str(row[4]) for row in ocr_rows],
+    }
+
+    monkeypatch.setattr(
+        document_pdf_parser.pytesseract,
+        "image_to_data",
+        lambda image, **kwargs: ocr_dict,
+    )
+
+    doc = fitz.open(file_path)
+    try:
+        ocr_result = document_pdf_parser.run_ocr_for_page(doc[0], 0, settings)
+    finally:
+        doc.close()
+
+    assert ocr_result.text == (
+        "1. Payment Terms\n\n"
+        "We need a represen-\ntative to approve invoices.\n\n"
+        "(a) Invoices are due within thirty days.\n\n"
+        "Late payments accrue interest."
+    )
+
+    draft = document_pdf_parser.build_pdf_document_draft(file_path)
+    assert draft.quality_report.policy_result == "warn"
+    assert len(draft.surfaces) == 1
+    blocks = draft.surfaces[0].blocks
+    assert [block.block_type for block in blocks] == [
+        "heading",
+        "paragraph",
+        "list_item",
+        "paragraph",
+    ]
+    assert [block.normalized_content for block in blocks] == [
+        "1. Payment Terms",
+        "We need a representative to approve invoices.",
+        "(a) Invoices are due within thirty days.",
+        "Late payments accrue interest.",
+    ]
+    assert all(block.section_title == "1. Payment Terms" for block in blocks)
+
+
+def test_run_ocr_for_page_falls_back_when_grouping_keys_incomplete(
+    monkeypatch,
+    tmp_path: Path,
+):
+    file_path = tmp_path / "ocr-incomplete-grouping.pdf"
+    _write_blank_pdf(file_path)
+
+    monkeypatch.setattr(
+        document_pdf_parser.pytesseract,
+        "image_to_data",
+        lambda image, **kwargs: {
+            "block_num": [1, 1],
+            "par_num": [1, 1],
+            "line_num": [1],  # shorter than text
+            "text": ["First", "Second", "Third"],
+            "conf": ["95", "96", "94"],
+        },
+    )
+
+    doc = fitz.open(file_path)
+    try:
+        ocr_result = document_pdf_parser.run_ocr_for_page(doc[0], 0, settings)
+    finally:
+        doc.close()
+
+    assert ocr_result.text == "First Second Third"
+
+
+def test_pdf_parser_truncates_section_title_to_255_chars(monkeypatch, tmp_path: Path):
+    file_path = tmp_path / "long-heading.pdf"
+    long_heading = "1. " + " ".join(f"SectionTerm{i}" for i in range(30))
+    assert len(long_heading) > 300
+    document = fitz.open()
+    page = document.new_page(width=3000, height=792)
+    page.insert_text((72, 72), long_heading, fontsize=11)
+    page.insert_text((72, 90), "Agreement obligations apply to all parties.", fontsize=11)
+    document.save(file_path)
+    document.close()
+
+    monkeypatch.setattr(
+        document_pdf_parser,
+        "_extract_heading_level",
+        lambda normalized: 1 if normalized.startswith("1. ") else None,
+    )
+
+    draft = document_pdf_parser.build_pdf_document_draft(file_path)
+
+    assert len(draft.surfaces) == 1
+    blocks = draft.surfaces[0].blocks
+    assert blocks[0].block_type == "heading"
+    assert len(blocks[0].normalized_content) > 255
+    assert blocks[0].section_title == blocks[0].normalized_content[:255]
+    assert blocks[1].section_title == blocks[0].normalized_content[:255]

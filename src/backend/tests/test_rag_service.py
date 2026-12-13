@@ -1,13 +1,24 @@
+from contextlib import contextmanager
 from io import BytesIO
 import json
 
 import httpx
+import pytest
 from docx import Document as DocxDocument
-from sqlalchemy import select
+from sqlalchemy import event, select
+from sqlalchemy.dialects import postgresql
 
 from app.core.config import settings
-from app.models import DocumentBlock, DocumentVersion
-from app.services import rag_service
+from app.core.vector_config import EMBEDDING_DIMENSIONS
+from app.models import (
+    Document,
+    DocumentBlock,
+    DocumentParseRun,
+    DocumentSurface,
+    DocumentVersion,
+    Project,
+)
+from app.services import document_parser, rag_service
 
 
 def _build_docx(paragraphs: list[tuple[str, str | None]]) -> bytes:
@@ -370,7 +381,7 @@ def test_embedding_provider_falls_back_to_local_hash_when_configured(monkeypatch
     assert rag_service.deserialize_embedding(vector_json) == vector
 
 
-def test_retrieval_reembeds_blocks_when_query_falls_back_to_local_hash(
+def test_retrieval_falls_back_ephemerally_without_overwriting_remote_embeddings(
     monkeypatch,
     client,
     auth_headers,
@@ -464,6 +475,7 @@ def test_retrieval_reembeds_blocks_when_query_falls_back_to_local_hash(
         assert {block.embedding_provider for block in provider_backed_blocks} == {
             "openai-compatible:gemini/gemini-embedding-2-preview"
         }
+        original_vectors = {block.id: block.embedding_vector for block in provider_backed_blocks}
 
         provider_available["value"] = False
         results = rag_service.retrieve_similar_blocks(
@@ -483,4 +495,516 @@ def test_retrieval_reembeds_blocks_when_query_falls_back_to_local_hash(
 
     assert results
     assert any("liability cap" in result["content"].lower() for result in results)
-    assert {block.embedding_provider for block in refreshed_blocks} == {"local-hash"}
+    assert {block.embedding_provider for block in refreshed_blocks} == {
+        "openai-compatible:gemini/gemini-embedding-2-preview"
+    }
+    assert {block.id: block.embedding_vector for block in refreshed_blocks} == original_vectors
+
+
+def _seed_contract_blocks(
+    session,
+    *,
+    contents: list[tuple[str | None, str]],
+    embedding_provider: str | None,
+    embedding_vector: list[float] | None,
+    embedding_vector_json: str | None,
+) -> tuple[int, int, int, list[int]]:
+    project = Project(name="Seeded RAG Project", description="Seeded RAG contract")
+    session.add(project)
+    session.flush()
+
+    document = Document(project_id=project.id, title="Seeded Contract", document_type="CONTRACT")
+    session.add(document)
+    session.flush()
+
+    version = DocumentVersion(
+        document_id=document.id,
+        version_label="v1.0",
+        file_name="seeded.docx",
+        file_path="uploads/seeded.docx",
+        parse_status="parsed",
+    )
+    session.add(version)
+    session.flush()
+
+    parse_run = DocumentParseRun(
+        document_version_id=version.id,
+        parser_version="test",
+        status="completed",
+    )
+    session.add(parse_run)
+    session.flush()
+    version.active_parse_run_id = parse_run.id
+
+    surface = DocumentSurface(
+        parse_run_id=parse_run.id,
+        surface_type="body",
+        surface_key="body",
+        logical_order_index=0,
+    )
+    session.add(surface)
+    session.flush()
+
+    block_ids: list[int] = []
+    for index, (section_title, content) in enumerate(contents, start=1):
+        block = DocumentBlock(
+            document_version_id=version.id,
+            parse_run_id=parse_run.id,
+            surface_id=surface.id,
+            block_key=f"body-{index:04d}",
+            block_type="paragraph",
+            section_title=section_title,
+            heading_level=None,
+            order_index=index,
+            surface_order_index=index,
+            raw_content=content,
+            normalized_content=content,
+            embedding_provider=embedding_provider,
+            embedding_vector=embedding_vector,
+            embedding_vector_json=embedding_vector_json,
+        )
+        session.add(block)
+        session.flush()
+        block_ids.append(block.id)
+
+    session.commit()
+    return document.id, version.id, parse_run.id, block_ids
+
+
+@contextmanager
+def _capture_sql(session):
+    executed_sql: list[str] = []
+    bind = session.get_bind()
+
+    def _listener(_conn, _cur, stmt, _params, _ctx, _em):
+        executed_sql.append(stmt)
+
+    event.listen(bind, "before_cursor_execute", _listener)
+    try:
+        yield executed_sql
+    finally:
+        event.remove(bind, "before_cursor_execute", _listener)
+
+
+def test_transient_embedding_outage_fallback_does_not_overwrite_stored_remote_embeddings(
+    monkeypatch,
+    session_factory,
+):
+    remote_vector = [0.25] * EMBEDDING_DIMENSIONS
+    remote_json = rag_service.serialize_embedding(remote_vector)
+
+    with session_factory() as session:
+        document_id, version_id, _parse_run_id, _block_ids = _seed_contract_blocks(
+            session,
+            contents=[
+                ("Liability", "The liability cap is limited to $500,000."),
+                ("Governing Law", "This agreement is governed by Delaware law."),
+            ],
+            embedding_provider="openai-compatible:gemini-embedding-2",
+            embedding_vector=remote_vector,
+            embedding_vector_json=remote_json,
+        )
+
+    monkeypatch.setattr(settings, "rag_embedding_provider", "openai_compatible")
+    monkeypatch.setattr(settings, "rag_embedding_base_url", "http://embedding.test/v1")
+    monkeypatch.setattr(settings, "rag_embedding_api_key", "embedding-key")
+    monkeypatch.setattr(settings, "rag_embedding_model", "gemini-embedding-2")
+    monkeypatch.setattr(settings, "rag_embedding_fallback_to_local_hash", True)
+    monkeypatch.setattr(
+        rag_service,
+        "_embedding_client_factory",
+        lambda timeout: httpx.Client(
+            transport=httpx.MockTransport(
+                lambda _req: httpx.Response(503, json={"error": "transient outage"})
+            ),
+            timeout=timeout,
+        ),
+    )
+
+    with session_factory() as session:
+        with _capture_sql(session) as executed_sql:
+            results = rag_service.retrieve_similar_blocks(
+                session,
+                document_id=document_id,
+                draft_id=version_id,
+                query="What is the liability cap?",
+                limit=2,
+            )
+            session.commit()
+
+    with session_factory() as session:
+        blocks = list(
+            session.scalars(
+                select(DocumentBlock)
+                .where(DocumentBlock.document_version_id == version_id)
+                .order_by(DocumentBlock.order_index)
+            )
+        )
+
+    assert results
+    assert "liability cap" in str(results[0]["content"]).lower()
+    assert [block.embedding_provider for block in blocks] == [
+        "openai-compatible:gemini-embedding-2",
+        "openai-compatible:gemini-embedding-2",
+    ]
+    assert all(block.embedding_vector == remote_vector for block in blocks)
+    assert all(block.embedding_vector_json == remote_json for block in blocks)
+    block_selects = [sql for sql in executed_sql if "FROM document_blocks" in sql]
+    assert block_selects
+    assert all("embedding_vector_json" not in sql for sql in block_selects)
+    assert all("document_blocks.embedding_vector " not in sql for sql in block_selects)
+
+
+def test_ensure_block_embeddings_batches_missing_blocks_instead_of_n_plus_1(
+    monkeypatch,
+    session_factory,
+):
+    with session_factory() as session:
+        _doc_id, version_id, _parse_run_id, _block_ids = _seed_contract_blocks(
+            session,
+            contents=[(f"Clause {idx}", f"Contract clause number {idx}.") for idx in range(1, 11)],
+            embedding_provider=None,
+            embedding_vector=None,
+            embedding_vector_json=None,
+        )
+
+    calls: list[list[str]] = []
+    original_build_payloads = rag_service.build_text_embedding_payloads
+
+    def spy_build_payloads(texts: list[str]):
+        calls.append(list(texts))
+        return original_build_payloads(texts)
+
+    monkeypatch.setattr(rag_service, "build_text_embedding_payloads", spy_build_payloads)
+
+    with session_factory() as session:
+        blocks = list(
+            session.scalars(
+                select(DocumentBlock)
+                .where(DocumentBlock.document_version_id == version_id)
+                .order_by(DocumentBlock.order_index)
+            )
+        )
+        rag_service._ensure_block_embeddings(
+            session,
+            blocks,
+            embedding_provider="local-hash",
+        )
+        session.commit()
+
+    assert len(calls) == 1
+    assert len(calls[0]) == 10
+
+    with session_factory() as session:
+        refreshed = list(
+            session.scalars(
+                select(DocumentBlock)
+                .where(DocumentBlock.document_version_id == version_id)
+                .order_by(DocumentBlock.order_index)
+            )
+        )
+    assert all(block.embedding_provider == "local-hash" for block in refreshed)
+    assert all(block.embedding_vector is not None for block in refreshed)
+    assert all(block.embedding_vector_json is not None for block in refreshed)
+
+
+def test_ensure_block_embeddings_chunks_and_checks_cancellation_between_batches(
+    monkeypatch,
+    session_factory,
+):
+    monkeypatch.setattr(settings, "rag_embedding_batch_size", 4)
+    with session_factory() as session:
+        _doc_id, version_id, _parse_run_id, _block_ids = _seed_contract_blocks(
+            session,
+            contents=[(f"Clause {idx}", f"Clause body {idx}.") for idx in range(1, 10)],
+            embedding_provider=None,
+            embedding_vector=None,
+            embedding_vector_json=None,
+        )
+
+    batch_sizes: list[int] = []
+    original_build_payloads = rag_service.build_text_embedding_payloads
+
+    def spy_build_payloads(texts: list[str]):
+        batch_sizes.append(len(texts))
+        return original_build_payloads(texts)
+
+    monkeypatch.setattr(rag_service, "build_text_embedding_payloads", spy_build_payloads)
+
+    cancel_checks = {"count": 0}
+
+    def cancel_on_second_batch() -> bool:
+        cancel_checks["count"] += 1
+        return cancel_checks["count"] >= 2
+
+    with session_factory() as session:
+        blocks = list(
+            session.scalars(
+                select(DocumentBlock)
+                .where(DocumentBlock.document_version_id == version_id)
+                .order_by(DocumentBlock.order_index)
+            )
+        )
+        with pytest.raises(rag_service.RetrievalCancelled):
+            rag_service._ensure_block_embeddings(
+                session,
+                blocks,
+                embedding_provider="local-hash",
+                should_cancel=cancel_on_second_batch,
+            )
+
+    assert batch_sizes == [4]
+
+
+def test_ensure_block_embeddings_never_overwrites_remote_with_local_hash_fallback(
+    monkeypatch,
+    session_factory,
+):
+    remote_vector = [0.5] * EMBEDDING_DIMENSIONS
+    remote_json = rag_service.serialize_embedding(remote_vector)
+
+    with session_factory() as session:
+        _doc_id, version_id, _parse_run_id, _block_ids = _seed_contract_blocks(
+            session,
+            contents=[("Liability", "Existing remote clause.")],
+            embedding_provider="openai-compatible:gemini-embedding-2",
+            embedding_vector=remote_vector,
+            embedding_vector_json=remote_json,
+        )
+
+    monkeypatch.setattr(settings, "rag_embedding_provider", "openai_compatible")
+    monkeypatch.setattr(settings, "rag_embedding_base_url", "http://embedding.test/v1")
+    monkeypatch.setattr(settings, "rag_embedding_api_key", "embedding-key")
+    monkeypatch.setattr(settings, "rag_embedding_model", "gemini-embedding-2")
+    monkeypatch.setattr(settings, "rag_embedding_fallback_to_local_hash", True)
+    monkeypatch.setattr(
+        rag_service,
+        "_embedding_client_factory",
+        lambda timeout: httpx.Client(
+            transport=httpx.MockTransport(
+                lambda _req: httpx.Response(500, json={"error": "outage"})
+            ),
+            timeout=timeout,
+        ),
+    )
+
+    with session_factory() as session:
+        blocks = list(
+            session.scalars(
+                select(DocumentBlock).where(DocumentBlock.document_version_id == version_id)
+            )
+        )
+        rag_service._ensure_block_embeddings(
+            session,
+            blocks,
+            embedding_provider="local-hash",
+        )
+        rag_service._ensure_block_embeddings(
+            session,
+            blocks,
+            embedding_provider="openai-compatible:gemini-embedding-2",
+        )
+        session.commit()
+
+    with session_factory() as session:
+        stored = session.scalar(
+            select(DocumentBlock).where(DocumentBlock.document_version_id == version_id)
+        )
+    assert stored is not None
+    assert stored.embedding_provider == "openai-compatible:gemini-embedding-2"
+    assert stored.embedding_vector == remote_vector
+    assert stored.embedding_vector_json == remote_json
+
+
+def test_cosine_similarity_normalizes_unnormalized_vectors():
+    assert rag_service.cosine_similarity([2.0, 0.0], [3.0, 0.0]) == pytest.approx(1.0)
+    assert rag_service.cosine_similarity([0.0, 0.0], [3.0, 0.0]) == 0.0
+
+
+def test_postgres_retrieve_similar_blocks_compiles_halfvec_distance_filter():
+    captured_queries = []
+
+    class FakeResult:
+        def all(self):
+            return []
+
+    class FakePostgresSession:
+        def execute(self, statement):
+            captured_queries.append(statement)
+            return FakeResult()
+
+    results = rag_service._retrieve_similar_blocks_postgres(
+        FakePostgresSession(),
+        parse_run_id=42,
+        embedding_provider="openai-compatible:gemini-embedding-2",
+        query_embedding=[0.1] * EMBEDDING_DIMENSIONS,
+        limit=5,
+        exclude_block_ids={99},
+    )
+
+    assert results == []
+    assert len(captured_queries) == 1
+    compiled = str(captured_queries[0].compile(dialect=postgresql.dialect()))
+    select_part, where_part = compiled.split("FROM document_blocks", maxsplit=1)
+    assert "<=>" in compiled
+    assert "document_blocks.embedding_vector <=>" in select_part
+    assert "embedding_vector_json" not in select_part
+    assert "< %(" in where_part
+    assert "NOT IN" in where_part
+
+
+def test_postgres_retrieve_similar_blocks_uses_lightweight_id_check_and_skips_json(
+    monkeypatch,
+    session_factory,
+):
+    remote_vector = [0.2] * EMBEDDING_DIMENSIONS
+    with session_factory() as session:
+        document_id, version_id, parse_run_id, block_ids = _seed_contract_blocks(
+            session,
+            contents=[
+                ("Liability", "Existing postgres block without json."),
+                ("Term", "Second postgres block needing embedding."),
+            ],
+            embedding_provider="openai-compatible:gemini-embedding-2",
+            embedding_vector=remote_vector,
+            embedding_vector_json=None,
+        )
+        second_block = session.get(DocumentBlock, block_ids[1])
+        second_block.embedding_vector = None
+        second_block.embedding_provider = None
+        session.commit()
+
+    monkeypatch.setattr(settings, "rag_embedding_provider", "openai_compatible")
+    monkeypatch.setattr(settings, "rag_embedding_base_url", "http://embedding.test/v1")
+    monkeypatch.setattr(settings, "rag_embedding_api_key", "embedding-key")
+    monkeypatch.setattr(settings, "rag_embedding_model", "gemini-embedding-2")
+    monkeypatch.setattr(rag_service, "_session_uses_postgres", lambda _session: True)
+
+    embedded_batches: list[list[str]] = []
+
+    def fake_payloads(texts: list[str]):
+        embedded_batches.append(list(texts))
+        return [
+            (
+                "openai-compatible:gemini-embedding-2",
+                [0.4] * EMBEDDING_DIMENSIONS,
+                rag_service.serialize_embedding([0.4] * EMBEDDING_DIMENSIONS),
+            )
+            for _ in texts
+        ]
+
+    monkeypatch.setattr(rag_service, "build_text_embedding_payloads", fake_payloads)
+
+    postgres_calls = []
+
+    def fake_pg_retrieve(
+        _session,
+        *,
+        parse_run_id: int,
+        embedding_provider: str,
+        query_embedding: list[float],
+        limit: int,
+        exclude_block_ids: set[int],
+    ):
+        postgres_calls.append((parse_run_id, embedding_provider, limit, exclude_block_ids))
+        return [{"block_id": block_ids[0], "content": "ok", "score": 0.9}]
+
+    monkeypatch.setattr(rag_service, "_retrieve_similar_blocks_postgres", fake_pg_retrieve)
+
+    with session_factory() as session:
+        with _capture_sql(session) as first_call_sql:
+            results = rag_service.retrieve_similar_blocks(
+                session,
+                document_id=document_id,
+                draft_id=version_id,
+                query="liability",
+                limit=3,
+                query_embedding_payload=("openai-compatible:gemini-embedding-2", remote_vector),
+            )
+            session.commit()
+
+    first_block_selects = [sql for sql in first_call_sql if "FROM document_blocks" in sql]
+    assert len(first_block_selects) == 2
+    assert "SELECT document_blocks.id" in first_block_selects[0]
+    assert "embedding_vector_json" not in first_block_selects[1]
+    assert "document_blocks.embedding_vector " not in first_block_selects[1]
+
+    assert results == [{"block_id": block_ids[0], "content": "ok", "score": 0.9}]
+    assert len(embedded_batches) == 1
+    assert len(embedded_batches[0]) == 1
+    assert "Second postgres block" in embedded_batches[0][0]
+    assert postgres_calls == [(parse_run_id, "openai-compatible:gemini-embedding-2", 3, set())]
+
+    with session_factory() as session:
+        updated_second = session.get(DocumentBlock, block_ids[1])
+        assert updated_second is not None
+        assert updated_second.embedding_provider == "openai-compatible:gemini-embedding-2"
+        assert updated_second.embedding_vector == [0.4] * EMBEDDING_DIMENSIONS
+        assert updated_second.embedding_vector_json is None
+
+    with session_factory() as session:
+        with _capture_sql(session) as executed_sql:
+            rag_service.retrieve_similar_blocks(
+                session,
+                document_id=document_id,
+                draft_id=version_id,
+                query="liability",
+                limit=3,
+                query_embedding_payload=("openai-compatible:gemini-embedding-2", remote_vector),
+            )
+
+    block_selects = [sql for sql in executed_sql if "FROM document_blocks" in sql]
+    assert len(block_selects) == 1
+    assert "SELECT document_blocks.id" in block_selects[0]
+    assert "raw_content" not in block_selects[0]
+
+
+def test_document_parser_omits_embedding_vector_json_on_postgres(
+    monkeypatch,
+    session_factory,
+    tmp_path,
+):
+    file_path = tmp_path / "pg-parse.docx"
+    file_path.write_bytes(
+        _build_docx(
+            [
+                ("Liability", "Heading 1"),
+                ("The liability cap is limited to $500,000.", None),
+            ]
+        )
+    )
+    with session_factory() as session:
+        project = Project(name="PG Parser", description="Test")
+        session.add(project)
+        session.flush()
+        document = Document(project_id=project.id, title="PG Doc", document_type="CONTRACT")
+        session.add(document)
+        session.flush()
+        version = DocumentVersion(
+            document_id=document.id,
+            version_label="v1.0",
+            file_name="pg-parse.docx",
+            file_path=str(file_path),
+            parse_status="pending",
+        )
+        session.add(version)
+        session.commit()
+        version_id = version.id
+
+    monkeypatch.setattr(rag_service, "_session_uses_postgres", lambda _session: True)
+
+    with session_factory() as session:
+        version = session.get(DocumentVersion, version_id)
+        parsed = document_parser.parse_document_version(session, version)
+        blocks = list(
+            session.scalars(
+                select(DocumentBlock)
+                .where(DocumentBlock.parse_run_id == parsed.active_parse_run_id)
+                .order_by(DocumentBlock.order_index)
+            )
+        )
+
+    assert blocks
+    assert all(block.embedding_provider == "local-hash" for block in blocks)
+    assert all(block.embedding_vector is not None for block in blocks)
+    assert all(block.embedding_vector_json is None for block in blocks)

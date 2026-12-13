@@ -87,6 +87,16 @@ class ContractChatAnswer:
     provider_used: str
 
 
+@dataclass(slots=True)
+class PreparedChatAnswer:
+    ready_answer: ContractChatAnswer | None = None
+    llm_payload: dict[str, object] | None = None
+    citations: list[dict[str, object]] | None = None
+    fallback_content: str | None = None
+    fallback_provider: str = "local-rag"
+    context_label: str = "Contract chat"
+
+
 class ChatGenerationCancelled(Exception):
     pass
 
@@ -201,14 +211,15 @@ def create_chat_exchange(
     }
 
 
-def generate_chat_answer(
+def prepare_chat_answer(
     session: Session,
     *,
     contract: Document,
     chat_session: ChatSession,
     query: str,
     should_cancel: Callable[[], bool] | None = None,
-) -> ContractChatAnswer:
+) -> PreparedChatAnswer:
+    """Run DB validation, memory/metadata checks, and RAG/compare retrieval before LLM synthesis."""
     _raise_if_cancelled(should_cancel)
     _ensure_chat_session_belongs_to_contract(contract, chat_session)
     ensure_chat_session_draft_is_parsed(session, chat_session)
@@ -221,7 +232,7 @@ def generate_chat_answer(
     )
     if memory_answer is not None:
         _raise_if_cancelled(should_cancel)
-        return memory_answer
+        return PreparedChatAnswer(ready_answer=memory_answer)
 
     metadata_answer = _build_contract_metadata_answer(
         session,
@@ -231,19 +242,19 @@ def generate_chat_answer(
     )
     if metadata_answer is not None:
         _raise_if_cancelled(should_cancel)
-        return metadata_answer
+        return PreparedChatAnswer(ready_answer=metadata_answer)
 
     if chat_session.compare_run_id is not None:
-        compare_answer = _build_compare_run_answer(
+        prepared_compare = _prepare_compare_run_answer(
             session,
             contract=contract,
             chat_session=chat_session,
             query=query,
             should_cancel=should_cancel,
         )
-        if compare_answer is not None:
+        if prepared_compare is not None:
             _raise_if_cancelled(should_cancel)
-            return compare_answer
+            return prepared_compare
 
     _raise_if_cancelled(should_cancel)
     try:
@@ -262,22 +273,85 @@ def generate_chat_answer(
 
     if context_blocks:
         _raise_if_cancelled(should_cancel)
-        return _build_grounded_rag_answer(
+        return _prepare_grounded_rag_answer(
             session,
             contract=contract,
             chat_session=chat_session,
             query=query,
             context_blocks=context_blocks,
-            should_cancel=should_cancel,
         )
-    else:
-        answer_text = "I couldn't find a relevant answer in the current contract draft. Try rephrasing your question."
+
+    return PreparedChatAnswer(
+        ready_answer=ContractChatAnswer(
+            content="I couldn't find a relevant answer in the current contract draft. Try rephrasing your question.",
+            citations=[],
+            provider_used="local-rag",
+        )
+    )
+
+
+def synthesize_prepared_chat_answer(
+    prepared: PreparedChatAnswer,
+    *,
+    should_cancel: Callable[[], bool] | None = None,
+) -> ContractChatAnswer:
+    """Run external LLM synthesis for a prepared payload without holding a DB session."""
+    _raise_if_cancelled(should_cancel)
+    if prepared.ready_answer is not None:
+        return prepared.ready_answer
+
+    citations = prepared.citations or []
+    fallback_content = prepared.fallback_content or ""
+    if prepared.llm_payload is not None:
+        try:
+            _raise_if_cancelled(should_cancel)
+            generated = get_llm_adapter().generate_contract_chat_answer(
+                prepared.llm_payload,
+                should_cancel=should_cancel,
+            )
+            _raise_if_cancelled(should_cancel)
+        except ProviderRequestCancelled as exc:
+            raise ChatGenerationCancelled() from exc
+        except Exception:
+            logger.exception(
+                "%s LLM synthesis failed unexpectedly; falling back to %s.",
+                prepared.context_label,
+                prepared.fallback_provider,
+            )
+        else:
+            if not generated.error_message and generated.content.strip():
+                return ContractChatAnswer(
+                    content=generated.content.strip(),
+                    citations=citations,
+                    provider_used=f"{generated.provider_used}:contract-chat",
+                )
 
     return ContractChatAnswer(
-        content=answer_text,
-        citations=_serialize_citations(context_blocks),
-        provider_used="local-rag",
+        content=fallback_content,
+        citations=citations,
+        provider_used=prepared.fallback_provider,
     )
+
+
+def generate_chat_answer(
+    session: Session,
+    *,
+    contract: Document,
+    chat_session: ChatSession,
+    query: str,
+    should_cancel: Callable[[], bool] | None = None,
+) -> ContractChatAnswer:
+    prepared = prepare_chat_answer(
+        session,
+        contract=contract,
+        chat_session=chat_session,
+        query=query,
+        should_cancel=should_cancel,
+    )
+    return synthesize_prepared_chat_answer(prepared, should_cancel=should_cancel)
+
+
+_DEFAULT_GENERATE_CHAT_ANSWER = generate_chat_answer
 
 
 def persist_chat_exchange(
@@ -442,14 +516,14 @@ def _build_session_memory_answer(
     return None
 
 
-def _build_compare_run_answer(
+def _prepare_compare_run_answer(
     session: Session,
     *,
     contract: Document,
     chat_session: ChatSession,
     query: str,
     should_cancel: Callable[[], bool] | None = None,
-) -> ContractChatAnswer | None:
+) -> PreparedChatAnswer | None:
     _raise_if_cancelled(should_cancel)
     compare_run = session.scalar(
         select(CompareRun)
@@ -474,13 +548,15 @@ def _build_compare_run_answer(
         )
     )
     if not change_items:
-        return ContractChatAnswer(
-            content=(
-                "No changes were found between these two versions. "
-                "The documents appear to be identical."
-            ),
-            citations=[],
-            provider_used="local-compare",
+        return PreparedChatAnswer(
+            ready_answer=ContractChatAnswer(
+                content=(
+                    "No changes were found between these two versions. "
+                    "The documents appear to be identical."
+                ),
+                citations=[],
+                provider_used="local-compare",
+            )
         )
 
     selected = _select_compare_change_items(query, change_items, limit=_CHAT_CONTEXT_LIMIT)
@@ -488,17 +564,24 @@ def _build_compare_run_answer(
         if _is_compare_overview_query(query):
             selected = change_items[:_CHAT_CONTEXT_LIMIT]
         else:
-            return ContractChatAnswer(
-                content="The comparison doesn't contain enough information to answer that question. Try asking about specific clauses.",
-                citations=[],
-                provider_used="local-compare",
+            return PreparedChatAnswer(
+                ready_answer=ContractChatAnswer(
+                    content="The comparison doesn't contain enough information to answer that question. Try asking about specific clauses.",
+                    citations=[],
+                    provider_used="local-compare",
+                )
             )
 
     source_label = compare_run.source_version.version_label
     target_label = compare_run.target_version.version_label
     citations = _serialize_compare_citations(selected, compare_run_id=compare_run.id)
+    fallback_content = _build_local_compare_answer_text(
+        source_label=source_label,
+        target_label=target_label,
+        selected=selected,
+    )
     if settings.contract_chat_llm_enabled and citations:
-        llm_answer = _try_generate_llm_compare_answer(
+        payload = _build_compare_chat_llm_payload(
             session,
             contract=contract,
             chat_session=chat_session,
@@ -506,15 +589,30 @@ def _build_compare_run_answer(
             query=query,
             change_items=selected,
             citations=citations,
-            should_cancel=should_cancel,
         )
-        if llm_answer is not None:
-            return ContractChatAnswer(
-                content=llm_answer["content"],
-                citations=citations,
-                provider_used=llm_answer["provider_used"],
-            )
+        return PreparedChatAnswer(
+            llm_payload=payload,
+            citations=citations,
+            fallback_content=fallback_content,
+            fallback_provider="local-compare",
+            context_label="Compare Q&A",
+        )
 
+    return PreparedChatAnswer(
+        ready_answer=ContractChatAnswer(
+            content=fallback_content,
+            citations=citations,
+            provider_used="local-compare",
+        )
+    )
+
+
+def _build_local_compare_answer_text(
+    *,
+    source_label: str,
+    target_label: str,
+    selected: list[ChangeItem],
+) -> str:
     lines = [
         f"Here are the key changes between {source_label} and {target_label}:\n",
     ]
@@ -543,53 +641,7 @@ def _build_compare_run_answer(
             lines.append(f"This change is currently {status_label}.")
         lines.append("")
 
-    return ContractChatAnswer(
-        content="\n".join(lines).strip(),
-        citations=citations,
-        provider_used="local-compare",
-    )
-
-
-def _try_generate_llm_compare_answer(
-    session: Session,
-    *,
-    contract: Document,
-    chat_session: ChatSession,
-    compare_run: CompareRun,
-    query: str,
-    change_items: list[ChangeItem],
-    citations: list[dict[str, object]],
-    should_cancel: Callable[[], bool] | None = None,
-) -> dict[str, str] | None:
-    _raise_if_cancelled(should_cancel)
-    payload = _build_compare_chat_llm_payload(
-        session,
-        contract=contract,
-        chat_session=chat_session,
-        compare_run=compare_run,
-        query=query,
-        change_items=change_items,
-        citations=citations,
-    )
-    try:
-        _raise_if_cancelled(should_cancel)
-        generated = get_llm_adapter().generate_contract_chat_answer(
-            payload,
-            should_cancel=should_cancel,
-        )
-        _raise_if_cancelled(should_cancel)
-    except ProviderRequestCancelled as exc:
-        raise ChatGenerationCancelled() from exc
-    except Exception:
-        logger.exception("Compare Q&A LLM synthesis failed unexpectedly; falling back to local compare answer.")
-        return None
-
-    if generated.error_message or not generated.content.strip():
-        return None
-    return {
-        "content": generated.content.strip(),
-        "provider_used": f"{generated.provider_used}:contract-chat",
-    }
+    return "\n".join(lines).strip()
 
 
 def _build_compare_chat_llm_payload(
@@ -925,76 +977,39 @@ def _normalize_query_for_intent(query: str) -> str:
     return re.sub(r"\s+", " ", normalized).strip()
 
 
-def _build_grounded_rag_answer(
+def _prepare_grounded_rag_answer(
     session: Session,
     *,
     contract: Document,
     chat_session: ChatSession,
     query: str,
     context_blocks: list[dict[str, object]],
-    should_cancel: Callable[[], bool] | None = None,
-) -> ContractChatAnswer:
+) -> PreparedChatAnswer:
     citations = _serialize_citations(context_blocks)
-    _raise_if_cancelled(should_cancel)
+    fallback_content = _build_extractive_answer(context_blocks)
     if settings.contract_chat_llm_enabled:
-        llm_answer = _try_generate_llm_grounded_answer(
+        payload = _build_contract_chat_llm_payload(
             session,
             contract=contract,
             chat_session=chat_session,
             query=query,
             context_blocks=context_blocks,
-            should_cancel=should_cancel,
         )
-        if llm_answer is not None:
-            return ContractChatAnswer(
-                content=llm_answer["content"],
-                citations=citations,
-                provider_used=llm_answer["provider_used"],
-            )
-
-    return ContractChatAnswer(
-        content=_build_extractive_answer(context_blocks),
-        citations=citations,
-        provider_used="local-rag",
-    )
-
-
-def _try_generate_llm_grounded_answer(
-    session: Session,
-    *,
-    contract: Document,
-    chat_session: ChatSession,
-    query: str,
-    context_blocks: list[dict[str, object]],
-    should_cancel: Callable[[], bool] | None = None,
-) -> dict[str, str] | None:
-    _raise_if_cancelled(should_cancel)
-    payload = _build_contract_chat_llm_payload(
-        session,
-        contract=contract,
-        chat_session=chat_session,
-        query=query,
-        context_blocks=context_blocks,
-    )
-    try:
-        _raise_if_cancelled(should_cancel)
-        generated = get_llm_adapter().generate_contract_chat_answer(
-            payload,
-            should_cancel=should_cancel,
+        return PreparedChatAnswer(
+            llm_payload=payload,
+            citations=citations,
+            fallback_content=fallback_content,
+            fallback_provider="local-rag",
+            context_label="Contract chat",
         )
-        _raise_if_cancelled(should_cancel)
-    except ProviderRequestCancelled as exc:
-        raise ChatGenerationCancelled() from exc
-    except Exception:
-        logger.exception("Contract chat LLM synthesis failed unexpectedly; falling back to local RAG.")
-        return None
 
-    if generated.error_message or not generated.content.strip():
-        return None
-    return {
-        "content": generated.content.strip(),
-        "provider_used": f"{generated.provider_used}:contract-chat",
-    }
+    return PreparedChatAnswer(
+        ready_answer=ContractChatAnswer(
+            content=fallback_content,
+            citations=citations,
+            provider_used="local-rag",
+        )
+    )
 
 
 def _build_contract_chat_llm_payload(

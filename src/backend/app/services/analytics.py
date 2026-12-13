@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from sqlalchemy import case, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy.orm import Session, aliased
 
 from app.models import (
     AIReviewDraft,
@@ -13,16 +13,38 @@ from app.models import (
     DocumentVersion,
 )
 
+_PARSED_STATUSES = ("parsed", "parsed_with_warnings")
+_COMPLETED_COMPARE_STATUSES = ("completed", "completed_with_warnings")
+
+
+def _current_compare_run_ids_query(project_id: int):
+    """Return a subquery selecting latest non-stale completed compare run IDs per version pair."""
+    source_version = aliased(DocumentVersion)
+    target_version = aliased(DocumentVersion)
+
+    return (
+        select(func.max(CompareRun.id))
+        .join(source_version, CompareRun.source_version_id == source_version.id)
+        .join(target_version, CompareRun.target_version_id == target_version.id)
+        .join(Document, source_version.document_id == Document.id)
+        .where(
+            Document.project_id == project_id,
+            CompareRun.compare_status.in_(_COMPLETED_COMPARE_STATUSES),
+            source_version.active_parse_run_id.is_not(None),
+            source_version.parse_status.in_(_PARSED_STATUSES),
+            target_version.active_parse_run_id.is_not(None),
+            target_version.parse_status.in_(_PARSED_STATUSES),
+            CompareRun.source_parse_run_id == source_version.active_parse_run_id,
+            CompareRun.target_parse_run_id == target_version.active_parse_run_id,
+        )
+        .group_by(CompareRun.source_version_id, CompareRun.target_version_id)
+    )
+
 
 def get_project_analytics(session: Session, project_id: int) -> dict:
-    """Return aggregated analytics for all compare runs in a project."""
+    """Return aggregated analytics for current active compare runs in a project."""
 
-    compare_run_ids = (
-        select(CompareRun.id)
-        .join(DocumentVersion, CompareRun.source_version_id == DocumentVersion.id)
-        .join(Document, DocumentVersion.document_id == Document.id)
-        .where(Document.project_id == project_id)
-    )
+    current_compare_run_ids = _current_compare_run_ids_query(project_id)
 
     # Change type distribution.
     change_type_rows = session.execute(
@@ -30,7 +52,7 @@ def get_project_analytics(session: Session, project_id: int) -> dict:
             ChangeItem.change_type,
             func.count(ChangeItem.id).label("count"),
         )
-        .where(ChangeItem.compare_run_id.in_(compare_run_ids))
+        .where(ChangeItem.compare_run_id.in_(current_compare_run_ids))
         .group_by(ChangeItem.change_type)
     ).all()
 
@@ -45,7 +67,7 @@ def get_project_analytics(session: Session, project_id: int) -> dict:
             ChangeItem.review_status,
             func.count(ChangeItem.id).label("count"),
         )
-        .where(ChangeItem.compare_run_id.in_(compare_run_ids))
+        .where(ChangeItem.compare_run_id.in_(current_compare_run_ids))
         .group_by(ChangeItem.review_status)
     ).all()
 
@@ -61,7 +83,7 @@ def get_project_analytics(session: Session, project_id: int) -> dict:
             func.count(AIReviewDraft.id).label("count"),
         )
         .join(ChangeItem, AIReviewDraft.change_item_id == ChangeItem.id)
-        .where(ChangeItem.compare_run_id.in_(compare_run_ids))
+        .where(ChangeItem.compare_run_id.in_(current_compare_run_ids))
         .group_by(AIReviewDraft.generation_status)
     ).all()
 
@@ -70,7 +92,7 @@ def get_project_analytics(session: Session, project_id: int) -> dict:
         if row.generation_status in ai_generation_counts:
             ai_generation_counts[row.generation_status] = row.count
 
-    # Risk level distribution.
+    # Risk level distribution (generated drafts only, case-insensitive accumulation).
     risk_rows = session.execute(
         select(
             AIReviewDraft.risk_level,
@@ -78,7 +100,8 @@ def get_project_analytics(session: Session, project_id: int) -> dict:
         )
         .join(ChangeItem, AIReviewDraft.change_item_id == ChangeItem.id)
         .where(
-            ChangeItem.compare_run_id.in_(compare_run_ids),
+            ChangeItem.compare_run_id.in_(current_compare_run_ids),
+            AIReviewDraft.generation_status == "generated",
             AIReviewDraft.risk_level.isnot(None),
         )
         .group_by(AIReviewDraft.risk_level)
@@ -86,23 +109,36 @@ def get_project_analytics(session: Session, project_id: int) -> dict:
 
     risk_counts = {"low": 0, "medium": 0, "high": 0}
     for row in risk_rows:
-        if row.risk_level and row.risk_level.lower() in risk_counts:
-            risk_counts[row.risk_level.lower()] = row.count
+        normalized_risk = row.risk_level.strip().lower() if row.risk_level else ""
+        if normalized_risk in risk_counts:
+            risk_counts[normalized_risk] += row.count
 
     # AI accuracy (recommended vs actual).
+    # AI only recommends "open" or "in_review", so an "in_review" recommendation
+    # counts as accurate when the human has progressed the item to "in_review" or "resolved".
+    recommended_status = func.lower(AIReviewDraft.recommended_review_status)
     accuracy_row = session.execute(
         select(
             func.count(AIReviewDraft.id).label("total"),
             func.sum(
                 case(
-                    (AIReviewDraft.recommended_review_status == ChangeItem.review_status, 1),
+                    (
+                        or_(
+                            recommended_status == ChangeItem.review_status,
+                            and_(
+                                ChangeItem.review_status == "resolved",
+                                recommended_status == "in_review",
+                            ),
+                        ),
+                        1,
+                    ),
                     else_=0,
                 )
             ).label("matched"),
         )
         .join(ChangeItem, AIReviewDraft.change_item_id == ChangeItem.id)
         .where(
-            ChangeItem.compare_run_id.in_(compare_run_ids),
+            ChangeItem.compare_run_id.in_(current_compare_run_ids),
             AIReviewDraft.generation_status == "generated",
             AIReviewDraft.recommended_review_status.isnot(None),
             ChangeItem.review_status != "open",  # only count reviewed items
@@ -118,13 +154,17 @@ def get_project_analytics(session: Session, project_id: int) -> dict:
         select(func.avg(AIReviewDraft.confidence).label("avg_confidence"))
         .join(ChangeItem, AIReviewDraft.change_item_id == ChangeItem.id)
         .where(
-            ChangeItem.compare_run_id.in_(compare_run_ids),
+            ChangeItem.compare_run_id.in_(current_compare_run_ids),
             AIReviewDraft.generation_status == "generated",
             AIReviewDraft.confidence.isnot(None),
         )
     ).one_or_none()
 
-    avg_confidence = round(float(avg_confidence_row.avg_confidence), 2) if avg_confidence_row and avg_confidence_row.avg_confidence else None
+    avg_confidence = (
+        round(float(avg_confidence_row.avg_confidence), 2)
+        if avg_confidence_row is not None and avg_confidence_row.avg_confidence is not None
+        else None
+    )
 
     # Compare run stats.
     compare_run_rows = session.execute(
@@ -132,9 +172,7 @@ def get_project_analytics(session: Session, project_id: int) -> dict:
             CompareRun.compare_status,
             func.count(CompareRun.id).label("count"),
         )
-        .join(DocumentVersion, CompareRun.source_version_id == DocumentVersion.id)
-        .join(Document, DocumentVersion.document_id == Document.id)
-        .where(Document.project_id == project_id)
+        .where(CompareRun.id.in_(current_compare_run_ids))
         .group_by(CompareRun.compare_status)
     ).all()
 
@@ -152,10 +190,17 @@ def get_project_analytics(session: Session, project_id: int) -> dict:
             func.sum(case((ChangeItem.review_status == "resolved", 1), else_=0)).label("resolved"),
         )
         .outerjoin(DocumentVersion, Document.id == DocumentVersion.document_id)
-        .outerjoin(CompareRun, CompareRun.source_version_id == DocumentVersion.id)
+        .outerjoin(
+            CompareRun,
+            and_(
+                CompareRun.source_version_id == DocumentVersion.id,
+                CompareRun.id.in_(current_compare_run_ids),
+            ),
+        )
         .outerjoin(ChangeItem, ChangeItem.compare_run_id == CompareRun.id)
         .where(Document.project_id == project_id)
         .group_by(Document.id, Document.title)
+        .order_by(Document.id)
     ).all()
 
     per_document = [

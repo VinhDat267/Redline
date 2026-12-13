@@ -12,8 +12,16 @@ class AIReviewDraft(Base):
     __table_args__ = (UniqueConstraint("change_item_id", name="uq_change_item_ai_review_draft"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    change_item_id: Mapped[int] = mapped_column(ForeignKey("change_items.id"), nullable=False, index=True)
-    suggested_assignee_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    change_item_id: Mapped[int] = mapped_column(
+        ForeignKey("change_items.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    suggested_assignee_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     recommended_review_status: Mapped[str | None] = mapped_column(String(50), nullable=True)
     explanation: Mapped[str] = mapped_column(Text, nullable=False)
     risk_level: Mapped[str | None] = mapped_column(String(50), nullable=True)

@@ -119,7 +119,12 @@ export function buildCompareRunLabel(compareRun) {
 }
 
 export function buildCompareRunPath(compareRunId, suffix = "", changeItemId = null) {
-  const encodedRunId = encodeId(compareRunId);
+  const normalizedRunId = normalizeId(compareRunId);
+  if (!normalizedRunId) {
+    return "/compare";
+  }
+
+  const encodedRunId = encodeId(normalizedRunId);
   const basePath = `/compare-runs/${encodedRunId}${suffix}`;
   const normalizedChangeItemId = normalizeId(changeItemId);
 

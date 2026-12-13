@@ -16,24 +16,29 @@ class Project(TimestampMixin, Base):
         "ProjectMember",
         back_populates="project",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     invitations = relationship(
         "ProjectInvitation",
         back_populates="project",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     documents = relationship(
         "Document",
         back_populates="project",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     test_cases = relationship(
         "TestCase",
         back_populates="project",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     activity_logs = relationship(
         "ActivityLog",
         back_populates="project",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )

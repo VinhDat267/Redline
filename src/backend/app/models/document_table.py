@@ -12,17 +12,17 @@ class DocumentTable(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     document_version_id: Mapped[int] = mapped_column(
-        ForeignKey("document_versions.id"),
+        ForeignKey("document_versions.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
     parse_run_id: Mapped[int] = mapped_column(
-        ForeignKey("document_parse_runs.id"),
+        ForeignKey("document_parse_runs.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
     surface_id: Mapped[int] = mapped_column(
-        ForeignKey("document_surfaces.id"),
+        ForeignKey("document_surfaces.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
@@ -40,9 +40,11 @@ class DocumentTable(Base):
         "DocumentTableColumn",
         back_populates="table",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     rows = relationship(
         "DocumentTableRow",
         back_populates="table",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )

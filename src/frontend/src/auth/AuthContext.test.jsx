@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -86,6 +87,7 @@ describe("AuthProvider session security", () => {
 
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     window.localStorage.clear();
     window.sessionStorage.clear();
@@ -116,6 +118,94 @@ describe("AuthProvider session security", () => {
       })
     );
     expect(fetch.mock.calls[0][1].headers.Authorization).toBeUndefined();
+  });
+
+  test("clears stored session when /auth/me fails with 403 Forbidden", async () => {
+    window.sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(storedSession));
+    fetch.mockResolvedValueOnce(jsonResponse({ detail: "Forbidden" }, 403));
+
+    render(
+      <AuthProvider>
+        <AuthProbe />
+      </AuthProvider>
+    );
+
+    expect(screen.getByTestId("auth-state")).toHaveTextContent("checking:signed-out");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("auth-state")).toHaveTextContent("ready:signed-out");
+    });
+
+    expect(window.sessionStorage.getItem(AUTH_STORAGE_KEY)).toBeNull();
+    expect(window.localStorage.getItem(AUTH_STORAGE_KEY)).toBeNull();
+  });
+
+  test("preserves stored session when /auth/me fails with HTTP 502", async () => {
+    window.sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(storedSession));
+    fetch.mockImplementation((input) => {
+      const url = String(input);
+      if (url.includes("/api/v1/auth/me")) {
+        return Promise.resolve(jsonResponse({ detail: "Bad Gateway" }, 502));
+      }
+      if (url.includes("/api/v1/auth/my-invitations")) {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      return Promise.resolve(jsonResponse({}));
+    });
+
+    render(
+      <AuthProvider>
+        <AuthProbe />
+      </AuthProvider>
+    );
+
+    expect(screen.getByTestId("auth-state")).toHaveTextContent("checking:signed-out");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("auth-state")).toHaveTextContent("ready:signed-in");
+    });
+
+    expect(screen.getByTestId("user-email")).toHaveTextContent("reviewer@example.com");
+    expect(JSON.parse(window.sessionStorage.getItem(AUTH_STORAGE_KEY))).toMatchObject({
+      csrf_token: "stale-csrf-token",
+      user: {
+        email: "reviewer@example.com"
+      }
+    });
+  });
+
+  test("preserves stored session when /auth/me fails with a network error (status 0)", async () => {
+    window.sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(storedSession));
+    fetch.mockImplementation((input) => {
+      const url = String(input);
+      if (url.includes("/api/v1/auth/me")) {
+        return Promise.reject(new TypeError("Failed to fetch"));
+      }
+      if (url.includes("/api/v1/auth/my-invitations")) {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      return Promise.resolve(jsonResponse({}));
+    });
+
+    render(
+      <AuthProvider>
+        <AuthProbe />
+      </AuthProvider>
+    );
+
+    expect(screen.getByTestId("auth-state")).toHaveTextContent("checking:signed-out");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("auth-state")).toHaveTextContent("ready:signed-in");
+    });
+
+    expect(screen.getByTestId("user-email")).toHaveTextContent("reviewer@example.com");
+    expect(JSON.parse(window.sessionStorage.getItem(AUTH_STORAGE_KEY))).toMatchObject({
+      csrf_token: "stale-csrf-token",
+      user: {
+        email: "reviewer@example.com"
+      }
+    });
   });
 
   test("refreshes user details when a stored session is accepted", async () => {
@@ -426,5 +516,295 @@ describe("AuthProvider session security", () => {
     // Session storage updated
     const stored = JSON.parse(window.sessionStorage.getItem(AUTH_STORAGE_KEY));
     expect(stored.user.avatar_url).toBeNull();
+  });
+
+  test("clears liveInvitations and cached contract chat partials on logout and session switch", async () => {
+    function SessionIsolationProbe() {
+      const { isAuthenticated, login, logout, pendingProjectInvitations, user } = useAuth();
+
+      return (
+        <div>
+          <output data-testid="probe-auth">{isAuthenticated ? `in:${user?.id}` : "out"}</output>
+          <output data-testid="probe-invites">{JSON.stringify(pendingProjectInvitations)}</output>
+          <button
+            type="button"
+            onClick={() => login({ email: "user-a@example.com", password: "secret" })}
+          >
+            Login User A
+          </button>
+          <button
+            type="button"
+            onClick={() => login({ email: "user-b@example.com", password: "secret" })}
+          >
+            Login User B
+          </button>
+          <button type="button" onClick={logout}>
+            Logout Probe
+          </button>
+        </div>
+      );
+    }
+
+    let activeEmail = null;
+    let userBInvitesResolve;
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+
+      if (url.includes("/api/v1/auth/login") && method === "POST") {
+        const body = JSON.parse(init.body || "{}");
+        activeEmail = body.email;
+        if (body.email === "user-a@example.com") {
+          return Promise.resolve(
+            jsonResponse({
+              data: {
+                csrf_token: "csrf-user-a",
+                user: { id: 1, email: "user-a@example.com", display_name: "User A", is_active: true },
+                pending_project_invitations: []
+              }
+            })
+          );
+        }
+        return Promise.resolve(
+          jsonResponse({
+            data: {
+              csrf_token: "csrf-user-b",
+              user: { id: 2, email: "user-b@example.com", display_name: "User B", is_active: true },
+              pending_project_invitations: []
+            }
+          })
+        );
+      }
+
+      if (url.includes("/api/v1/auth/my-invitations") && method === "GET") {
+        if (activeEmail === "user-a@example.com") {
+          return Promise.resolve(
+            jsonResponse({
+              data: [
+                { id: 99, project_id: 50, project_name: "Secret Project A", role: "reviewer" }
+              ]
+            })
+          );
+        }
+        return new Promise((resolve) => {
+          userBInvitesResolve = resolve;
+        });
+      }
+
+      if (url.includes("/api/v1/auth/logout") && method === "POST") {
+        return Promise.resolve(jsonResponse({ ok: true }));
+      }
+
+      return Promise.reject(new Error(`Unhandled request: ${url} ${method}`));
+    });
+
+    render(
+      <AuthProvider>
+        <SessionIsolationProbe />
+      </AuthProvider>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /login user a/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("probe-auth")).toHaveTextContent("in:1");
+      expect(screen.getByTestId("probe-invites")).toHaveTextContent("Secret Project A");
+    });
+
+    window.localStorage.setItem("redline.contractChat.partial.1.2", "Confidential clause text");
+    window.sessionStorage.setItem("redline.contractChat.partial.1.10.2", "Confidential session text");
+
+    fireEvent.click(screen.getByRole("button", { name: /logout probe/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("probe-auth")).toHaveTextContent("out");
+    });
+
+    expect(screen.getByTestId("probe-invites")).not.toHaveTextContent("Secret Project A");
+    expect(window.localStorage.getItem("redline.contractChat.partial.1.2")).toBeNull();
+    expect(window.sessionStorage.getItem("redline.contractChat.partial.1.10.2")).toBeNull();
+
+    // Log in User B while User B's invitation poll is still pending: User A's invite must not leak
+    fireEvent.click(screen.getByRole("button", { name: /login user b/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("probe-auth")).toHaveTextContent("in:2");
+    });
+    expect(screen.getByTestId("probe-invites")).not.toHaveTextContent("Secret Project A");
+
+    await act(async () => {
+      userBInvitesResolve?.(jsonResponse([]));
+    });
+
+    // Also verify direct session switch (User A -> User B without explicit logout)
+    fireEvent.click(screen.getByRole("button", { name: /login user a/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("probe-auth")).toHaveTextContent("in:1");
+      expect(screen.getByTestId("probe-invites")).toHaveTextContent("Secret Project A");
+    });
+
+    window.localStorage.setItem("redline.contractChat.partial.1.2", "Confidential clause text");
+    window.sessionStorage.setItem("redline.contractChat.partial.1.10.2", "Confidential session text");
+
+    fireEvent.click(screen.getByRole("button", { name: /login user b/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("probe-auth")).toHaveTextContent("in:2");
+    });
+
+    expect(screen.getByTestId("probe-invites")).not.toHaveTextContent("Secret Project A");
+    expect(window.localStorage.getItem("redline.contractChat.partial.1.2")).toBeNull();
+    expect(window.sessionStorage.getItem("redline.contractChat.partial.1.10.2")).toBeNull();
+
+    await act(async () => {
+      userBInvitesResolve?.(jsonResponse([]));
+    });
+  });
+
+  test("keeps logout identity stable and avoids redundant re-renders on unchanged 30s invitation polls", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let pollCalls = 0;
+    const renderSnapshots = [];
+
+    function PollStabilityProbe() {
+      const auth = useAuth();
+      const renderCountRef = useRef(0);
+      renderCountRef.current += 1;
+      renderSnapshots.push({
+        renderCount: renderCountRef.current,
+        contextValue: auth,
+        logout: auth.logout
+      });
+
+      return (
+        <div>
+          <output data-testid="stability-renders">{renderCountRef.current}</output>
+          <output data-testid="stability-invites">{JSON.stringify(auth.pendingProjectInvitations)}</output>
+        </div>
+      );
+    }
+
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+
+      if (url.includes("/api/v1/auth/my-invitations") && method === "GET") {
+        pollCalls += 1;
+        if (pollCalls <= 2) {
+          return Promise.resolve(jsonResponse({ data: [] }));
+        }
+        return Promise.resolve(
+          jsonResponse({
+            data: [{ id: 99, project_id: 50, project_name: "New Invite", role: "reviewer" }]
+          })
+        );
+      }
+
+      return Promise.reject(new Error(`Unhandled request: ${url} ${method}`));
+    });
+
+    render(
+      <AuthProvider initialSession={storedSession}>
+        <PollStabilityProbe />
+      </AuthProvider>
+    );
+
+    await waitFor(() => {
+      expect(pollCalls).toBe(1);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const baselineSnapshot = renderSnapshots.at(-1);
+
+    // 30s tick with unchanged [] payload must not recreate logout, context value, or re-render consumers
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+
+    expect(pollCalls).toBe(2);
+    const snapshotAfterUnchangedPoll = renderSnapshots.at(-1);
+    expect(snapshotAfterUnchangedPoll.renderCount).toBe(baselineSnapshot.renderCount);
+    expect(snapshotAfterUnchangedPoll.contextValue).toBe(baselineSnapshot.contextValue);
+    expect(snapshotAfterUnchangedPoll.logout).toBe(baselineSnapshot.logout);
+
+    // 60s tick with a real invitation change updates UI, but logout identity remains strictly identical
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+
+    expect(pollCalls).toBe(3);
+    expect(screen.getByTestId("stability-invites")).toHaveTextContent("New Invite");
+    const snapshotAfterChangedPoll = renderSnapshots.at(-1);
+    expect(snapshotAfterChangedPoll.logout).toBe(baselineSnapshot.logout);
+
+    // 90s tick with identical non-empty invitation payload must not trigger redundant re-renders
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+
+    expect(pollCalls).toBe(4);
+    const snapshotAfterRepeatInvitePoll = renderSnapshots.at(-1);
+    expect(snapshotAfterRepeatInvitePoll.renderCount).toBe(snapshotAfterChangedPoll.renderCount);
+    expect(snapshotAfterRepeatInvitePoll.contextValue).toBe(snapshotAfterChangedPoll.contextValue);
+    expect(snapshotAfterRepeatInvitePoll.logout).toBe(baselineSnapshot.logout);
+  });
+
+  test("synchronizes sessionCsrfRef across changePassword CSRF rotation so immediate logout sends the rotated token", async () => {
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+
+      if (url.includes("/api/v1/auth/my-invitations") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+
+      if (url.includes("/api/v1/auth/me/password") && method === "POST") {
+        return Promise.resolve(
+          jsonResponse({
+            data: {
+              user: { ...storedSession.user },
+              csrf_token: "rotated-csrf-token"
+            }
+          })
+        );
+      }
+
+      if (url.includes("/api/v1/auth/logout") && method === "POST") {
+        return Promise.resolve(jsonResponse({}, 204));
+      }
+
+      return Promise.reject(new Error(`Unhandled request: ${url} ${method}`));
+    });
+
+    function RotationLogoutProbe() {
+      const { changePassword, logout } = useAuth();
+      return (
+        <button
+          type="button"
+          onClick={async () => {
+            await changePassword({ current_password: "old-password", new_password: "new-password" });
+            logout();
+          }}
+        >
+          Rotate and logout
+        </button>
+      );
+    }
+
+    render(
+      <AuthProvider initialSession={storedSession}>
+        <RotationLogoutProbe />
+      </AuthProvider>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /rotate and logout/i }));
+
+    await waitFor(() => {
+      const logoutCall = fetch.mock.calls.find(
+        ([url, opts]) => String(url).includes("/api/v1/auth/logout") && opts?.method === "POST"
+      );
+      expect(logoutCall).toBeTruthy();
+      expect(logoutCall[1].headers["X-CSRF-Token"]).toBe("rotated-csrf-token");
+    });
   });
 });

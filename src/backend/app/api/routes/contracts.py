@@ -1,11 +1,12 @@
 import json
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user, get_db_session
 from app.core.config import settings
+from app.core.database import SessionLocal
 from app.models import User
 from app.schemas.contract import (
     ChatAttemptCreate,
@@ -128,9 +129,7 @@ def update_contract(
     contract = contract_service.update_contract(
         database,
         contract,
-        title=payload.title,
-        contract_type=payload.contract_type,
-        description=payload.description,
+        payload,
     )
     return {"data": ContractRead.model_validate(contract_service.serialize_contract(contract)).model_dump(mode="json")}
 
@@ -181,7 +180,7 @@ def create_contract_draft(
     contract_id: int,
     draft_label: str = Form(...),
     notes: str | None = Form(default=None),
-    file=File(...),
+    file: UploadFile = File(...),
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
@@ -378,13 +377,13 @@ def export_review_report(
     database: Session = Depends(get_db_session),
 ):
     compare_run = project_access_service.ensure_compare_run_access_or_404(database, compare_run_id, current_user.id)
-    from app.services.review_export import generate_review_report
+    from app.services.review_export import build_content_disposition, generate_review_report
 
     buffer, filename = generate_review_report(database, compare_run)
     return Response(
         content=buffer.read(),
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": build_content_disposition(filename)},
     )
 
 
@@ -456,10 +455,10 @@ def create_contract_chat_attempt(
     database: Session = Depends(get_db_session),
 ):
     _ensure_contract_chat_streaming_enabled()
-    ai_rate_limit.enforce_ai_chat_attempt_rate_limit(database, current_user.id)
     contract = project_access_service.ensure_document_access_or_404(database, contract_id, current_user.id)
     chat_session = contract_chat_service.get_chat_session_or_404(database, chat_session_id)
     draft = project_access_service.ensure_document_version_access_or_404(database, payload.draft_id, current_user.id)
+    ai_rate_limit.enforce_ai_chat_attempt_rate_limit(database, current_user.id)
     contract_chat_service.ensure_chat_session_compare_run_is_current(database, chat_session)
     result, created = contract_chat_attempt_service.create_attempt(
         database,
@@ -534,6 +533,7 @@ def cancel_contract_chat_attempt(
 
 @router.post("/contracts/{contract_id}/chat/sessions/{chat_session_id}/attempts/{attempt_id}/stream")
 def stream_contract_chat_attempt(
+    request: Request,
     contract_id: int,
     chat_session_id: int,
     attempt_id: int,
@@ -547,14 +547,28 @@ def stream_contract_chat_attempt(
     if chat_session.contract_id != contract.id or attempt.session_id != chat_session.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="This chat message could not be found.")
     contract_chat_attempt_service.ensure_attempt_can_stream(attempt)
+    if attempt.status != "cancelled":
+        claimed_attempt = contract_chat_attempt_service.claim_attempt_for_streaming(database, attempt_id=attempt.id)
+        target_attempt_id = claimed_attempt.id
+    else:
+        target_attempt_id = attempt.id
+    target_contract_id = contract.id
+    target_session_id = chat_session.id
+    # Release request-scoped DB session/connection before StreamingResponse runs.
+    database.close()
+    session_factory = getattr(request.app.state, "session_factory", None) or SessionLocal
     return StreamingResponse(
         contract_chat_stream_service.stream_attempt(
-            database,
-            contract=contract,
-            chat_session=chat_session,
-            attempt=attempt,
+            session_factory,
+            contract_id=target_contract_id,
+            chat_session_id=target_session_id,
+            attempt_id=target_attempt_id,
         ),
         media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
     )
 
 
@@ -566,9 +580,9 @@ def create_contract_chat_message(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    ai_rate_limit.enforce_ai_chat_rate_limit(database, current_user.id)
     contract = project_access_service.ensure_document_access_or_404(database, contract_id, current_user.id)
     chat_session = contract_chat_service.get_chat_session_or_404(database, chat_session_id)
+    ai_rate_limit.enforce_ai_chat_rate_limit(database, current_user.id)
     exchange = contract_chat_service.create_chat_exchange(
         database,
         contract=contract,
@@ -595,9 +609,9 @@ def stream_contract_chat_message(
     database: Session = Depends(get_db_session),
 ):
     _ensure_contract_chat_streaming_enabled()
-    ai_rate_limit.enforce_ai_chat_rate_limit(database, current_user.id)
     contract = project_access_service.ensure_document_access_or_404(database, contract_id, current_user.id)
     chat_session = contract_chat_service.get_chat_session_or_404(database, chat_session_id)
+    ai_rate_limit.enforce_ai_chat_rate_limit(database, current_user.id)
     answer = contract_chat_service.generate_chat_answer(
         database,
         contract=contract,

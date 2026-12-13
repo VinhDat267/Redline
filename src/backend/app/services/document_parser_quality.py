@@ -1,10 +1,13 @@
 import re
+import zlib
 from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from zipfile import ZipFile
+from zipfile import BadZipFile, LargeZipFile, ZipFile
 
 from lxml import etree
+
+from app.core.config import settings
 
 
 _TOKEN_RE = re.compile(r"\w+", re.UNICODE)
@@ -49,6 +52,101 @@ _DRAWING_TAGS = {
     f"{{{_V_NS}}}textbox",
 }
 _DIAGNOSTIC_SEVERITY_ORDER = {"error": 0, "warning": 1, "info": 2}
+_DOCX_STREAM_CHUNK_BYTES = 64 * 1024
+SAFE_XML_PARSER = etree.XMLParser(
+    resolve_entities=False,
+    load_dtd=False,
+    no_network=True,
+    huge_tree=False,
+)
+
+
+class DocumentParseError(Exception):
+    """Raised when a document version cannot be parsed into valid blocks."""
+
+
+def parse_safe_xml(xml_bytes: bytes) -> etree._Element:
+    try:
+        root = etree.fromstring(xml_bytes, parser=SAFE_XML_PARSER)
+    except etree.XMLSyntaxError as exc:
+        raise DocumentParseError("DOCX contains invalid XML") from exc
+
+    docinfo = root.getroottree().docinfo
+    if (
+        docinfo.doctype
+        or docinfo.internalDTD is not None
+        or docinfo.externalDTD is not None
+    ):
+        raise DocumentParseError(
+            "DOCX XML DOCTYPE declarations and external entities are not allowed"
+        )
+    return root
+
+
+@dataclass(slots=True)
+class DocxArchiveSnapshot:
+    part_names: tuple[str, ...]
+    xml_bytes_by_part: dict[str, bytes]
+    xml_trees_by_part: dict[str, etree._Element]
+
+
+def _inspect_docx_archive(file_path: Path) -> DocxArchiveSnapshot:
+    xml_bytes_by_part: dict[str, bytes] = {}
+    xml_trees_by_part: dict[str, etree._Element] = {}
+    try:
+        with ZipFile(file_path) as archive:
+            infos = archive.infolist()
+            if len(infos) > settings.docx_max_entries:
+                raise DocumentParseError(
+                    f"DOCX archive exceeds maximum entry count ({settings.docx_max_entries})"
+                )
+
+            declared_uncompressed_bytes = 0
+            for info in infos:
+                if info.file_size < 0:
+                    raise DocumentParseError("Invalid DOCX archive entry size")
+                declared_uncompressed_bytes += info.file_size
+                if declared_uncompressed_bytes > settings.docx_max_uncompressed_bytes:
+                    raise DocumentParseError(
+                        f"DOCX archive exceeds maximum uncompressed size ({settings.docx_max_uncompressed_bytes} bytes)"
+                    )
+
+            actual_uncompressed_bytes = 0
+            for info in infos:
+                if info.is_dir():
+                    continue
+                is_xml_part = info.filename.lower().endswith((".xml", ".rels"))
+                xml_chunks: list[bytes] = []
+                with archive.open(info, "r") as member:
+                    while True:
+                        chunk = member.read(_DOCX_STREAM_CHUNK_BYTES)
+                        if not chunk:
+                            break
+                        actual_uncompressed_bytes += len(chunk)
+                        if actual_uncompressed_bytes > settings.docx_max_uncompressed_bytes:
+                            raise DocumentParseError(
+                                f"DOCX archive exceeds maximum uncompressed size ({settings.docx_max_uncompressed_bytes} bytes)"
+                            )
+                        if is_xml_part:
+                            xml_chunks.append(chunk)
+                if is_xml_part:
+                    raw_xml = b"".join(xml_chunks)
+                    xml_trees_by_part[info.filename] = parse_safe_xml(raw_xml)
+                    xml_bytes_by_part[info.filename] = raw_xml
+    except DocumentParseError:
+        raise
+    except (BadZipFile, LargeZipFile, OSError, RuntimeError, EOFError, zlib.error) as exc:
+        raise DocumentParseError("Unable to open .docx file") from exc
+
+    return DocxArchiveSnapshot(
+        part_names=tuple(sorted(xml_trees_by_part)),
+        xml_bytes_by_part=xml_bytes_by_part,
+        xml_trees_by_part=xml_trees_by_part,
+    )
+
+
+def _validate_docx_archive(file_path: Path) -> None:
+    _inspect_docx_archive(file_path)
 
 
 @dataclass(slots=True)
@@ -114,8 +212,22 @@ def analyze_docx_parser_quality(
     canonical_texts: list[str],
     canonical_block_count: int,
 ) -> ParserQualityReport:
-    diagnostics = _scan_diagnostics(file_path)
-    text_buckets = _extract_text_buckets(file_path)
+    snapshot = _inspect_docx_archive(file_path)
+    return _analyze_docx_parser_quality_snapshot(
+        snapshot,
+        canonical_texts=canonical_texts,
+        canonical_block_count=canonical_block_count,
+    )
+
+
+def _analyze_docx_parser_quality_snapshot(
+    snapshot: DocxArchiveSnapshot,
+    *,
+    canonical_texts: list[str],
+    canonical_block_count: int,
+) -> ParserQualityReport:
+    diagnostics = _scan_diagnostics(snapshot)
+    text_buckets = _extract_text_buckets(snapshot)
     coverage = _build_coverage(
         canonical_texts=canonical_texts,
         text_buckets=text_buckets,
@@ -137,16 +249,16 @@ def analyze_docx_parser_quality(
     )
 
 
-def _scan_diagnostics(file_path: Path) -> list[ParserDiagnostic]:
+def _scan_diagnostics(source: Path | DocxArchiveSnapshot) -> list[ParserDiagnostic]:
+    snapshot = source if isinstance(source, DocxArchiveSnapshot) else _inspect_docx_archive(source)
     diagnostics: list[ParserDiagnostic] = []
-    with ZipFile(file_path) as archive:
-        for part_name in sorted(archive.namelist()):
-            if not _is_word_xml_part(part_name):
-                continue
-            root = _read_xml_part(archive, part_name)
-            if root is None:
-                continue
-            diagnostics.extend(_scan_part_diagnostics(part_name, root))
+    for part_name in snapshot.part_names:
+        if not _is_word_xml_part(part_name):
+            continue
+        root = snapshot.xml_trees_by_part.get(part_name)
+        if root is None:
+            continue
+        diagnostics.extend(_scan_part_diagnostics(part_name, root))
 
     return sorted(
         diagnostics,
@@ -325,35 +437,35 @@ def _deduplicate_diagnostics(diagnostics: list[ParserDiagnostic]) -> list[Parser
     return list(diagnostics_by_key.values())
 
 
-def _extract_text_buckets(file_path: Path) -> _TextBuckets:
+def _extract_text_buckets(source: Path | DocxArchiveSnapshot) -> _TextBuckets:
+    snapshot = source if isinstance(source, DocxArchiveSnapshot) else _inspect_docx_archive(source)
     expected_segments: list[str] = []
     diagnostic_only_segments: list[str] = []
     ignored_segments: list[str] = []
 
-    with ZipFile(file_path) as archive:
-        referenced_note_ids = _collect_referenced_note_ids(archive)
-        for part_name in sorted(archive.namelist()):
-            if not _is_word_xml_part(part_name):
+    referenced_note_ids = _collect_referenced_note_ids(snapshot)
+    for part_name in snapshot.part_names:
+        if not _is_word_xml_part(part_name):
+            continue
+        root = snapshot.xml_trees_by_part.get(part_name)
+        if root is None:
+            continue
+        for text_element in root.iter(f"{{{_WORD_NS}}}t"):
+            text = _normalize_text(text_element.text or "")
+            if not text:
+                ignored_segments.append(text)
                 continue
-            root = _read_xml_part(archive, part_name)
-            if root is None:
-                continue
-            for text_element in root.iter(f"{{{_WORD_NS}}}t"):
-                text = _normalize_text(text_element.text or "")
-                if not text:
-                    ignored_segments.append(text)
-                    continue
-                bucket = _classify_text_element(
-                    part_name,
-                    text_element,
-                    referenced_note_ids=referenced_note_ids,
-                )
-                if bucket == "expected":
-                    expected_segments.append(text)
-                elif bucket == "diagnostic":
-                    diagnostic_only_segments.append(text)
-                else:
-                    ignored_segments.append(text)
+            bucket = _classify_text_element(
+                part_name,
+                text_element,
+                referenced_note_ids=referenced_note_ids,
+            )
+            if bucket == "expected":
+                expected_segments.append(text)
+            elif bucket == "diagnostic":
+                diagnostic_only_segments.append(text)
+            else:
+                ignored_segments.append(text)
 
     return _TextBuckets(
         expected_segments=expected_segments,
@@ -402,9 +514,12 @@ def _classify_text_element(
     return "expected"
 
 
-def _collect_referenced_note_ids(archive: ZipFile) -> dict[str, set[int]]:
+def _collect_referenced_note_ids(source: ZipFile | DocxArchiveSnapshot) -> dict[str, set[int]]:
     referenced_note_ids: dict[str, set[int]] = {"footnote": set(), "endnote": set()}
-    root = _read_xml_part(archive, "word/document.xml")
+    if isinstance(source, DocxArchiveSnapshot):
+        root = source.xml_trees_by_part.get("word/document.xml")
+    else:
+        root = _read_xml_part(source, "word/document.xml")
     if root is None:
         return referenced_note_ids
 
@@ -578,9 +693,13 @@ def _is_supported_story_part(part_name: str) -> bool:
 
 def _read_xml_part(archive: ZipFile, part_name: str):
     try:
-        return etree.fromstring(archive.read(part_name))
-    except (KeyError, etree.XMLSyntaxError):
+        raw_xml = archive.read(part_name)
+    except KeyError:
         return None
+    try:
+        return parse_safe_xml(raw_xml)
+    except DocumentParseError:
+        raise
 
 
 def _collect_text(element) -> str:

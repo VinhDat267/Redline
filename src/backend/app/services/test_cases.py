@@ -33,6 +33,11 @@ def create_test_case(session: Session, project_id: int, payload: TestCaseCreate)
 
 def update_test_case(session: Session, test_case: TestCase, payload: TestCaseUpdate) -> TestCase:
     updates = payload.model_dump(exclude_unset=True)
+    if "title" in updates and updates["title"] is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Title cannot be null",
+        )
     for field_name, value in updates.items():
         setattr(test_case, field_name, value)
     session.add(test_case)

@@ -327,6 +327,7 @@ function NotificationBell({ invitations: pendingInvitations, onAccept, onDecline
   const isFirstFetchRef = useRef(true);
   const notifiedIdsRef = useRef(new Set());
   const ref = useRef(null);
+  const sseRefreshTimerRef = useRef(null);
 
   // totalBadge is computed below after unreadNotifs is filtered (see line ~486)
 
@@ -379,10 +380,26 @@ function NotificationBell({ invitations: pendingInvitations, onAccept, onDecline
     return () => clearInterval(timer);
   }, [fetchNotifs]);
 
+  // Clear pending SSE refresh debounce timer on unmount or project/fetch change
+  useEffect(() => {
+    return () => {
+      if (sseRefreshTimerRef.current !== null) {
+        clearTimeout(sseRefreshTimerRef.current);
+        sseRefreshTimerRef.current = null;
+      }
+    };
+  }, [activeProjectId, fetchNotifs]);
+
   // Subscribe to real-time events via SSE on the active project to update notifications instantly
   useProjectEvents(activeProjectId ? Number(activeProjectId) : null, () => {
     // Small delay so the DB commit from the backend is visible when we query
-    setTimeout(fetchNotifs, 500);
+    if (sseRefreshTimerRef.current !== null) {
+      clearTimeout(sseRefreshTimerRef.current);
+    }
+    sseRefreshTimerRef.current = setTimeout(() => {
+      sseRefreshTimerRef.current = null;
+      fetchNotifs();
+    }, 500);
   });
 
   // Auto-dismiss transient toast after 4s
@@ -923,6 +940,7 @@ export function AppNavbar() {
         {/* Right side */}
         <div className="flex items-center gap-3">
           <NotificationBell
+            key={user?.id ?? "anon"}
             invitations={pendingProjectInvitations}
             onAccept={acceptPendingProjectInvitation}
             onDecline={declinePendingProjectInvitation}

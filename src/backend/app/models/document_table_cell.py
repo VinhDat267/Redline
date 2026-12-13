@@ -12,12 +12,12 @@ class DocumentTableCell(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     row_id: Mapped[int] = mapped_column(
-        ForeignKey("document_table_rows.id"),
+        ForeignKey("document_table_rows.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
     column_id: Mapped[int | None] = mapped_column(
-        ForeignKey("document_table_columns.id"),
+        ForeignKey("document_table_columns.id", ondelete="SET NULL"),
         nullable=True,
         index=True,
     )

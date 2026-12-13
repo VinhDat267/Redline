@@ -12,7 +12,7 @@ class DocumentSurface(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     parse_run_id: Mapped[int] = mapped_column(
-        ForeignKey("document_parse_runs.id"),
+        ForeignKey("document_parse_runs.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
@@ -27,9 +27,11 @@ class DocumentSurface(Base):
         "DocumentBlock",
         back_populates="surface",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     tables = relationship(
         "DocumentTable",
         back_populates="surface",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )

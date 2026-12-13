@@ -21,22 +21,22 @@ class AIRequirementCandidate(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     document_version_id: Mapped[int] = mapped_column(
-        ForeignKey("document_versions.id"),
+        ForeignKey("document_versions.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
     parse_run_id: Mapped[int] = mapped_column(
-        ForeignKey("document_parse_runs.id"),
+        ForeignKey("document_parse_runs.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
     document_block_id: Mapped[int | None] = mapped_column(
-        ForeignKey("document_blocks.id"),
+        ForeignKey("document_blocks.id", ondelete="SET NULL"),
         nullable=True,
         index=True,
     )
     accepted_requirement_id: Mapped[int | None] = mapped_column(
-        ForeignKey("requirements.id"),
+        ForeignKey("requirements.id", ondelete="SET NULL"),
         nullable=True,
         index=True,
     )

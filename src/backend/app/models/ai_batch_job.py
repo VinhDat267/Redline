@@ -20,7 +20,11 @@ class AIBatchJob(TimestampMixin, Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    compare_run_id: Mapped[int] = mapped_column(ForeignKey("compare_runs.id"), nullable=False, index=True)
+    compare_run_id: Mapped[int] = mapped_column(
+        ForeignKey("compare_runs.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
     job_type: Mapped[str] = mapped_column(String(50), nullable=False, default="generate_ai_review_drafts")
     status: Mapped[str] = mapped_column(String(50), nullable=False, default="queued", index=True)
     requested_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -29,7 +33,11 @@ class AIBatchJob(TimestampMixin, Base):
     failed_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     force_regenerate: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     use_rag: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    requested_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    requested_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -45,4 +53,5 @@ class AIBatchJob(TimestampMixin, Base):
         "AIBatchJobItem",
         back_populates="job",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )

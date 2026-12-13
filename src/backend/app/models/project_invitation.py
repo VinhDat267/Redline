@@ -16,7 +16,12 @@ class ProjectInvitation(TimestampMixin, Base):
     email: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
     role: Mapped[str | None] = mapped_column(String(50), nullable=True)
     status: Mapped[str] = mapped_column(String(50), nullable=False, default="pending", index=True)
-    invited_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    invite_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    invited_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     project = relationship("Project", back_populates="invitations")

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
@@ -16,6 +18,46 @@ TERMINAL_ATTEMPT_STATUSES = {"done", "cancelled", "error"}
 _PARSED_DRAFT_STATUSES = {"parsed", "parsed_with_warnings"}
 
 
+def _as_utc_naive(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value
+    return value.astimezone(UTC).replace(tzinfo=None)
+
+
+def expire_stale_active_attempts(
+    session: Session,
+    *,
+    chat_session_id: int,
+    ttl_seconds: int = 180,
+) -> int:
+    if session.new or session.dirty:
+        session.flush()
+    now_naive = _as_utc_naive(utcnow())
+    cutoff_naive = now_naive - timedelta(seconds=max(0, ttl_seconds))
+    result = session.execute(
+        update(ChatAttempt)
+        .where(
+            ChatAttempt.session_id == chat_session_id,
+            ChatAttempt.status.in_(ACTIVE_ATTEMPT_STATUSES),
+            ChatAttempt.updated_at <= cutoff_naive,
+        )
+        .values(
+            status="error",
+            error_code="attempt_expired",
+            error_detail="Chat attempt expired before completion.",
+            updated_at=now_naive,
+        )
+        .execution_options(synchronize_session=False)
+    )
+    expired_count = int(result.rowcount or 0)
+    if expired_count > 0:
+        session.commit()
+        for obj in list(session.identity_map.values()):
+            if isinstance(obj, ChatAttempt) and obj.session_id == chat_session_id:
+                session.expire(obj)
+    return expired_count
+
+
 def create_attempt(
     session: Session,
     *,
@@ -27,6 +69,7 @@ def create_attempt(
     supersedes_attempt_id: int | None = None,
 ) -> tuple[dict[str, ChatAttempt | ChatMessage], bool]:
     _ensure_attempt_scope(contract=contract, chat_session=chat_session, draft=draft)
+    expire_stale_active_attempts(session, chat_session_id=chat_session.id)
 
     existing_attempt = session.scalar(
         select(ChatAttempt)
@@ -128,6 +171,33 @@ def ensure_attempt_can_stream(attempt: ChatAttempt) -> None:
             status_code=status.HTTP_409_CONFLICT,
             detail="Chat attempt is already complete",
         )
+
+
+def claim_attempt_for_streaming(session: Session, *, attempt_id: int) -> ChatAttempt:
+    now_naive = _as_utc_naive(utcnow())
+    result = session.execute(
+        update(ChatAttempt)
+        .where(
+            ChatAttempt.id == attempt_id,
+            ChatAttempt.status == "starting",
+        )
+        .values(
+            status="grounding",
+            updated_at=now_naive,
+        )
+        .execution_options(synchronize_session=False)
+    )
+    if (result.rowcount or 0) != 1:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Chat attempt has already been claimed or completed",
+        )
+    session.commit()
+    for obj in list(session.identity_map.values()):
+        if isinstance(obj, ChatAttempt) and obj.id == attempt_id:
+            session.expire(obj)
+    return get_attempt_or_404(session, attempt_id)
 
 
 def cancel_attempt(

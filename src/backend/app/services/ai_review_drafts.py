@@ -409,7 +409,6 @@ def _build_generation_payload(
             {
                 "user_id": member.user_id,
                 "display_name": member.user_display_name,
-                "email": member.user_email,
                 "role": member.role,
             }
             for member in project_members

@@ -4,6 +4,7 @@ import { ArrowRight, FileText, Pencil, Play, ScrollText, Trash2, UploadCloud, X,
 import { encodeId, decodeId } from "../lib/idCodec";
 
 import { useAuth } from "../auth/AuthContext";
+import { useOptionalActiveProject } from "../context/ActiveProjectContext";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 // Standalone layout — no ScreenFrame/WorkspaceDrawer needed
 import {
@@ -45,10 +46,50 @@ const EMPTY_VERSION_FORM = { version_label: "", notes: "" };
 const SUPPORTED_VERSION_FILE_RE = /\.(docx|pdf)$/i;
 const SUPPORTED_VERSION_FILE_ACCEPT = ".docx,.pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf";
 
+/* ── Binance-spec UI helpers (module scope to preserve component identity across renders) ── */
+const inputCls = "h-10 px-3 bg-[#F5F5F5] border border-[#E6E8EA] text-[14px] font-medium text-[#1E2026] placeholder-[#848E9C] w-full";
+const inputStyle = { borderRadius: "8px", outline: "none", transition: "border-color 200ms ease" };
+const pillBtnCls = "flex items-center gap-2 bg-[#F0B90B] text-[#1E2026] px-5 py-2 font-semibold text-[14px] border-none cursor-pointer disabled:opacity-50";
+const pillBtnStyle = { borderRadius: "50px", boxShadow: "rgb(153,153,153) 0px 2px 10px -3px", transition: "all 200ms ease" };
+const formBtnPrimary = "flex items-center justify-center gap-1.5 bg-[#F0B90B] text-[#1E2026] px-5 py-2 font-semibold text-[14px] border-none cursor-pointer disabled:opacity-50";
+const formBtnSecondary = "flex items-center justify-center gap-1.5 bg-white border border-[#E6E8EA] text-[#32313A] px-5 py-2 font-semibold text-[14px] cursor-pointer";
+const formBtnStyle = { borderRadius: "6px", transition: "all 200ms ease" };
+
+function Card({ title, aside, children }) {
+  return (
+    <div className="bg-white border border-[#E6E8EA] overflow-hidden" style={{ borderRadius: "12px", boxShadow: "rgba(32,32,37,0.05) 0px 3px 5px 0px" }}>
+      {title && <div className="px-5 py-4 border-b border-[#E6E8EA] flex items-center justify-between"><h3 className="text-[16px] font-semibold text-[#1E2026]">{title}</h3>{aside && <span className="text-[12px] font-semibold text-[#848E9C]">{aside}</span>}</div>}
+      <div className="p-5">{children}</div>
+    </div>
+  );
+}
+
+function ModalShell({ open, busy, icon, title: modalTitle, subtitle, onClose, children }) {
+  if (!open) return null;
+  const IconEl = icon;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: "rgba(30,32,38,0.4)", backdropFilter: "blur(4px)" }} onClick={() => { if (!busy) onClose(); }}>
+      <div aria-label={modalTitle} aria-modal="true" className="w-full max-w-[480px] bg-white border border-[#E6E8EA] overflow-hidden" onClick={e => e.stopPropagation()} role="dialog" style={{ borderRadius: "12px", boxShadow: "rgba(0,0,0,0.15) 0px 8px 30px", animation: "ddModalIn 0.2s ease-out" }}>
+        <div className="relative px-6 pt-6 pb-4 border-b border-[#E6E8EA] bg-[#F5F5F5]">
+          <button className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center bg-transparent border-none text-[#848E9C] cursor-pointer" style={{ borderRadius: "6px" }} disabled={busy} onClick={onClose} type="button"><X size={18} /></button>
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 flex items-center justify-center" style={{ borderRadius: "8px", background: "rgba(240,185,11,0.1)" }}><IconEl size={20} className="text-[#F0B90B]" /></div>
+            <div><h2 className="text-[18px] font-semibold text-[#1E2026]">{modalTitle}</h2><p className="text-[13px] font-medium text-[#848E9C]">{subtitle}</p></div>
+          </div>
+        </div>
+        {children}
+      </div>
+      <style>{`@keyframes ddModalIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }`}</style>
+    </div>
+  );
+}
+
 export function DocumentDetailPage() {
   const { logout, token } = useAuth();
+  const { setActiveProject } = useOptionalActiveProject();
   const { documentId: rawDocumentId } = useParams();
   const documentId = decodeId(rawDocumentId);
+  const hasValidDocumentId = Number.isInteger(documentId) && documentId > 0;
   const navigate = useNavigate();
   const [document, setDocument] = useState(null);
   const [versions, setVersions] = useState([]);
@@ -79,10 +120,18 @@ export function DocumentDetailPage() {
     let isCurrent = true;
     async function load() {
       setIsLoading(true); setError("");
+      if (!hasValidDocumentId) {
+        setIsLoading(false);
+        setError("Invalid document ID format.");
+        return;
+      }
       try {
         const [doc, ver] = await Promise.all([getDocument(token, documentId), listDocumentVersions(token, documentId)]);
         if (!isCurrent) return;
         setDocument(doc); setVersions(ver);
+        if (doc?.project_id) {
+          setActiveProject({ id: doc.project_id, name: doc.project_name });
+        }
       } catch (e) {
         if (e instanceof ApiError && e.status === 401) { logout(); return; }
         if (isCurrent) setError(e.message);
@@ -105,10 +154,20 @@ export function DocumentDetailPage() {
   }, [versions]);
 
   async function reloadDocument() {
-    try { const p = await getDocument(token, documentId); setDocument(p); setError(""); return true; }
+    if (!hasValidDocumentId) return false;
+    try {
+      const p = await getDocument(token, documentId);
+      setDocument(p);
+      if (p?.project_id) {
+        setActiveProject({ id: p.project_id, name: p.project_name });
+      }
+      setError("");
+      return true;
+    }
     catch (e) { if (e instanceof ApiError && e.status === 401) { logout(); return false; } setError(e.message); return false; }
   }
   async function reloadVersions() {
+    if (!hasValidDocumentId) return false;
     try { const p = await listDocumentVersions(token, documentId); setVersions(p); setError(""); return true; }
     catch (e) { if (e instanceof ApiError && e.status === 401) { logout(); return false; } setError(e.message); return false; }
   }
@@ -124,12 +183,13 @@ export function DocumentDetailPage() {
     setActiveModal(null);
   }
 
-  function openDocumentModal() { resetDocumentEditor(); setError(""); setActiveModal("document"); }
-  function openUploadModal() { resetUploadForm(); setError(""); setActiveModal("upload"); }
-  function beginVersionEdit(version) { setEditingVersionId(version.id); setDeleteVersionTarget(null); setVersionForm({ version_label: version.version_label, notes: version.notes || "" }); setError(""); setActiveModal("version"); }
+  function openDocumentModal() { if (!hasValidDocumentId) return; resetDocumentEditor(); setError(""); setActiveModal("document"); }
+  function openUploadModal() { if (!hasValidDocumentId) return; resetUploadForm(); setError(""); setActiveModal("upload"); }
+  function beginVersionEdit(version) { if (!hasValidDocumentId) return; setEditingVersionId(version.id); setDeleteVersionTarget(null); setVersionForm({ version_label: version.version_label, notes: version.notes || "" }); setError(""); setActiveModal("version"); }
 
   async function handleDocumentSubmit(event) {
     event.preventDefault();
+    if (!hasValidDocumentId) { setError("Invalid document ID format."); return; }
     const t = documentForm.title.trim();
     if (!t) { setError("Document title is required."); return; }
     setIsSavingDocument(true); setError(""); setFeedback("");
@@ -143,7 +203,7 @@ export function DocumentDetailPage() {
 
   async function handleVersionSubmit(event) {
     event.preventDefault();
-    if (!editingVersionId) return;
+    if (!hasValidDocumentId || !editingVersionId) return;
     const l = versionForm.version_label.trim();
     if (!l) { setError("Version label is required."); return; }
     setIsSavingVersion(true); setError(""); setFeedback("");
@@ -156,7 +216,7 @@ export function DocumentDetailPage() {
   }
 
   async function handleDeleteVersion() {
-    if (!deleteVersionTarget) return;
+    if (!hasValidDocumentId || !deleteVersionTarget) return;
     setIsDeletingVersion(true); setError(""); setFeedback("");
     try {
       await deleteDocumentVersion(token, deleteVersionTarget.id);
@@ -169,6 +229,7 @@ export function DocumentDetailPage() {
 
   async function handleUploadSubmit(event) {
     event.preventDefault(); setUploadError(""); setFeedback("");
+    if (!hasValidDocumentId) { setUploadError("Invalid document ID format."); return; }
     const l = uploadVersionLabel.trim();
     if (!l) { setUploadError("Version label is required."); return; }
     if (!uploadFile || !SUPPORTED_VERSION_FILE_RE.test(uploadFile.name)) { setUploadError("Please choose a .docx or .pdf file."); return; }
@@ -183,6 +244,7 @@ export function DocumentDetailPage() {
 
   async function handleCompareSubmit(event) {
     event.preventDefault(); setCompareError("");
+    if (!hasValidDocumentId) { setCompareError("Invalid document ID format."); return; }
     if (!sourceVersionId || !targetVersionId) { setCompareError("Choose both source and target versions."); return; }
     if (sourceVersionId === targetVersionId) { setCompareError("Source and target must be different."); return; }
     const ids = new Set(versions.filter(isCompareReadyVersion).map(v => String(v.id)));
@@ -198,45 +260,7 @@ export function DocumentDetailPage() {
   const parsedVersions = versions.filter(hasParsedStatus);
   const compareReadyVersions = versions.filter(isCompareReadyVersion);
   const compareReady = compareReadyVersions.length >= 2;
-  const projectPath = document ? `/projects/${encodeId(document.project_id)}` : "/dashboard";
-
-  /* ── Binance-spec inline helpers ── */
-  function Card({ title, aside, children }) {
-    return (
-      <div className="bg-white border border-[#E6E8EA] overflow-hidden" style={{ borderRadius: "12px", boxShadow: "rgba(32,32,37,0.05) 0px 3px 5px 0px" }}>
-        {title && <div className="px-5 py-4 border-b border-[#E6E8EA] flex items-center justify-between"><h3 className="text-[16px] font-semibold text-[#1E2026]">{title}</h3>{aside && <span className="text-[12px] font-semibold text-[#848E9C]">{aside}</span>}</div>}
-        <div className="p-5">{children}</div>
-      </div>
-    );
-  }
-
-  const inputCls = "h-10 px-3 bg-[#F5F5F5] border border-[#E6E8EA] text-[14px] font-medium text-[#1E2026] placeholder-[#848E9C] w-full";
-  const inputStyle = { borderRadius: "8px", outline: "none", transition: "border-color 200ms ease" };
-  const pillBtnCls = "flex items-center gap-2 bg-[#F0B90B] text-[#1E2026] px-5 py-2 font-semibold text-[14px] border-none cursor-pointer disabled:opacity-50";
-  const pillBtnStyle = { borderRadius: "50px", boxShadow: "rgb(153,153,153) 0px 2px 10px -3px", transition: "all 200ms ease" };
-  const formBtnPrimary = "flex items-center justify-center gap-1.5 bg-[#F0B90B] text-[#1E2026] px-5 py-2 font-semibold text-[14px] border-none cursor-pointer disabled:opacity-50";
-  const formBtnSecondary = "flex items-center justify-center gap-1.5 bg-white border border-[#E6E8EA] text-[#32313A] px-5 py-2 font-semibold text-[14px] cursor-pointer";
-  const formBtnStyle = { borderRadius: "6px", transition: "all 200ms ease" };
-
-  function ModalShell({ open, busy, icon, title: modalTitle, subtitle, onClose, children }) {
-    if (!open) return null;
-    const IconEl = icon;
-    return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: "rgba(30,32,38,0.4)", backdropFilter: "blur(4px)" }} onClick={() => { if (!busy) onClose(); }}>
-        <div aria-label={modalTitle} aria-modal="true" className="w-full max-w-[480px] bg-white border border-[#E6E8EA] overflow-hidden" onClick={e => e.stopPropagation()} role="dialog" style={{ borderRadius: "12px", boxShadow: "rgba(0,0,0,0.15) 0px 8px 30px", animation: "ddModalIn 0.2s ease-out" }}>
-          <div className="relative px-6 pt-6 pb-4 border-b border-[#E6E8EA] bg-[#F5F5F5]">
-            <button className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center bg-transparent border-none text-[#848E9C] cursor-pointer" style={{ borderRadius: "6px" }} disabled={busy} onClick={onClose} type="button"><X size={18} /></button>
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 flex items-center justify-center" style={{ borderRadius: "8px", background: "rgba(240,185,11,0.1)" }}><IconEl size={20} className="text-[#F0B90B]" /></div>
-              <div><h2 className="text-[18px] font-semibold text-[#1E2026]">{modalTitle}</h2><p className="text-[13px] font-medium text-[#848E9C]">{subtitle}</p></div>
-            </div>
-          </div>
-          {children}
-        </div>
-        <style>{`@keyframes ddModalIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }`}</style>
-      </div>
-    );
-  }
+  const projectPath = document?.project_id ? `/projects/${encodeId(document.project_id)}` : "/dashboard";
 
   return (
     <>
@@ -258,7 +282,7 @@ export function DocumentDetailPage() {
             <p className="text-[14px] font-medium text-[#848E9C] mt-2" style={{ lineHeight: "1.43" }}>Version inventory for parser truth, compare, and review workflows.</p>
           </div>
           <div className="flex items-center gap-3 shrink-0 mt-2">
-            <button className="flex items-center gap-2 px-4 py-2 bg-white border border-[#E6E8EA] text-[#1E2026] font-semibold text-[13px] cursor-pointer" style={{ borderRadius: "6px", transition: "all 200ms ease" }} onClick={openDocumentModal} type="button">
+            <button className="flex items-center gap-2 px-4 py-2 bg-white border border-[#E6E8EA] text-[#1E2026] font-semibold text-[13px] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed" disabled={!hasValidDocumentId} style={{ borderRadius: "6px", transition: "all 200ms ease" }} onClick={openDocumentModal} type="button">
               <Pencil size={14} /> Edit Metadata
             </button>
           </div>
@@ -288,7 +312,7 @@ export function DocumentDetailPage() {
                 ? <span className="px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider bg-[#FFF8E1] border border-[#FFE082] text-[#FF8F00]" style={{ borderRadius: "4px" }}>Compare ready</span>
                 : <span className="px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider bg-[#F5F5F5] border border-[#E6E8EA] text-[#848E9C]" style={{ borderRadius: "4px" }}>Compare locked</span>}
             </div>
-            <button className={pillBtnCls} style={pillBtnStyle} onClick={openUploadModal} type="button"><UploadCloud size={16} /> Upload Version</button>
+            <button className={pillBtnCls} disabled={!hasValidDocumentId} style={pillBtnStyle} onClick={openUploadModal} type="button"><UploadCloud size={16} /> Upload Version</button>
           </div>
 
           {isLoading ? (
@@ -335,7 +359,7 @@ export function DocumentDetailPage() {
               <UploadCloud size={32} className="text-[#848E9C] mb-3" />
               <p className="text-[16px] font-semibold text-[#1E2026] mb-1">No versions uploaded yet</p>
               <p className="text-[14px] font-medium text-[#848E9C] mb-4">Upload your first DOCX or PDF file to start managing versions.</p>
-              <button className={pillBtnCls} style={pillBtnStyle} onClick={openUploadModal} type="button"><UploadCloud size={16} /> Upload First Version</button>
+              <button className={pillBtnCls} disabled={!hasValidDocumentId} style={pillBtnStyle} onClick={openUploadModal} type="button"><UploadCloud size={16} /> Upload First Version</button>
             </div>
           )}
         </Card>

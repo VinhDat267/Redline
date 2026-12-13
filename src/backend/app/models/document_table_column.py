@@ -13,7 +13,7 @@ class DocumentTableColumn(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     table_id: Mapped[int] = mapped_column(
-        ForeignKey("document_tables.id"),
+        ForeignKey("document_tables.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
@@ -24,4 +24,4 @@ class DocumentTableColumn(Base):
     source_kind: Mapped[str] = mapped_column(String(50), nullable=False)
 
     table = relationship("DocumentTable", back_populates="columns")
-    cells = relationship("DocumentTableCell", back_populates="column")
+    cells = relationship("DocumentTableCell", back_populates="column", passive_deletes=True)

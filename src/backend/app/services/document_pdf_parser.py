@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import os
 import re
 from collections import Counter
@@ -14,12 +15,14 @@ from PIL import Image
 
 from app.core.config import Settings, settings
 from app.services.document_parser import (
+    _SECTION_TITLE_MAX_LENGTH,
     ParsedBlockDraft,
     ParsedDocumentDraft,
     ParsedSurfaceDraft,
     build_block_key,
     normalize_content,
 )
+from app.services.review_export import sanitize_xml_text
 
 
 _TOKEN_RE = re.compile(r"\w+", re.UNICODE)
@@ -57,11 +60,41 @@ _LIGATURES_MAP = {
 def _clean_pdf_text(text: str) -> str:
     if not text:
         return text
+    text = sanitize_xml_text(text)
     for lig, rep in _LIGATURES_MAP.items():
         text = text.replace(lig, rep)
     # Ghép từ gạch nối xuống dòng (ví dụ: "represen-\ntative" -> "representative")
     text = re.sub(r"(\w+)-\s*\r?\n\s*(\w+)", r"\1\2", text)
     return text
+
+
+class _PdfResourceLimitError(ValueError):
+    """Raised when a PDF exceeds parser safety/resource limits."""
+
+
+def _ensure_pixmap_within_bounds(
+    page,
+    page_index: int,
+    zoom: float,
+    parser_settings: Settings,
+) -> None:
+    rect = page.rect
+    if (
+        not math.isfinite(rect.width)
+        or not math.isfinite(rect.height)
+        or rect.width <= 0
+        or rect.height <= 0
+    ):
+        raise _PdfResourceLimitError(
+            f"PDF page {page_index + 1} has invalid page dimensions."
+        )
+    estimated_width = math.ceil(rect.width * zoom)
+    estimated_height = math.ceil(rect.height * zoom)
+    estimated_pixels = estimated_width * estimated_height
+    if estimated_pixels > parser_settings.pdf_max_pixmap_pixels:
+        raise _PdfResourceLimitError(
+            f"PDF page {page_index + 1} pixmap exceeds maximum allowed pixels ({parser_settings.pdf_max_pixmap_pixels})."
+        )
 
 
 @dataclass(slots=True)
@@ -175,17 +208,23 @@ def build_pdf_document_draft(
     except Exception as exc:  # pragma: no cover - library-specific failure surface
         raise ValueError("Unable to open .pdf file") from exc
 
-    if pdf_document.is_encrypted:
-        raise ValueError("PDF is password-protected and cannot be parsed.")
-
     diagnostics: list[ParserDiagnostic] = []
     warnings: list[str] = []
     pages: list[_PageText] = []
     extraction_modes_by_page: dict[int, str] = {}
+    ocr_attempted_pages = 0
 
     try:
+        if pdf_document.is_encrypted:
+            raise ValueError("PDF is password-protected and cannot be parsed.")
+        if pdf_document.page_count > parser_settings.pdf_max_pages:
+            raise _PdfResourceLimitError(
+                f"PDF exceeds maximum supported page count ({parser_settings.pdf_max_pages} pages)."
+            )
+
         for page_index, page in enumerate(pdf_document):
             page_number = page_index + 1
+            _ensure_pixmap_within_bounds(page, page_index, 1.0, parser_settings)
             native_text = page.get_text("text") or ""
             if _text_layer_is_reliable(native_text, parser_settings):
                 pages.append(
@@ -218,8 +257,16 @@ def build_pdf_document_draft(
                 extraction_modes_by_page[page_number] = "failed"
                 continue
 
+            ocr_attempted_pages += 1
+            if ocr_attempted_pages > parser_settings.pdf_max_ocr_pages:
+                raise _PdfResourceLimitError(
+                    f"PDF exceeds maximum OCR page limit ({parser_settings.pdf_max_ocr_pages} pages)."
+                )
+
             try:
                 ocr_result = run_ocr_for_page(page, page_index, parser_settings)
+            except _PdfResourceLimitError:
+                raise
             except Exception as exc:  # pragma: no cover - depends on local Tesseract
                 diagnostics.append(
                     ParserDiagnostic(
@@ -389,18 +436,36 @@ def run_ocr_for_page(
 
     dpi = parser_settings.pdf_ocr_dpi
     zoom = dpi / 72
+    _ensure_pixmap_within_bounds(page, page_index, zoom, parser_settings)
     pixmap = page.get_pixmap(matrix=fitz.Matrix(zoom, zoom), alpha=False)
     with Image.open(BytesIO(pixmap.tobytes("png"))) as image:
         data = pytesseract.image_to_data(
             image,
             lang=parser_settings.pdf_ocr_languages,
             output_type=pytesseract.Output.DICT,
+            timeout=parser_settings.pdf_ocr_page_timeout_seconds,
         )
 
+    raw_texts = data.get("text", [])
+    raw_confs = data.get("conf", [])
+    block_nums = data.get("block_num")
+    par_nums = data.get("par_num")
+    line_nums = data.get("line_num")
+    has_grouping = (
+        isinstance(raw_texts, (list, tuple))
+        and isinstance(block_nums, (list, tuple))
+        and isinstance(par_nums, (list, tuple))
+        and isinstance(line_nums, (list, tuple))
+        and len(block_nums) >= len(raw_texts)
+        and len(par_nums) >= len(raw_texts)
+        and len(line_nums) >= len(raw_texts)
+    )
+
     words: list[str] = []
+    paragraphs: dict[tuple[object, object], dict[object, list[str]]] = {}
     confidences: list[float] = []
     low_confidence_count = 0
-    for text, confidence_raw in zip(data.get("text", []), data.get("conf", []), strict=False):
+    for index, (text, confidence_raw) in enumerate(zip(raw_texts, raw_confs, strict=False)):
         normalized_word = normalize_content(str(text))
         if not normalized_word:
             continue
@@ -414,6 +479,18 @@ def run_ocr_for_page(
         confidences.append(confidence)
         if confidence < parser_settings.pdf_ocr_min_confidence:
             low_confidence_count += 1
+        if has_grouping:
+            paragraph_lines = paragraphs.setdefault((block_nums[index], par_nums[index]), {})
+            paragraph_lines.setdefault(line_nums[index], []).append(normalized_word)
+
+    grouped_text = (
+        "\n\n".join(
+            "\n".join(" ".join(line_words) for line_words in paragraph_lines.values())
+            for paragraph_lines in paragraphs.values()
+        )
+        if has_grouping
+        else " ".join(words)
+    )
 
     average_confidence = round(mean(confidences), 2) if confidences else 0.0
     retained_token_count = len(words)
@@ -423,7 +500,7 @@ def run_ocr_for_page(
         else 1.0
     )
     return OcrPageResult(
-        text=" ".join(words),
+        text=grouped_text,
         average_confidence=average_confidence,
         retained_token_count=retained_token_count,
         low_confidence_token_ratio=round(low_confidence_token_ratio, 4),
@@ -455,15 +532,20 @@ def _text_layer_is_reliable(text: str, parser_settings: Settings) -> bool:
 
 def _page_ink_ratio(page, parser_settings: Settings) -> float:
     zoom = max(parser_settings.pdf_ocr_dpi / 72 / 8, 0.25)
+    page_index = getattr(page, "number", 0)
+    _ensure_pixmap_within_bounds(page, page_index, zoom, parser_settings)
     pixmap = page.get_pixmap(
         matrix=fitz.Matrix(zoom, zoom),
         colorspace=fitz.csGRAY,
         alpha=False,
     )
-    if not pixmap.samples:
+    total_pixels = pixmap.width * pixmap.height
+    if not pixmap.samples or total_pixels <= 0:
         return 0.0
-    dark_pixels = sum(1 for sample in pixmap.samples if sample < 245)
-    return dark_pixels / len(pixmap.samples)
+    image = Image.frombytes("L", (pixmap.width, pixmap.height), pixmap.samples)
+    histogram = image.histogram()
+    dark_pixels = sum(histogram[:245])
+    return dark_pixels / total_pixels
 
 
 def _ocr_quality_failure(
@@ -500,8 +582,8 @@ def _build_page_surfaces(pages: list[_PageText]) -> tuple[list[ParsedSurfaceDraf
             block_type, heading_level = _classify_pdf_block(normalized)
             section_title = current_section_title
             if block_type == "heading":
-                section_title = normalized
-                current_section_title = normalized
+                section_title = normalized[:_SECTION_TITLE_MAX_LENGTH]
+                current_section_title = section_title
 
             blocks.append(
                 ParsedBlockDraft(

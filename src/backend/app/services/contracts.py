@@ -4,6 +4,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.models import ChatMessage, ChatSession, Document, DocumentVersion
+from app.schemas.contract import ContractDraftUpdate, ContractUpdate
 from app.schemas.document import DocumentCreate, DocumentUpdate
 from app.schemas.document_version import DocumentVersionUpdate
 from app.schemas.compare import ChangeItemDetailRead
@@ -23,15 +24,25 @@ def create_contract(session: Session, project_id: int, *, title: str, contract_t
     )
 
 
-def update_contract(session: Session, contract: Document, *, title: str | None, contract_type: str | None, description: str | None) -> Document:
+def update_contract(session: Session, contract: Document, payload: ContractUpdate) -> Document:
+    raw_updates = payload.model_dump(exclude_unset=True)
+    mapped_updates: dict[str, object] = {}
+    if "title" in raw_updates:
+        if raw_updates["title"] is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Title cannot be null",
+            )
+        mapped_updates["title"] = raw_updates["title"]
+    if "contract_type" in raw_updates:
+        mapped_updates["document_type"] = raw_updates["contract_type"]
+    if "description" in raw_updates:
+        mapped_updates["description"] = raw_updates["description"]
+
     return document_service.update_document(
         session,
         contract,
-        payload=DocumentUpdate(
-            title=title,
-            document_type=contract_type,
-            description=description,
-        ),
+        payload=DocumentUpdate(**mapped_updates),
     )
 
 
@@ -66,11 +77,19 @@ def serialize_contract_draft(draft: DocumentVersion) -> dict[str, object]:
     }
 
 
-def build_contract_draft_update(payload) -> DocumentVersionUpdate:
-    return DocumentVersionUpdate(
-        version_label=payload.draft_label,
-        notes=payload.notes,
-    )
+def build_contract_draft_update(payload: ContractDraftUpdate) -> DocumentVersionUpdate:
+    raw_updates = payload.model_dump(exclude_unset=True)
+    mapped_updates: dict[str, object] = {}
+    if "draft_label" in raw_updates:
+        if raw_updates["draft_label"] is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Draft label cannot be null",
+            )
+        mapped_updates["version_label"] = raw_updates["draft_label"]
+    if "notes" in raw_updates:
+        mapped_updates["notes"] = raw_updates["notes"]
+    return DocumentVersionUpdate(**mapped_updates)
 
 
 def serialize_contract_compare_run(compare_run_detail: dict[str, object]) -> dict[str, object]:

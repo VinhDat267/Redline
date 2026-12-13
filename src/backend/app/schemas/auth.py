@@ -76,6 +76,10 @@ class PendingProjectInvitationAcceptanceRead(BaseModel):
     pending_project_invitations: list[ProjectInvitationRead] = Field(default_factory=list)
 
 
+class ProjectInvitationAcceptRequest(BaseModel):
+    invite_token: str | None = None
+
+
 class UserPasswordChangeRead(BaseModel):
     user: UserRead
     csrf_token: str

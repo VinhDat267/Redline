@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import DateTime, ForeignKey, Index, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.vector_config import EMBEDDING_DIMENSIONS
@@ -11,21 +11,29 @@ from app.models.types import EmbeddingVectorType
 
 class DocumentBlock(Base):
     __tablename__ = "document_blocks"
-    __table_args__ = (UniqueConstraint("parse_run_id", "block_key", name="uq_document_block_parse_run_key"),)
+    __table_args__ = (
+        UniqueConstraint("parse_run_id", "block_key", name="uq_document_block_parse_run_key"),
+        Index(
+            "ix_document_blocks_embedding_vector_hnsw",
+            "embedding_vector",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding_vector": "halfvec_cosine_ops"},
+        ).ddl_if(dialect="postgresql"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     document_version_id: Mapped[int] = mapped_column(
-        ForeignKey("document_versions.id"),
+        ForeignKey("document_versions.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
     parse_run_id: Mapped[int] = mapped_column(
-        ForeignKey("document_parse_runs.id"),
+        ForeignKey("document_parse_runs.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
     surface_id: Mapped[int] = mapped_column(
-        ForeignKey("document_surfaces.id"),
+        ForeignKey("document_surfaces.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
@@ -51,19 +59,24 @@ class DocumentBlock(Base):
     table_row = relationship(
         "DocumentTableRow",
         back_populates="document_block",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
         uselist=False,
     )
     source_change_items = relationship(
         "ChangeItem",
         back_populates="source_block",
         foreign_keys="ChangeItem.source_block_id",
+        passive_deletes=True,
     )
     target_change_items = relationship(
         "ChangeItem",
         back_populates="target_block",
         foreign_keys="ChangeItem.target_block_id",
+        passive_deletes=True,
     )
     requirement_candidates = relationship(
         "AIRequirementCandidate",
         back_populates="document_block",
+        passive_deletes=True,
     )

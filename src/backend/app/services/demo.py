@@ -5,7 +5,7 @@ from pathlib import Path
 
 from docx import Document as DocxDocument
 from docx.shared import Inches, Pt, RGBColor
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -305,7 +305,9 @@ def seed_demo_workspace(
             .where(
                 Project.name.in_(LEGACY_PROJECT_NAMES),
                 ProjectMember.user_id == current_user.id,
+                func.lower(func.trim(ProjectMember.role)) == "owner",
             )
+            .order_by(Project.id)
         )
     )
     project = next(
@@ -315,14 +317,18 @@ def seed_demo_workspace(
     if project is None:
         project = Project(name=WORKSPACE_PROJECT_NAME, description=WORKSPACE_PROJECT_DESCRIPTION)
         session.add(project)
-        session.commit()
-        session.refresh(project)
+        session.flush()
+        existing_member_user_ids: set[int] = set()
     else:
         project.name = WORKSPACE_PROJECT_NAME
         project.description = WORKSPACE_PROJECT_DESCRIPTION
         session.add(project)
-        session.commit()
-        session.refresh(project)
+        existing_member_user_ids = {
+            member.user_id
+            for member in session.scalars(
+                select(ProjectMember).where(ProjectMember.project_id == project.id)
+            )
+        }
 
     member_specs: dict[int, str | None] = {
         current_user.id: "owner",
@@ -330,17 +336,11 @@ def seed_demo_workspace(
     for index, demo_user in enumerate(demo_users or []):
         member_specs.setdefault(demo_user.id, "reviewer" if index else "editor")
 
-    existing_member_user_ids = {
-        member.user_id
-        for member in session.scalars(
-            select(ProjectMember).where(ProjectMember.project_id == project.id)
-        )
-    }
-
     for user_id, role in member_specs.items():
         if user_id not in existing_member_user_ids:
             session.add(ProjectMember(project_id=project.id, user_id=user_id, role=role))
     session.commit()
+    session.refresh(project)
 
     existing_documents = {
         document.title: document

@@ -37,6 +37,7 @@ def create_app(*, session_factory=SessionLocal, start_ai_worker: bool | None = N
                 worker.stop()
 
     application = FastAPI(title=settings.app_name, lifespan=lifespan)
+    application.state.session_factory = session_factory
     application.add_middleware(
         CORSMiddleware,
         allow_origins=list(settings.cors_origins),

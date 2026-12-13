@@ -6,6 +6,7 @@ import { diffWords } from "diff";
 import { Toast } from "../components/Toast";
 
 import { useAuth } from "../auth/AuthContext";
+import { useOptionalActiveProject } from "../context/ActiveProjectContext";
 import { DataTable } from "../components/ScreenFrame";
 import {
   ApiError,
@@ -112,6 +113,7 @@ function clampPage(value, totalPages) {
 
 export function ReviewPanelPage() {
   const { logout, token, user } = useAuth();
+  const { setActiveProject } = useOptionalActiveProject();
   const { compareRunId: rawCompareRunId } = useParams();
   const compareRunId = decodeId(rawCompareRunId);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -187,6 +189,12 @@ export function ReviewPanelPage() {
       setError("");
       setAiMessage("");
 
+      if (!Number.isInteger(compareRunId) || compareRunId <= 0) {
+        setIsLoading(false);
+        setError("Invalid comparison run ID format.");
+        return;
+      }
+
       try {
         const compareRunPayload = await getCompareRun(token, compareRunId);
         const queuePayload = await listCompareRunChangeItems(token, compareRunId);
@@ -199,6 +207,12 @@ export function ReviewPanelPage() {
         }
 
         setCompareRun(compareRunPayload);
+        if (compareRunPayload?.document?.project_id) {
+          setActiveProject({
+            id: compareRunPayload.document.project_id,
+            name: compareRunPayload.document.project_name
+          });
+        }
         setQueue(queuePayload);
         setProjectMembers(membersPayload);
       } catch (loadError) {
@@ -852,12 +866,6 @@ export function ReviewPanelPage() {
           {/* Separator */}
           <div style={{ width: '1px', height: '32px', background: '#E6E8EA', flexShrink: 0 }} />
 
-          {/* Banners */}
-          {error && <Toast message={error} type="error" onClose={() => setError("")} />}
-          {reviewMessage && <Toast message={reviewMessage} type="success" onClose={() => setReviewMessage("")} />}
-          {commentMessage && <Toast message={commentMessage} type="success" onClose={() => setCommentMessage("")} />}
-          {aiMessage && <Toast message={aiMessage} type="success" onClose={() => setAiMessage("")} />}
-
           {/* Comments toggle */}
           <button type="button" aria-label="Toggle comments" onClick={() => setCommentsOpen(o => !o)}
             style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '6px 12px', borderRadius: '7px', border: '1px solid #E6E8EA', background: commentsOpen ? '#EBF9F4' : '#fff', color: commentsOpen ? '#16714E' : '#474D57', fontSize: '12px', fontWeight: 700, cursor: 'pointer', transition: 'all 150ms', flexShrink: 0 }}>
@@ -932,6 +940,11 @@ export function ReviewPanelPage() {
           {commentMessage && <p style={{ fontSize: '11px', color: '#16714E', padding: '5px 14px' }}>{commentMessage}</p>}
         </div>
       )}
+
+      {error && <Toast message={error} type="error" onClose={() => setError("")} />}
+      {reviewMessage && <Toast message={reviewMessage} type="success" onClose={() => setReviewMessage("")} />}
+      {commentMessage && <Toast message={commentMessage} type="success" onClose={() => setCommentMessage("")} />}
+      {aiMessage && <Toast message={aiMessage} type="success" onClose={() => setAiMessage("")} />}
     </div>
   );
 }

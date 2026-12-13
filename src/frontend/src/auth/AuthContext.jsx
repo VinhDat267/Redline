@@ -1,7 +1,8 @@
-import { createContext, startTransition, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, startTransition, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   acceptProjectInvitation,
+  ApiError,
   changeCurrentUserPassword,
   declineMyProjectInvitation,
   deleteAvatar as deleteAvatarApi,
@@ -18,7 +19,45 @@ import { ACTIVE_PROJECT_CLEAR_EVENT, ACTIVE_PROJECT_STORAGE_KEY } from "../conte
 
 export const AUTH_STORAGE_KEY = "redline.week7.session";
 export const AUTH_LOGOUT_EVENT_KEY = `${AUTH_STORAGE_KEY}.logout`;
+const CONTRACT_CHAT_PARTIAL_PREFIX = "redline.contractChat.partial.";
+const EMPTY_INVITATIONS = [];
 const AuthContext = createContext(null);
+
+function areValuesEqual(left, right) {
+  if (Object.is(left, right)) {
+    return true;
+  }
+  if (typeof left !== typeof right || left === null || right === null || typeof left !== "object") {
+    return false;
+  }
+  if (Array.isArray(left) !== Array.isArray(right)) {
+    return false;
+  }
+  if (Array.isArray(left)) {
+    if (left.length !== right.length) {
+      return false;
+    }
+    return left.every((item, index) => areValuesEqual(item, right[index]));
+  }
+  const leftKeys = Object.keys(left);
+  const rightKeys = Object.keys(right);
+  if (leftKeys.length !== rightKeys.length) {
+    return false;
+  }
+  return leftKeys.every(
+    (key) => Object.prototype.hasOwnProperty.call(right, key) && areValuesEqual(left[key], right[key])
+  );
+}
+
+function normalizeInvitations(rawInvitations) {
+  return Array.isArray(rawInvitations) && rawInvitations.length > 0
+    ? rawInvitations
+    : EMPTY_INVITATIONS;
+}
+
+function areInvitationsEqual(left, right) {
+  return areValuesEqual(left ?? EMPTY_INVITATIONS, right ?? EMPTY_INVITATIONS);
+}
 
 function getSessionCsrfToken(value, { allowLegacyToken = false } = {}) {
   if (typeof value?.csrf_token === "string" && value.csrf_token.trim()) {
@@ -39,12 +78,11 @@ function normalizeSession(value, { allowLegacyToken = false } = {}) {
   }
 
   const { token: _legacyToken, ...session } = value;
+  const pendingInvitations = normalizeInvitations(value.pending_project_invitations);
   return {
     ...session,
     csrf_token: csrfToken,
-    pending_project_invitations: Array.isArray(value.pending_project_invitations)
-      ? value.pending_project_invitations
-      : []
+    pending_project_invitations: pendingInvitations
   };
 }
 
@@ -98,6 +136,28 @@ function clearStoredActiveProject() {
   window.dispatchEvent(new Event(ACTIVE_PROJECT_CLEAR_EVENT));
 }
 
+function clearCachedContractChatPartials() {
+  for (const storage of [window.localStorage, window.sessionStorage]) {
+    try {
+      if (!storage) {
+        continue;
+      }
+      const keysToRemove = [];
+      for (let index = 0; index < storage.length; index += 1) {
+        const key = storage.key(index);
+        if (key && key.startsWith(CONTRACT_CHAT_PARTIAL_PREFIX)) {
+          keysToRemove.push(key);
+        }
+      }
+      for (const key of keysToRemove) {
+        storage.removeItem(key);
+      }
+    } catch {
+      // Ignore storage errors in restricted environments
+    }
+  }
+}
+
 export function AuthProvider({ children, initialSession = null }) {
   const [initialAuthState] = useState(() => {
     const normalizedInitialSession = initialSession
@@ -115,9 +175,14 @@ export function AuthProvider({ children, initialSession = null }) {
   const [isAuthReady, setIsAuthReady] = useState(initialAuthState.isAuthReady);
   const [liveInvitations, setLiveInvitations] = useState(null); // null = use session data
   const sessionCsrfRef = useRef(getSessionCsrfToken(session));
+  const sessionUserIdRef = useRef(session?.user?.id ?? null);
+  const sessionPendingInvitationsRef = useRef(session?.pending_project_invitations ?? EMPTY_INVITATIONS);
+  const invitationsEpochRef = useRef(0);
 
   useEffect(() => {
     sessionCsrfRef.current = getSessionCsrfToken(session);
+    sessionUserIdRef.current = session?.user?.id ?? null;
+    sessionPendingInvitationsRef.current = session?.pending_project_invitations ?? EMPTY_INVITATIONS;
   }, [session]);
 
   useEffect(() => {
@@ -142,7 +207,12 @@ export function AuthProvider({ children, initialSession = null }) {
           user: currentUser
         };
 
-        writeStoredSession(nextSession);
+        if (!sessionCsrfRef.current || sessionCsrfRef.current === storedCsrfToken) {
+          sessionCsrfRef.current = getSessionCsrfToken(nextSession);
+          sessionUserIdRef.current = nextSession.user?.id ?? null;
+          sessionPendingInvitationsRef.current = nextSession.pending_project_invitations ?? EMPTY_INVITATIONS;
+          writeStoredSession(nextSession);
+        }
         startTransition(() => {
           setSession((currentSession) => {
             const currentCsrfToken = getSessionCsrfToken(currentSession);
@@ -150,19 +220,49 @@ export function AuthProvider({ children, initialSession = null }) {
               return currentSession;
             }
 
+            sessionCsrfRef.current = getSessionCsrfToken(nextSession);
+            sessionUserIdRef.current = nextSession.user?.id ?? null;
+            sessionPendingInvitationsRef.current = nextSession.pending_project_invitations ?? EMPTY_INVITATIONS;
             return nextSession;
           });
           setIsAuthReady(true);
         });
-      } catch {
+      } catch (err) {
         if (didCancel) {
           return;
         }
 
-        if (!sessionCsrfRef.current || sessionCsrfRef.current === storedCsrfToken) {
-          writeStoredSession(null);
+        const isUnauthorized = err instanceof ApiError && (err.status === 401 || err.status === 403);
+
+        if (isUnauthorized) {
+          if (!sessionCsrfRef.current || sessionCsrfRef.current === storedCsrfToken) {
+            sessionCsrfRef.current = null;
+            sessionUserIdRef.current = null;
+            sessionPendingInvitationsRef.current = EMPTY_INVITATIONS;
+            invitationsEpochRef.current += 1;
+            clearCachedContractChatPartials();
+            writeStoredSession(null);
+            startTransition(() => {
+              setLiveInvitations(null);
+              setSession(null);
+              setIsAuthReady(true);
+            });
+            return;
+          }
+        } else if (!sessionCsrfRef.current || sessionCsrfRef.current === storedCsrfToken) {
+          // Preserve stored session on transient network/5xx failures
+          sessionCsrfRef.current = storedCsrfToken;
+          sessionUserIdRef.current = storedSession.user?.id ?? null;
+          sessionPendingInvitationsRef.current = storedSession.pending_project_invitations ?? EMPTY_INVITATIONS;
           startTransition(() => {
-            setSession(null);
+            setSession((currentSession) => {
+              const currentCsrfToken = getSessionCsrfToken(currentSession);
+              if (currentCsrfToken && currentCsrfToken !== storedCsrfToken) {
+                return currentSession;
+              }
+
+              return storedSession;
+            });
             setIsAuthReady(true);
           });
           return;
@@ -192,8 +292,14 @@ export function AuthProvider({ children, initialSession = null }) {
         return;
       }
 
+      sessionCsrfRef.current = null;
+      sessionUserIdRef.current = null;
+      sessionPendingInvitationsRef.current = EMPTY_INVITATIONS;
+      invitationsEpochRef.current += 1;
+      clearCachedContractChatPartials();
       writeStoredSession(null);
       startTransition(() => {
+        setLiveInvitations(null);
         setSession(null);
         setIsAuthReady(true);
       });
@@ -205,39 +311,51 @@ export function AuthProvider({ children, initialSession = null }) {
     };
   }, []);
 
-  function commitSession(nextSession) {
+  const commitSession = useCallback((nextSession) => {
     const normalizedSession = normalizeSession(nextSession);
     if (!normalizedSession) {
       throw new Error("Invalid authentication session");
     }
 
+    sessionCsrfRef.current = getSessionCsrfToken(normalizedSession);
+    sessionUserIdRef.current = normalizedSession.user?.id ?? null;
+    sessionPendingInvitationsRef.current = normalizedSession.pending_project_invitations ?? EMPTY_INVITATIONS;
+    invitationsEpochRef.current += 1;
     clearStoredActiveProject();
+    clearCachedContractChatPartials();
     writeStoredSession(normalizedSession);
     startTransition(() => {
+      setLiveInvitations(null);
       setSession(normalizedSession);
       setIsAuthReady(true);
     });
-  }
+  }, []);
 
-  async function login(credentials) {
+  const login = useCallback(async (credentials) => {
     const nextSession = await loginUser(credentials);
     commitSession(nextSession);
     return nextSession;
-  }
+  }, [commitSession]);
 
-  async function loginWithGoogle(credential) {
+  const loginWithGoogle = useCallback(async (credential) => {
     const nextSession = await loginWithGoogleCredential(credential);
     commitSession(nextSession);
     return nextSession;
-  }
+  }, [commitSession]);
 
-  async function register(payload) {
+  const register = useCallback(async (payload) => {
     const nextSession = await registerUser(payload);
     commitSession(nextSession);
     return nextSession;
-  }
+  }, [commitSession]);
 
-  function commitUser(nextUser, csrfToken = null) {
+  const commitUser = useCallback((nextUser, csrfToken = null) => {
+    if (sessionCsrfRef.current && csrfToken) {
+      sessionCsrfRef.current = csrfToken;
+    }
+    if (sessionUserIdRef.current !== null && nextUser?.id != null) {
+      sessionUserIdRef.current = nextUser.id;
+    }
     startTransition(() => {
       setSession((currentSession) => {
         if (!currentSession) {
@@ -250,97 +368,85 @@ export function AuthProvider({ children, initialSession = null }) {
           user: nextUser
         };
 
+        sessionCsrfRef.current = getSessionCsrfToken(nextSession);
+        sessionUserIdRef.current = nextSession.user?.id ?? null;
+        sessionPendingInvitationsRef.current = nextSession.pending_project_invitations ?? EMPTY_INVITATIONS;
         writeStoredSession(nextSession);
         return nextSession;
       });
     });
-  }
+  }, []);
 
-  async function updateProfile(payload) {
-    const csrfToken = getSessionCsrfToken(session);
+  const updateProfile = useCallback(async (payload) => {
+    const csrfToken = sessionCsrfRef.current;
     if (!csrfToken) {
       throw new Error("Authentication required");
     }
 
     const nextUser = await updateCurrentUserProfile(csrfToken, payload);
-    commitUser(nextUser);
+    if (sessionCsrfRef.current === csrfToken) {
+      commitUser(nextUser);
+    }
     return nextUser;
-  }
+  }, [commitUser]);
 
-  async function uploadAvatar(file) {
-    const csrfToken = getSessionCsrfToken(session);
+  const uploadAvatar = useCallback(async (file) => {
+    const csrfToken = sessionCsrfRef.current;
     if (!csrfToken) {
       throw new Error("Authentication required");
     }
 
     const nextUser = await uploadAvatarApi(csrfToken, file);
-    commitUser(nextUser);
+    if (sessionCsrfRef.current === csrfToken) {
+      commitUser(nextUser);
+    }
     return nextUser;
-  }
+  }, [commitUser]);
 
-  async function removeAvatar() {
-    const csrfToken = getSessionCsrfToken(session);
+  const removeAvatar = useCallback(async () => {
+    const csrfToken = sessionCsrfRef.current;
     if (!csrfToken) {
       throw new Error("Authentication required");
     }
 
     const nextUser = await deleteAvatarApi(csrfToken);
-    commitUser(nextUser);
+    if (sessionCsrfRef.current === csrfToken) {
+      commitUser(nextUser);
+    }
     return nextUser;
-  }
+  }, [commitUser]);
 
-  async function changePassword(payload) {
-    const csrfToken = getSessionCsrfToken(session);
+  const changePassword = useCallback(async (payload) => {
+    const csrfToken = sessionCsrfRef.current;
     if (!csrfToken) {
       throw new Error("Authentication required");
     }
 
     const result = await changeCurrentUserPassword(csrfToken, payload);
-    if (result?.user) {
+    if (result?.user && sessionCsrfRef.current === csrfToken) {
       commitUser(result.user, result.csrf_token);
     }
     return result;
-  }
+  }, [commitUser]);
 
-  async function acceptPendingProjectInvitation(invitationId) {
-    const csrfToken = getSessionCsrfToken(session);
+  const mutatePendingInvitations = useCallback(async (apiRequestFn, invitationId) => {
+    const csrfToken = sessionCsrfRef.current;
     if (!csrfToken) {
       return null;
     }
 
-    const acceptancePayload = await acceptProjectInvitation(csrfToken, invitationId);
-    // Update both session invitations and liveInvitations
-    const updatedInvitations = acceptancePayload.pending_project_invitations ?? [];
+    const result = await apiRequestFn(csrfToken, invitationId);
+    if (sessionCsrfRef.current !== csrfToken) {
+      return result;
+    }
+    const updatedInvitations = normalizeInvitations(result?.pending_project_invitations);
+    sessionPendingInvitationsRef.current = updatedInvitations;
+    invitationsEpochRef.current += 1;
     startTransition(() => {
       setSession((currentSession) => {
         if (!currentSession) {
           return currentSession;
         }
-
-        const nextSession = {
-          ...currentSession,
-          pending_project_invitations: updatedInvitations
-        };
-
-        writeStoredSession(nextSession);
-        return nextSession;
-      });
-      setLiveInvitations(updatedInvitations);
-    });
-    return acceptancePayload;
-  }
-
-  async function declinePendingProjectInvitation(invitationId) {
-    const csrfToken = getSessionCsrfToken(session);
-    if (!csrfToken) {
-      return null;
-    }
-
-    const result = await declineMyProjectInvitation(csrfToken, invitationId);
-    const updatedInvitations = result?.pending_project_invitations ?? [];
-    startTransition(() => {
-      setSession((currentSession) => {
-        if (!currentSession) return currentSession;
         const nextSession = {
           ...currentSession,
           pending_project_invitations: updatedInvitations
@@ -348,37 +454,73 @@ export function AuthProvider({ children, initialSession = null }) {
         writeStoredSession(nextSession);
         return nextSession;
       });
-      setLiveInvitations(updatedInvitations);
+      setLiveInvitations((prev) =>
+        areInvitationsEqual(prev, updatedInvitations) ? prev : updatedInvitations
+      );
     });
     return result;
-  }
+  }, []);
 
-  function logout() {
-    const csrfToken = getSessionCsrfToken(session);
+  const acceptPendingProjectInvitation = useCallback(
+    (invitationId) => mutatePendingInvitations(acceptProjectInvitation, invitationId),
+    [mutatePendingInvitations]
+  );
+
+  const declinePendingProjectInvitation = useCallback(
+    (invitationId) => mutatePendingInvitations(declineMyProjectInvitation, invitationId),
+    [mutatePendingInvitations]
+  );
+
+  const logout = useCallback(() => {
+    const csrfToken = sessionCsrfRef.current;
     if (csrfToken) {
       logoutUser(csrfToken).catch(() => { });
     }
+    sessionCsrfRef.current = null;
+    sessionUserIdRef.current = null;
+    sessionPendingInvitationsRef.current = EMPTY_INVITATIONS;
+    invitationsEpochRef.current += 1;
     clearStoredActiveProject();
+    clearCachedContractChatPartials();
     writeStoredSession(null);
     broadcastLogout();
     startTransition(() => {
+      setLiveInvitations(null);
       setSession(null);
       setIsAuthReady(true);
     });
-  }
+  }, []);
 
   const csrfToken = getSessionCsrfToken(session);
+  const currentUserId = session?.user?.id ?? null;
 
   // Poll backend every 30s for new invitations (handles invite received after login)
   const pollInvitations = useCallback(async () => {
     if (!csrfToken) return;
+    const requestCsrfToken = csrfToken;
+    const requestUserId = currentUserId;
+    const requestEpoch = invitationsEpochRef.current;
     try {
-      const invites = await listMyPendingInvitations(csrfToken);
-      setLiveInvitations(Array.isArray(invites) ? invites : []);
+      const invites = await listMyPendingInvitations(requestCsrfToken);
+      if (
+        sessionCsrfRef.current !== requestCsrfToken ||
+        sessionUserIdRef.current !== requestUserId ||
+        invitationsEpochRef.current !== requestEpoch
+      ) {
+        return;
+      }
+      const nextInvites = normalizeInvitations(invites);
+      setLiveInvitations((prev) => {
+        const baseline = prev ?? sessionPendingInvitationsRef.current;
+        if (areInvitationsEqual(baseline, nextInvites)) {
+          return prev;
+        }
+        return nextInvites;
+      });
     } catch {
       // silent – keep showing last known state
     }
-  }, [csrfToken]);
+  }, [csrfToken, currentUserId]);
 
   useEffect(() => {
     if (!csrfToken) return;
@@ -388,27 +530,46 @@ export function AuthProvider({ children, initialSession = null }) {
   }, [csrfToken, pollInvitations]);
 
   // Merge: prefer liveInvitations (poll) over session snapshot
-  const pendingProjectInvitations = liveInvitations ?? (session?.pending_project_invitations ?? []);
+  const pendingProjectInvitations =
+    liveInvitations ?? session?.pending_project_invitations ?? EMPTY_INVITATIONS;
 
-  const value = {
-    session,
-    token: csrfToken,
-    csrfToken,
-    user: session?.user ?? null,
-    isAuthReady,
-    isAuthenticated: Boolean(csrfToken && session?.user),
-    pendingProjectInvitations,
-    login,
-    loginWithGoogle,
-    register,
-    updateProfile,
-    uploadAvatar,
-    removeAvatar,
-    changePassword,
-    acceptPendingProjectInvitation,
-    declinePendingProjectInvitation,
-    logout
-  };
+  const value = useMemo(
+    () => ({
+      session,
+      token: csrfToken,
+      csrfToken,
+      user: session?.user ?? null,
+      isAuthReady,
+      isAuthenticated: Boolean(csrfToken && session?.user),
+      pendingProjectInvitations,
+      login,
+      loginWithGoogle,
+      register,
+      updateProfile,
+      uploadAvatar,
+      removeAvatar,
+      changePassword,
+      acceptPendingProjectInvitation,
+      declinePendingProjectInvitation,
+      logout
+    }),
+    [
+      acceptPendingProjectInvitation,
+      changePassword,
+      csrfToken,
+      declinePendingProjectInvitation,
+      isAuthReady,
+      login,
+      loginWithGoogle,
+      logout,
+      pendingProjectInvitations,
+      register,
+      removeAvatar,
+      session,
+      updateProfile,
+      uploadAvatar
+    ]
+  );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

@@ -5,7 +5,12 @@ from sqlalchemy.orm import Session
 from app.models import AIBatchJob, ChangeItem, CompareRun, Document, DocumentVersion, Project, ProjectMember, Requirement, TestCase
 
 
+ALLOWED_PROJECT_ROLES = ("owner", "admin", "editor", "reviewer", "viewer")
 PROJECT_ADMIN_ROLES = {"owner", "admin"}
+
+
+def normalize_project_role(role: str | None) -> str:
+    return (role or "").strip().lower()
 
 
 def list_projects_for_user(session: Session, user_id: int) -> list[Project]:
@@ -26,7 +31,11 @@ def ensure_project_access_or_404(session: Session, project_id: int, user_id: int
     return project
 
 
-def ensure_project_admin_or_403(session: Session, project_id: int, user_id: int) -> Project:
+def _get_project_and_membership_or_404(
+    session: Session,
+    project_id: int,
+    user_id: int,
+) -> tuple[Project, ProjectMember]:
     project = session.get(Project, project_id)
     if project is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
@@ -39,13 +48,30 @@ def ensure_project_admin_or_403(session: Session, project_id: int, user_id: int)
     )
     if membership is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
+    return project, membership
+
+
+def get_project_membership_or_404(session: Session, project_id: int, user_id: int) -> ProjectMember:
+    _, membership = _get_project_and_membership_or_404(session, project_id, user_id)
+    return membership
+
+
+def ensure_project_admin_or_403(session: Session, project_id: int, user_id: int) -> Project:
+    project, membership = _get_project_and_membership_or_404(session, project_id, user_id)
     if not is_project_admin_role(membership.role):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Project owner access required")
     return project
 
 
+def ensure_project_owner_or_403(session: Session, project_id: int, user_id: int) -> Project:
+    project, membership = _get_project_and_membership_or_404(session, project_id, user_id)
+    if normalize_project_role(membership.role) != "owner":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Project owner access required")
+    return project
+
+
 def is_project_admin_role(role: str | None) -> bool:
-    return (role or "").strip().lower() in PROJECT_ADMIN_ROLES
+    return normalize_project_role(role) in PROJECT_ADMIN_ROLES
 
 
 def ensure_document_access_or_404(session: Session, document_id: int, user_id: int) -> Document:

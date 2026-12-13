@@ -11,19 +11,31 @@ class CompareRun(Base):
     __tablename__ = "compare_runs"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    source_version_id: Mapped[int] = mapped_column(ForeignKey("document_versions.id"), nullable=False, index=True)
-    target_version_id: Mapped[int] = mapped_column(ForeignKey("document_versions.id"), nullable=False, index=True)
+    source_version_id: Mapped[int] = mapped_column(
+        ForeignKey("document_versions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    target_version_id: Mapped[int] = mapped_column(
+        ForeignKey("document_versions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
     source_parse_run_id: Mapped[int] = mapped_column(
-        ForeignKey("document_parse_runs.id"),
+        ForeignKey("document_parse_runs.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
     target_parse_run_id: Mapped[int] = mapped_column(
-        ForeignKey("document_parse_runs.id"),
+        ForeignKey("document_parse_runs.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
-    triggered_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    triggered_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     compare_version: Mapped[str] = mapped_column(String(50), default="v1", nullable=False)
     compare_status: Mapped[str] = mapped_column(String(50), default="pending", nullable=False)
     started_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
@@ -57,14 +69,17 @@ class CompareRun(Base):
         "ChangeItem",
         back_populates="compare_run",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     ai_batch_jobs = relationship(
         "AIBatchJob",
         back_populates="compare_run",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     chat_sessions = relationship(
         "ChatSession",
         back_populates="compare_run",
         cascade="all, delete-orphan",
+        passive_deletes=True,
     )

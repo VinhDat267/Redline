@@ -6,7 +6,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from pathlib import PurePosixPath
 from typing import Iterator
-from zipfile import ZipFile
 
 from docx import Document as DocxDocument
 from docx.blkcntnr import BlockItemContainer
@@ -32,12 +31,26 @@ from app.models import (
 )
 from app.models.mixins import utcnow
 from app.services.document_parser_quality import (
+    DocumentParseError,
+    DocxArchiveSnapshot,
+    SAFE_XML_PARSER,
+    _analyze_docx_parser_quality_snapshot,
+    _inspect_docx_archive,
+    _validate_docx_archive,
     analyze_docx_parser_quality,
+    parse_safe_xml,
 )
+
+_DEFAULT_VALIDATE_DOCX_ARCHIVE = _validate_docx_archive
+_DEFAULT_ANALYZE_DOCX_PARSER_QUALITY = analyze_docx_parser_quality
+from app.services.review_export import sanitize_xml_text
 from app.services.upload_storage import open_stored_upload_as_path, resolve_stored_upload_path
 
 
 PARSER_VERSION = "v1"
+_SECTION_TITLE_MAX_LENGTH = 255
+_COLUMN_KEY_MAX_LENGTH = 255
+_HEADER_TEXT_MAX_LENGTH = 1000
 _WHITESPACE_RE = re.compile(r"\s+")
 _NUMBERED_HEADING_RE = re.compile(r"^(?P<number>\d+(?:\.\d+){0,5})\.?\s+\S")
 _NUMBERED_LIST_RE = re.compile(r"^(?:\d+[.)]|[A-Za-z][.)])\s+\S")
@@ -73,10 +86,6 @@ _UNSUPPORTED_VISIBLE_TEXT_CONTAINER_TAGS = {
     f"{{{_WORD_NS}}}txbxContent",
     f"{{{_VML_NS}}}textbox",
 }
-
-
-class DocumentParseError(Exception):
-    """Raised when a document version cannot be parsed into valid blocks."""
 
 
 @dataclass(slots=True)
@@ -174,72 +183,123 @@ class _OOXMLStoryContainer(BlockItemContainer):
 def parse_document_version(
     session: Session, version: DocumentVersion
 ) -> DocumentVersion:
+    from app.services import rag_service
+
+    uses_postgres = rag_service._session_uses_postgres(session)
+    version_id = int(version.id)
+    file_path_str = str(version.file_path)
     previous_active_parse_run_id = version.active_parse_run_id
+
     parse_run = DocumentParseRun(
-        document_version_id=version.id,
+        document_version_id=version_id,
         parser_version=PARSER_VERSION,
         status="running",
     )
     session.add(parse_run)
     session.flush()
+    parse_run_id = int(parse_run.id)
+    session.commit()
 
+    recorded_failure = False
     try:
-        parsed_document = _build_document_draft(version)
-    except (DocumentParseError, FileNotFoundError) as exc:
-        failure_message = "Document file not found" if isinstance(exc, FileNotFoundError) else str(exc)
-        parse_run.status = "failed"
-        parse_run.error_message = failure_message
-        parse_run.completed_at = utcnow()
-        parse_run.warning_count = 0
-        parse_run.summary_json = json.dumps(_build_parse_summary_payload([]))
-        version.parse_status = "failed"
-        version.active_parse_run_id = previous_active_parse_run_id
-        version.parsed_snapshot = None
-        session.add_all([parse_run, version])
-        session.commit()
-        session.refresh(version)
-        raise DocumentParseError(failure_message) from exc
+        with open_stored_upload_as_path(
+            file_path_str, suffix=Path(file_path_str).suffix
+        ) as local_path:
+            if _build_document_draft_from_path is _DEFAULT_BUILD_DOCUMENT_DRAFT_FROM_PATH:
+                parsed_document, archive_snapshot = _build_document_draft_with_snapshot(
+                    local_path
+                )
+            else:
+                parsed_document = _build_document_draft_from_path(local_path)
+                archive_snapshot = None
 
-    quality_report = getattr(parsed_document, "quality_report", None)
-    if quality_report is None:
-        with open_stored_upload_as_path(version.file_path, suffix=Path(version.file_path).suffix) as file_path:
-            quality_report = analyze_docx_parser_quality(
-                file_path,
-                canonical_texts=_collect_canonical_texts(parsed_document),
-                canonical_block_count=sum(len(surface.blocks) for surface in parsed_document.surfaces),
-            )
-    combined_warnings = _deduplicate_warnings(
-        [*parsed_document.warnings, *getattr(quality_report, "warnings", [])]
-    )
-    if getattr(quality_report, "policy_result", None) == "fail":
-        failure_message = (
-            getattr(quality_report, "error_message", None)
-            or getattr(quality_report, "failure_message", None)
-            or "Parser coverage policy failed for this document"
+            quality_report = getattr(parsed_document, "quality_report", None)
+            if quality_report is None:
+                if (
+                    archive_snapshot is not None
+                    and analyze_docx_parser_quality is _DEFAULT_ANALYZE_DOCX_PARSER_QUALITY
+                ):
+                    quality_report = _analyze_docx_parser_quality_snapshot(
+                        archive_snapshot,
+                        canonical_texts=_collect_canonical_texts(parsed_document),
+                        canonical_block_count=sum(
+                            len(surface.blocks) for surface in parsed_document.surfaces
+                        ),
+                    )
+                else:
+                    quality_report = analyze_docx_parser_quality(
+                        local_path,
+                        canonical_texts=_collect_canonical_texts(parsed_document),
+                        canonical_block_count=sum(
+                            len(surface.blocks) for surface in parsed_document.surfaces
+                        ),
+                    )
+
+        combined_warnings = _deduplicate_warnings(
+            [*parsed_document.warnings, *getattr(quality_report, "warnings", [])]
         )
-        parse_run.status = "failed"
-        parse_run.error_message = failure_message
-        parse_run.completed_at = utcnow()
-        parse_run.warning_count = len(combined_warnings)
-        parse_run.summary_json = json.dumps(
-            _build_parse_summary_payload(
-                combined_warnings,
-                quality_report,
+        if getattr(quality_report, "policy_result", None) == "fail":
+            failure_message = (
+                getattr(quality_report, "error_message", None)
+                or getattr(quality_report, "failure_message", None)
+                or "Parser coverage policy failed for this document"
+            )
+            _mark_parse_run_failed(
+                session,
+                version_id=version_id,
+                parse_run_id=parse_run_id,
+                previous_active_parse_run_id=previous_active_parse_run_id,
+                failure_message=failure_message,
+                warnings=combined_warnings,
+                quality_report=quality_report,
                 pdf_summary=getattr(parsed_document, "pdf_summary", None),
             )
+            recorded_failure = True
+            raise DocumentParseError(failure_message)
+
+        embedding_payloads_by_block_key, combined_warnings = _compute_block_embeddings(
+            parsed_document,
+            combined_warnings,
+            rag_service=rag_service,
         )
-        version.parse_status = "failed"
-        version.active_parse_run_id = previous_active_parse_run_id
-        version.parsed_snapshot = None
-        session.add_all([parse_run, version])
-        session.commit()
-        session.refresh(version)
-        raise DocumentParseError(failure_message)
 
-    persisted_surfaces_by_key: dict[str, DocumentSurface] = {}
-    persisted_blocks_by_key: dict[str, DocumentBlock] = {}
-    from app.services import rag_service
+        return _persist_parsed_document(
+            session,
+            version_id=version_id,
+            parse_run_id=parse_run_id,
+            parsed_document=parsed_document,
+            quality_report=quality_report,
+            combined_warnings=combined_warnings,
+            embedding_payloads_by_block_key=embedding_payloads_by_block_key,
+            uses_postgres=uses_postgres,
+        )
+    except Exception as exc:
+        if recorded_failure:
+            raise
+        session.rollback()
+        failure_message = (
+            "Document file not found" if isinstance(exc, FileNotFoundError) else str(exc)
+        )
+        _mark_parse_run_failed(
+            session,
+            version_id=version_id,
+            parse_run_id=parse_run_id,
+            previous_active_parse_run_id=previous_active_parse_run_id,
+            failure_message=failure_message,
+            warnings=[],
+        )
+        if isinstance(exc, (DocumentParseError, FileNotFoundError)):
+            raise DocumentParseError(failure_message) from exc
+        raise
 
+
+def _compute_block_embeddings(
+    parsed_document: ParsedDocumentDraft,
+    combined_warnings: list[str],
+    *,
+    rag_service,
+) -> tuple[dict[str, tuple[str | None, list[float] | None, str | None]], list[str]]:
+    """Precompute block embeddings outside any DB write transaction."""
     block_embedding_keys: list[str] = []
     block_embedding_texts: list[str] = []
     for surface_draft in parsed_document.surfaces:
@@ -255,21 +315,37 @@ def parse_document_version(
     try:
         embedding_payloads = rag_service.build_text_embedding_payloads(block_embedding_texts)
     except rag_service.EmbeddingProviderError as exc:
-        embedding_payloads = [
-            (None, None, None)
-            for _block_key in block_embedding_keys
-        ]
+        embedding_payloads = [(None, None, None) for _block_key in block_embedding_keys]
         combined_warnings = _deduplicate_warnings(
             [*combined_warnings, f"RAG embeddings skipped: {exc}"]
         )
 
-    embedding_payloads_by_block_key = dict(
-        zip(block_embedding_keys, embedding_payloads, strict=True)
-    )
+    return dict(zip(block_embedding_keys, embedding_payloads, strict=True)), combined_warnings
+
+
+def _persist_parsed_document(
+    session: Session,
+    *,
+    version_id: int,
+    parse_run_id: int,
+    parsed_document: ParsedDocumentDraft,
+    quality_report: object | None,
+    combined_warnings: list[str],
+    embedding_payloads_by_block_key: dict[str, tuple[str | None, list[float] | None, str | None]],
+    uses_postgres: bool,
+) -> DocumentVersion:
+    """Persist surfaces, blocks, tables, and finalized status in one atomic commit."""
+    persisted_parse_run = session.get(DocumentParseRun, parse_run_id)
+    persisted_version = session.get(DocumentVersion, version_id)
+    if persisted_parse_run is None or persisted_version is None:
+        raise DocumentParseError("Document version not found")
+
+    persisted_surfaces_by_key: dict[str, DocumentSurface] = {}
+    persisted_blocks_by_key: dict[str, DocumentBlock] = {}
 
     for surface_draft in parsed_document.surfaces:
         surface = DocumentSurface(
-            parse_run_id=parse_run.id,
+            parse_run_id=parse_run_id,
             surface_type=surface_draft.surface_type,
             surface_key=surface_draft.surface_key,
             logical_order_index=surface_draft.logical_order_index,
@@ -287,8 +363,8 @@ def parse_document_version(
                 embedding_vector_json,
             ) = embedding_payloads_by_block_key[draft_block.block_key]
             block = DocumentBlock(
-                document_version_id=version.id,
-                parse_run_id=parse_run.id,
+                document_version_id=version_id,
+                parse_run_id=parse_run_id,
                 surface_id=surface.id,
                 block_key=draft_block.block_key,
                 block_type=draft_block.block_type,
@@ -300,8 +376,10 @@ def parse_document_version(
                 normalized_content=draft_block.normalized_content,
                 embedding_provider=embedding_provider,
                 embedding_vector=embedding_vector,
-                embedding_vector_json=embedding_vector_json,
-                embedding_generated_at=utcnow() if embedding_provider is not None else None,
+                embedding_vector_json=(None if uses_postgres else embedding_vector_json),
+                embedding_generated_at=(
+                    utcnow() if embedding_provider is not None else None
+                ),
             )
             session.add(block)
             persisted_blocks_by_key[draft_block.block_key] = block
@@ -312,8 +390,8 @@ def parse_document_version(
         surface = persisted_surfaces_by_key[surface_draft.surface_key]
         for table_draft in surface_draft.tables:
             table = DocumentTable(
-                document_version_id=version.id,
-                parse_run_id=parse_run.id,
+                document_version_id=version_id,
+                parse_run_id=parse_run_id,
                 surface_id=surface.id,
                 table_key=table_draft.table_key,
                 section_title=table_draft.section_title,
@@ -342,7 +420,9 @@ def parse_document_version(
             for row_draft in table_draft.rows:
                 row = DocumentTableRow(
                     table_id=table.id,
-                    document_block_id=persisted_blocks_by_key[row_draft.block_draft.block_key].id,
+                    document_block_id=persisted_blocks_by_key[
+                        row_draft.block_draft.block_key
+                    ].id,
                     row_key=row_draft.row_key,
                     row_index=row_draft.row_index,
                     is_header_row=row_draft.is_header_row,
@@ -372,31 +452,67 @@ def parse_document_version(
         if warning_count or getattr(quality_report, "policy_result", None) == "warn"
         else "parsed"
     )
-    parse_run.status = parse_status
-    parse_run.completed_at = utcnow()
-    parse_run.warning_count = warning_count
-    parse_run.summary_json = json.dumps(
+    persisted_parse_run.status = parse_status
+    persisted_parse_run.completed_at = utcnow()
+    persisted_parse_run.warning_count = warning_count
+    persisted_parse_run.summary_json = json.dumps(
         _build_parse_summary_payload(
             combined_warnings,
             quality_report,
             pdf_summary=getattr(parsed_document, "pdf_summary", None),
         )
     )
-    version.parse_status = parse_status
-    version.active_parse_run_id = parse_run.id
-    version.parsed_snapshot = json.dumps(
+    persisted_version.parse_status = parse_status
+    persisted_version.active_parse_run_id = parse_run_id
+    persisted_version.parsed_snapshot = json.dumps(
         _build_parsed_snapshot(
-            version.id,
-            parse_run.id,
+            version_id,
+            parse_run_id,
             parsed_document,
             warnings=combined_warnings,
             quality_report=quality_report,
         )
     )
-    session.add_all([parse_run, version])
+    session.add_all([persisted_parse_run, persisted_version])
     session.commit()
-    session.refresh(version)
-    return version
+    session.refresh(persisted_version)
+    return persisted_version
+
+
+def _mark_parse_run_failed(
+    session: Session,
+    *,
+    version_id: int,
+    parse_run_id: int,
+    previous_active_parse_run_id: int | None,
+    failure_message: str,
+    warnings: list[str],
+    quality_report: object | None = None,
+    pdf_summary: object | None = None,
+) -> None:
+    failed_parse_run = session.get(DocumentParseRun, parse_run_id)
+    failed_version = session.get(DocumentVersion, version_id)
+    if failed_parse_run is not None:
+        failed_parse_run.status = "failed"
+        failed_parse_run.error_message = failure_message
+        failed_parse_run.completed_at = utcnow()
+        failed_parse_run.warning_count = len(warnings)
+        failed_parse_run.summary_json = json.dumps(
+            _build_parse_summary_payload(
+                warnings,
+                quality_report,
+                pdf_summary=pdf_summary,
+            )
+        )
+        session.add(failed_parse_run)
+    if failed_version is not None:
+        failed_version.parse_status = "failed"
+        failed_version.active_parse_run_id = previous_active_parse_run_id
+        failed_version.parsed_snapshot = None
+        session.add(failed_version)
+    session.commit()
+    if failed_version is not None:
+        session.refresh(failed_version)
 
 
 def _build_document_draft(version: DocumentVersion) -> ParsedDocumentDraft:
@@ -405,6 +521,16 @@ def _build_document_draft(version: DocumentVersion) -> ParsedDocumentDraft:
 
 
 def _build_document_draft_from_path(file_path: Path) -> ParsedDocumentDraft:
+    parsed_document, _snapshot = _build_document_draft_with_snapshot(file_path)
+    return parsed_document
+
+
+_DEFAULT_BUILD_DOCUMENT_DRAFT_FROM_PATH = _build_document_draft_from_path
+
+
+def _build_document_draft_with_snapshot(
+    file_path: Path,
+) -> tuple[ParsedDocumentDraft, DocxArchiveSnapshot | None]:
     if not file_path.exists():
         raise DocumentParseError("Document file not found")
     file_suffix = file_path.suffix.lower()
@@ -412,12 +538,16 @@ def _build_document_draft_from_path(file_path: Path) -> ParsedDocumentDraft:
         from app.services.document_pdf_parser import build_pdf_document_draft
 
         try:
-            return build_pdf_document_draft(file_path)
+            return build_pdf_document_draft(file_path), None
         except ValueError as exc:
             raise DocumentParseError(str(exc)) from exc
 
     if file_suffix != ".docx":
         raise DocumentParseError("Only .docx and .pdf files are supported")
+
+    if _validate_docx_archive is not _DEFAULT_VALIDATE_DOCX_ARCHIVE:
+        _validate_docx_archive(file_path)
+    archive_snapshot = _inspect_docx_archive(file_path)
 
     try:
         document = DocxDocument(file_path)
@@ -461,7 +591,9 @@ def _build_document_draft_from_path(file_path: Path) -> ParsedDocumentDraft:
         next_surface_logical_order_index += 1
         warnings.extend(surface_warnings)
 
-    for surface_type, note_id, container in _iter_note_containers(file_path, document):
+    for surface_type, note_id, container in _iter_note_containers(
+        file_path, document, archive_snapshot=archive_snapshot
+    ):
         surface_draft, next_global_order_index, next_table_order_index, surface_warnings = _build_surface_draft(
             container,
             surface_type=surface_type,
@@ -484,13 +616,13 @@ def _build_document_draft_from_path(file_path: Path) -> ParsedDocumentDraft:
             "Parser produced no valid body blocks or supported document surfaces"
         )
 
-    return ParsedDocumentDraft(surfaces=surfaces, warnings=warnings)
+    return ParsedDocumentDraft(surfaces=surfaces, warnings=warnings), archive_snapshot
 
 
 def normalize_content(raw_content: str) -> str:
     if not raw_content:
         return ""
-    content = raw_content
+    content = sanitize_xml_text(raw_content)
     for lig, rep in {
         "ﬁ": "fi",
         "ﬂ": "fl",
@@ -685,6 +817,11 @@ def _build_table_draft(
         max_column_count=max_column_count,
     )
 
+    bounded_section_title = (
+        current_section_title[:_SECTION_TITLE_MAX_LENGTH]
+        if current_section_title is not None
+        else None
+    )
     rows: list[ParsedTableRowDraft] = []
     current_order_index = next_order_index
     for row_index, resolved_row in enumerate(resolved_rows):
@@ -698,7 +835,7 @@ def _build_table_draft(
             row_index=row_index,
             is_header_row=header_is_explicit and row_index == 0,
             resolved_row=resolved_row,
-            section_title=current_section_title,
+            section_title=bounded_section_title,
             order_index=current_order_index,
             surface_order_index=next_surface_order_index + len(rows),
         )
@@ -708,7 +845,7 @@ def _build_table_draft(
     return (
         ParsedTableDraft(
             table_key=table_key,
-            section_title=current_section_title,
+            section_title=bounded_section_title,
             table_order_index=table_order_index,
             header_strategy=header_strategy,
             caption_text=None,
@@ -735,8 +872,8 @@ def _build_table_columns(
             normalized_header_text = (
                 normalized_rows[0][column_index] if column_index < len(normalized_rows[0]) else ""
             )
-            header_text = raw_header_text or f"col_{column_index + 1}"
-            normalized_header_text = normalized_header_text or f"col_{column_index + 1}"
+            header_text = (raw_header_text or f"col_{column_index + 1}")[:_HEADER_TEXT_MAX_LENGTH]
+            normalized_header_text = (normalized_header_text or f"col_{column_index + 1}")[:_HEADER_TEXT_MAX_LENGTH]
             column_key = _build_column_key(
                 normalized_header_text,
                 column_index,
@@ -882,7 +1019,7 @@ def _build_column_key(
 ) -> str:
     normalized_header = normalize_content(header_text).lower()
     slug = _NON_ALNUM_RE.sub("_", normalized_header).strip("_")
-    candidate = slug or f"col_{column_index + 1}"
+    candidate = (slug or f"col_{column_index + 1}")[:_COLUMN_KEY_MAX_LENGTH]
     if seen_column_keys is None:
         return candidate
 
@@ -891,12 +1028,14 @@ def _build_column_key(
         return candidate
 
     suffix = 2
-    deduplicated = f"{candidate}_{suffix}"
-    while deduplicated in seen_column_keys:
+    while True:
+        suffix_text = f"_{suffix}"
+        prefix_limit = _COLUMN_KEY_MAX_LENGTH - len(suffix_text)
+        deduplicated = f"{candidate[:prefix_limit]}{suffix_text}"
+        if deduplicated not in seen_column_keys:
+            seen_column_keys.add(deduplicated)
+            return deduplicated
         suffix += 1
-        deduplicated = f"{candidate}_{suffix}"
-    seen_column_keys.add(deduplicated)
-    return deduplicated
 
 
 def _resolve_table_rows(
@@ -1063,8 +1202,8 @@ def _build_surface_draft(
             block_type, heading_level = classify_paragraph(item, normalized_content)
             section_title = current_section_title
             if block_type == "heading":
-                section_title = normalized_content
-                current_section_title = normalized_content
+                section_title = normalized_content[:_SECTION_TITLE_MAX_LENGTH]
+                current_section_title = section_title
 
             blocks.append(
                 ParsedBlockDraft(
@@ -1135,27 +1274,30 @@ def _iter_header_footer_containers(
 def _iter_note_containers(
     file_path: Path,
     document: DocxDocumentObject,
+    *,
+    archive_snapshot: DocxArchiveSnapshot | None = None,
 ) -> Iterator[tuple[str, int, object]]:
-    with ZipFile(file_path) as archive:
-        referenced_note_ids = _collect_referenced_note_ids(archive)
-        for surface_type, relationship_type in _NOTE_RELATIONSHIP_TYPES.items():
-            part_xml = _read_related_story_part_xml(archive, relationship_type)
-            if part_xml is None:
+    snapshot = archive_snapshot if archive_snapshot is not None else _inspect_docx_archive(file_path)
+    referenced_note_ids = _collect_referenced_note_ids_from_snapshot(snapshot)
+    for surface_type, relationship_type in _NOTE_RELATIONSHIP_TYPES.items():
+        part_xml = _read_related_story_part_xml_from_snapshot(snapshot, relationship_type)
+        if part_xml is None:
+            continue
+
+        for note_id, note_element in _iter_note_elements(part_xml, surface_type):
+            if note_id not in referenced_note_ids[surface_type]:
                 continue
-
-            for note_id, note_element in _iter_note_elements(part_xml, surface_type):
-                if note_id not in referenced_note_ids[surface_type]:
-                    continue
-                yield surface_type, note_id, _OOXMLStoryContainer(note_element, document.part)
+            yield surface_type, note_id, _OOXMLStoryContainer(note_element, document.part)
 
 
-def _read_related_story_part_xml(archive: ZipFile, relationship_type: str) -> bytes | None:
-    try:
-        rels_xml = archive.read("word/_rels/document.xml.rels")
-    except KeyError:
+def _read_related_story_part_xml_from_snapshot(
+    snapshot: DocxArchiveSnapshot,
+    relationship_type: str,
+) -> bytes | None:
+    rels_root = snapshot.xml_trees_by_part.get("word/_rels/document.xml.rels")
+    if rels_root is None:
         return None
 
-    rels_root = etree.fromstring(rels_xml)
     target = rels_root.xpath(
         f"./rel:Relationship[@Type='{relationship_type}']/@Target",
         namespaces=_DOCUMENT_RELS_NSMAP,
@@ -1164,20 +1306,22 @@ def _read_related_story_part_xml(archive: ZipFile, relationship_type: str) -> by
         return None
 
     part_path = str(PurePosixPath("word") / PurePosixPath(target[0]))
-    try:
-        return archive.read(part_path)
-    except KeyError as exc:
-        raise DocumentParseError(f"Missing related parser part: {part_path}") from exc
+    part_xml = snapshot.xml_bytes_by_part.get(part_path)
+    if part_xml is None:
+        raise DocumentParseError(f"Missing related parser part: {part_path}")
+    return part_xml
 
 
-def _collect_referenced_note_ids(archive: ZipFile) -> dict[str, set[int]]:
-    try:
-        document_xml = archive.read("word/document.xml")
-    except KeyError:
+def _collect_referenced_note_ids_from_snapshot(
+    snapshot: DocxArchiveSnapshot,
+) -> dict[str, set[int]]:
+    document_root = snapshot.xml_trees_by_part.get("word/document.xml")
+    if document_root is None:
         return {surface_type: set() for surface_type in _NOTE_RELATIONSHIP_TYPES}
 
-    document_root = etree.fromstring(document_xml)
-    referenced_note_ids: dict[str, set[int]] = {surface_type: set() for surface_type in _NOTE_RELATIONSHIP_TYPES}
+    referenced_note_ids: dict[str, set[int]] = {
+        surface_type: set() for surface_type in _NOTE_RELATIONSHIP_TYPES
+    }
     for surface_type in _NOTE_RELATIONSHIP_TYPES:
         for note_id_raw in document_root.xpath(
             f".//w:{surface_type}Reference/@w:id",
@@ -1194,7 +1338,11 @@ def _collect_referenced_note_ids(archive: ZipFile) -> dict[str, set[int]]:
 
 
 def _iter_note_elements(part_xml: bytes, surface_type: str) -> Iterator[tuple[int, object]]:
-    root = parse_xml(part_xml)
+    parse_safe_xml(part_xml)
+    try:
+        root = parse_xml(part_xml)
+    except etree.XMLSyntaxError as exc:
+        raise DocumentParseError("DOCX contains invalid XML") from exc
     note_tag = qn(f"w:{surface_type}")
 
     for note_element in root.iterchildren():
@@ -1291,7 +1439,7 @@ def _extract_paragraph_raw_content(
         if tb_text.strip():
             raw_segments.append(f" [Sidebar: {tb_text.strip()}]")
 
-    return "".join(raw_segments), warnings
+    return sanitize_xml_text("".join(raw_segments)), warnings
 
 
 def _normalize_supported_auto_field(element, surface_type: str) -> tuple[str | None, str | None]:
@@ -1382,7 +1530,7 @@ def _collect_visible_text(element) -> str:
         ):
             continue
         text_segments.append(descendant.text)
-    return "".join(text_segments)
+    return sanitize_xml_text("".join(text_segments))
 
 
 def _resolve_file_path(version: DocumentVersion) -> Path:

@@ -31,10 +31,26 @@ class ChatAttempt(TimestampMixin, Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    session_id: Mapped[int] = mapped_column(ForeignKey("chat_sessions.id"), nullable=False, index=True)
-    draft_id: Mapped[int] = mapped_column(ForeignKey("document_versions.id"), nullable=False, index=True)
-    user_message_id: Mapped[int] = mapped_column(ForeignKey("chat_messages.id"), nullable=False, index=True)
-    supersedes_attempt_id: Mapped[int | None] = mapped_column(ForeignKey("chat_attempts.id"), nullable=True, index=True)
+    session_id: Mapped[int] = mapped_column(
+        ForeignKey("chat_sessions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    draft_id: Mapped[int] = mapped_column(
+        ForeignKey("document_versions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_message_id: Mapped[int] = mapped_column(
+        ForeignKey("chat_messages.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    supersedes_attempt_id: Mapped[int | None] = mapped_column(
+        ForeignKey("chat_attempts.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     status: Mapped[str] = mapped_column(String(40), default="starting", nullable=False, index=True)
     provider_used: Mapped[str | None] = mapped_column(String(100), nullable=True)
     client_request_id: Mapped[str] = mapped_column(String(120), nullable=False)

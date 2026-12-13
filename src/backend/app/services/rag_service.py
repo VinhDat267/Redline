@@ -5,16 +5,20 @@ import json
 import math
 import re
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
+from typing import TypeVar
 from urllib.parse import urlparse
 
 import httpx
 from sqlalchemy import select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, defer, joinedload
 
 from app.core.config import settings
 from app.core.vector_config import EMBEDDING_DIMENSIONS
 from app.models import Document, DocumentBlock, DocumentVersion
+from app.models.mixins import utcnow
+
+_T = TypeVar("_T")
 
 _TOKEN_RE = re.compile(r"[A-Za-z0-9$]+")
 DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
@@ -80,12 +84,16 @@ def deserialize_embedding(raw_embedding: str | None) -> list[float]:
     return values
 
 
-def build_block_embedding_payload(block: DocumentBlock) -> tuple[str, list[float], str]:
-    return build_block_embedding_payload_from_text(
+def block_embedding_text(block: DocumentBlock) -> str:
+    return build_embedding_text(
         block_type=block.block_type,
         section_title=block.section_title,
         content=block.normalized_content or block.raw_content,
     )
+
+
+def build_block_embedding_payload(block: DocumentBlock) -> tuple[str, list[float], str]:
+    return build_text_embedding_payload(block_embedding_text(block))
 
 
 def build_block_embedding_fields(block: DocumentBlock) -> tuple[str, str]:
@@ -117,7 +125,7 @@ def build_text_embedding_payloads(
     if provider in {"openai", "openai_compatible", "openai-compatible"}:
         try:
             vectors: list[list[float]] = []
-            for batch in _iter_embedding_batches(texts):
+            for batch in iter_embedding_batches(texts):
                 vectors.extend(_embed_openai_compatible_batch(batch))
             provider_name = _openai_compatible_provider_name()
             return [
@@ -195,10 +203,24 @@ def _embedding_uses_gemini_openai_compat() -> bool:
     return hostname.lower().endswith("generativelanguage.googleapis.com")
 
 
+def iter_embedding_batches(
+    items: Sequence[_T],
+    batch_size: int | None = None,
+) -> Iterator[list[_T]]:
+    resolved_batch_size = max(
+        int(
+            batch_size
+            if batch_size is not None
+            else getattr(settings, "rag_embedding_batch_size", 64)
+        ),
+        1,
+    )
+    for start_index in range(0, len(items), resolved_batch_size):
+        yield list(items[start_index : start_index + resolved_batch_size])
+
+
 def _iter_embedding_batches(texts: list[str]) -> Iterator[list[str]]:
-    batch_size = max(int(getattr(settings, "rag_embedding_batch_size", 64)), 1)
-    for start_index in range(0, len(texts), batch_size):
-        yield texts[start_index : start_index + batch_size]
+    return iter_embedding_batches(texts)
 
 
 def _embed_openai_compatible(text: str) -> list[float]:
@@ -301,10 +323,15 @@ def build_block_embedding_fields_from_text(
 
 
 def cosine_similarity(left: list[float], right: list[float]) -> float:
-    return sum(
+    left_norm = math.sqrt(sum(value * value for value in left))
+    right_norm = math.sqrt(sum(value * value for value in right))
+    if left_norm == 0.0 or right_norm == 0.0:
+        return 0.0
+    dot_product = sum(
         left_value * right_value
         for left_value, right_value in zip(left, right, strict=False)
     )
+    return dot_product / (left_norm * right_norm)
 
 
 def _session_uses_postgres(session: Session) -> bool:
@@ -312,50 +339,76 @@ def _session_uses_postgres(session: Session) -> bool:
     return bind is not None and bind.dialect.name == "postgresql"
 
 
+def block_has_current_embedding(
+    block: DocumentBlock,
+    embedding_provider: str,
+    *,
+    require_vector_json: bool,
+) -> bool:
+    if block.embedding_provider != embedding_provider or block.embedding_vector is None:
+        return False
+    if require_vector_json and block.embedding_vector_json is None:
+        return False
+    return True
+
+
+def stale_block_filter(embedding_provider: str, *, uses_postgres: bool):
+    criterion = (
+        DocumentBlock.embedding_provider.is_distinct_from(embedding_provider)
+        | DocumentBlock.embedding_vector.is_(None)
+    )
+    if not uses_postgres:
+        criterion = criterion | DocumentBlock.embedding_vector_json.is_(None)
+    return criterion
+
+
 def _ensure_block_embeddings(
     session: Session,
     blocks: list[DocumentBlock],
     *,
     embedding_provider: str,
+    should_cancel: Callable[[], bool] | None = None,
+    assume_missing: bool = False,
 ) -> None:
+    configured_provider = configured_embedding_provider_name()
+    if configured_provider != "local-hash" and embedding_provider == "local-hash":
+        return
+
+    uses_postgres = _session_uses_postgres(session)
+    if assume_missing:
+        missing_blocks = list(blocks)
+    else:
+        missing_blocks = [
+            block
+            for block in blocks
+            if not block_has_current_embedding(
+                block,
+                embedding_provider,
+                require_vector_json=not uses_postgres,
+            )
+        ]
+    if not missing_blocks:
+        return
+
     mutated = False
-    for block in blocks:
-        if (
-            block.embedding_provider is not None
-            and block.embedding_vector_json is not None
-            and block.embedding_vector is not None
-            and block.embedding_provider == embedding_provider
-        ):
-            continue
+    for batch in iter_embedding_batches(missing_blocks):
+        _raise_if_cancelled(should_cancel)
+        texts = [block_embedding_text(block) for block in batch]
+        payloads = build_text_embedding_payloads(texts)
+        for block, (provider, vector, vector_json) in zip(batch, payloads, strict=True):
+            if provider != embedding_provider:
+                continue
+            if configured_provider != "local-hash" and provider == "local-hash":
+                continue
+            block.embedding_provider = provider
+            block.embedding_vector = vector
+            block.embedding_vector_json = None if uses_postgres else vector_json
+            block.embedding_generated_at = utcnow()
+            mutated = True
 
-        provider, vector, vector_json = _build_block_embedding_payload_for_provider(
-            block,
-            embedding_provider=embedding_provider,
-        )
-        if provider != embedding_provider:
-            continue
-        block.embedding_provider = provider
-        block.embedding_vector = vector
-        block.embedding_vector_json = vector_json
-        mutated = True
-
+    _raise_if_cancelled(should_cancel)
     if mutated:
         session.flush()
-
-
-def _build_block_embedding_payload_for_provider(
-    block: DocumentBlock,
-    *,
-    embedding_provider: str,
-) -> tuple[str, list[float], str]:
-    if embedding_provider == "local-hash":
-        text = build_embedding_text(
-            block_type=block.block_type,
-            section_title=block.section_title,
-            content=block.normalized_content or block.raw_content,
-        )
-        return _build_local_hash_embedding_payload(text)
-    return build_block_embedding_payload(block)
 
 
 def resolve_contract_draft_or_404(
@@ -404,6 +457,61 @@ def retrieve_similar_blocks(
         query_embedding_provider, query_embedding = query_embedding_payload
     _raise_if_cancelled(should_cancel)
 
+    if (
+        configured_embedding_provider_name() != "local-hash"
+        and query_embedding_provider == "local-hash"
+    ):
+        return _retrieve_similar_blocks_ephemeral_local_hash(
+            session,
+            parse_run_id=draft.active_parse_run_id,
+            query_embedding=query_embedding,
+            limit=limit,
+            exclude_block_ids=exclude_block_ids,
+            should_cancel=should_cancel,
+        )
+
+    if _session_uses_postgres(session):
+        missing_block_ids = list(
+            session.scalars(
+                select(DocumentBlock.id)
+                .where(
+                    DocumentBlock.parse_run_id == draft.active_parse_run_id,
+                    stale_block_filter(query_embedding_provider, uses_postgres=True),
+                )
+                .order_by(DocumentBlock.order_index, DocumentBlock.id)
+            )
+        )
+        _raise_if_cancelled(should_cancel)
+        if missing_block_ids:
+            missing_blocks = list(
+                session.scalars(
+                    select(DocumentBlock)
+                    .where(DocumentBlock.id.in_(missing_block_ids))
+                    .options(
+                        defer(DocumentBlock.embedding_vector),
+                        defer(DocumentBlock.embedding_vector_json),
+                    )
+                    .order_by(DocumentBlock.order_index, DocumentBlock.id)
+                )
+            )
+            _raise_if_cancelled(should_cancel)
+            _ensure_block_embeddings(
+                session,
+                missing_blocks,
+                embedding_provider=query_embedding_provider,
+                should_cancel=should_cancel,
+                assume_missing=True,
+            )
+        _raise_if_cancelled(should_cancel)
+        return _retrieve_similar_blocks_postgres(
+            session,
+            parse_run_id=draft.active_parse_run_id,
+            embedding_provider=query_embedding_provider,
+            query_embedding=query_embedding,
+            limit=limit,
+            exclude_block_ids=exclude_block_ids,
+        )
+
     block_query = (
         select(DocumentBlock)
         .where(DocumentBlock.parse_run_id == draft.active_parse_run_id)
@@ -416,18 +524,9 @@ def retrieve_similar_blocks(
         session,
         blocks,
         embedding_provider=query_embedding_provider,
+        should_cancel=should_cancel,
     )
     _raise_if_cancelled(should_cancel)
-
-    if _session_uses_postgres(session):
-        return _retrieve_similar_blocks_postgres(
-            session,
-            parse_run_id=draft.active_parse_run_id,
-            embedding_provider=query_embedding_provider,
-            query_embedding=query_embedding,
-            limit=limit,
-            exclude_block_ids=exclude_block_ids,
-        )
 
     return _retrieve_similar_blocks_python(
         blocks,
@@ -436,6 +535,47 @@ def retrieve_similar_blocks(
         limit=limit,
         exclude_block_ids=exclude_block_ids,
     )
+
+
+def _retrieve_similar_blocks_ephemeral_local_hash(
+    session: Session,
+    *,
+    parse_run_id: int,
+    query_embedding: list[float],
+    limit: int,
+    exclude_block_ids: set[int],
+    should_cancel: Callable[[], bool] | None = None,
+) -> list[dict[str, object]]:
+    block_query = (
+        select(DocumentBlock)
+        .where(DocumentBlock.parse_run_id == parse_run_id)
+        .options(
+            joinedload(DocumentBlock.surface),
+            defer(DocumentBlock.embedding_vector),
+            defer(DocumentBlock.embedding_vector_json),
+        )
+        .order_by(DocumentBlock.order_index)
+    )
+    if exclude_block_ids:
+        block_query = block_query.where(DocumentBlock.id.not_in(exclude_block_ids))
+
+    scored_items: list[tuple[float, DocumentBlock]] = []
+    for block in session.scalars(block_query):
+        _raise_if_cancelled(should_cancel)
+        if block.id in exclude_block_ids:
+            continue
+        score = cosine_similarity(
+            query_embedding,
+            embed_text(block_embedding_text(block)),
+        )
+        if score <= 0:
+            continue
+        scored_items.append((score, block))
+
+    scored_items.sort(key=lambda item: item[0], reverse=True)
+    return [
+        serialize_block_result(block, score) for score, block in scored_items[:limit]
+    ]
 
 
 def _retrieve_similar_blocks_python(
@@ -474,21 +614,25 @@ def _retrieve_similar_blocks_postgres(
     limit: int,
     exclude_block_ids: set[int],
 ) -> list[dict[str, object]]:
+    distance_expr = DocumentBlock.embedding_vector.cosine_distance(query_embedding)
     query = (
         select(
             DocumentBlock,
-            DocumentBlock.embedding_vector.cosine_distance(query_embedding).label(
-                "distance"
-            ),
+            distance_expr.label("distance"),
         )
         .where(
             DocumentBlock.parse_run_id == parse_run_id,
             DocumentBlock.embedding_provider == embedding_provider,
             DocumentBlock.embedding_vector.is_not(None),
+            distance_expr < 1.0,
         )
-        .options(joinedload(DocumentBlock.surface))
+        .options(
+            joinedload(DocumentBlock.surface),
+            defer(DocumentBlock.embedding_vector),
+            defer(DocumentBlock.embedding_vector_json),
+        )
         .order_by(
-            DocumentBlock.embedding_vector.cosine_distance(query_embedding),
+            distance_expr,
             DocumentBlock.order_index,
         )
         .limit(limit)

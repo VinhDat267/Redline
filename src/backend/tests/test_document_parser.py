@@ -710,3 +710,261 @@ def test_legal_contract_numbering_classification(session_factory, tmp_path: Path
         ("(a) The recipient must protect confidential information.", "list_item", None),
         ("(i) The recipient must limit internal access.", "list_item", None),
     ]
+
+
+def test_docx_parser_rejects_zip_bomb_and_doctype_entities(monkeypatch, tmp_path: Path):
+    from zipfile import ZIP_DEFLATED
+
+    # 1. Too many ZIP entries
+    many_entries_path = tmp_path / "many-entries.docx"
+    _save_docx(many_entries_path, [("Agreement", "Heading 1"), ("Body text.", None)])
+    monkeypatch.setattr(settings, "docx_max_entries", 5)
+    with pytest.raises(document_parser.DocumentParseError, match="entry"):
+        document_parser._validate_docx_archive(many_entries_path)
+    monkeypatch.undo()
+
+    # 2. Uncompressed size bomb (small compressed size, large uncompressed content)
+    bomb_path = tmp_path / "zip-bomb.docx"
+    _save_docx(bomb_path, [("Agreement", "Heading 1"), ("Body text.", None)])
+    with ZipFile(bomb_path, "a", compression=ZIP_DEFLATED) as archive:
+        archive.writestr("word/padding.txt", b"A" * 200_000)
+    monkeypatch.setattr(settings, "docx_max_uncompressed_bytes", 100_000)
+    with pytest.raises(document_parser.DocumentParseError, match="uncompressed"):
+        document_parser._build_document_draft_from_path(bomb_path)
+    monkeypatch.undo()
+
+    # 3. Spoofed ZIP header where info.file_size under-reports actual decompressed stream
+    spoofed_bomb_path = tmp_path / "spoofed-zip-bomb.docx"
+    _save_docx(spoofed_bomb_path, [("Agreement", "Heading 1"), ("Body text.", None)])
+    with ZipFile(spoofed_bomb_path, "a", compression=ZIP_DEFLATED) as archive:
+        archive.writestr("word/padding.txt", b"B" * 200_000)
+    monkeypatch.setattr(settings, "docx_max_uncompressed_bytes", 100_000)
+    orig_infolist = ZipFile.infolist
+
+    def spoofed_infolist(self):
+        infos = orig_infolist(self)
+        for info in infos:
+            if info.filename == "word/padding.txt":
+                info.file_size = 10
+        return infos
+
+    monkeypatch.setattr(ZipFile, "infolist", spoofed_infolist)
+    with pytest.raises(document_parser.DocumentParseError, match="uncompressed"):
+        document_parser._validate_docx_archive(spoofed_bomb_path)
+    monkeypatch.undo()
+
+    # 4. XML DOCTYPE / ENTITY expansion rejected
+    xxe_path = tmp_path / "xxe.docx"
+    _save_docx(xxe_path, [("Agreement", "Heading 1"), ("Safe text.", None)])
+    original_doc_xml = _read_zip_text(xxe_path, "word/document.xml")
+    doctyped_xml = original_doc_xml.replace(
+        "<w:document",
+        '<!DOCTYPE foo [ <!ENTITY xxe "secret"> ]><w:document',
+        1,
+    )
+    _replace_zip_part(xxe_path, "word/document.xml", doctyped_xml)
+    with pytest.raises(document_parser.DocumentParseError, match="DOCTYPE|entity"):
+        document_parser._build_document_draft_from_path(xxe_path)
+
+    # 5. SAFE_XML_PARSER must not resolve external/internal entities
+    assert document_parser.SAFE_XML_PARSER is not None
+    # 6. Corrupt zip produces DocumentParseError instead of unhandled BadZipFile
+    corrupt_path = tmp_path / "corrupt.docx"
+    corrupt_path.write_bytes(b"not-a-zip-archive")
+    with pytest.raises(document_parser.DocumentParseError):
+        document_parser._build_document_draft_from_path(corrupt_path)
+
+
+def test_parse_document_version_truncates_long_section_titles_and_table_headers(
+    session_factory,
+    tmp_path: Path,
+):
+    from app.models import DocumentTable, DocumentTableColumn
+
+    long_heading = "Section " + ("A" * 312)
+    assert len(long_heading) == 320
+
+    shared_header_prefix = "Long Header " + ("B" * 1100)
+    headers = [f"{shared_header_prefix} Col {index}" for index in range(1, 11)]
+    assert all(len(header) > 1100 for header in headers)
+
+    file_path = tmp_path / "long-identifiers.docx"
+    doc = DocxDocument()
+    doc.add_paragraph(long_heading, style="Heading 1")
+    doc.add_paragraph("The contractor shall retain all compliance records.")
+    table = doc.add_table(rows=2, cols=len(headers))
+    for col_idx, header_value in enumerate(headers):
+        table.cell(0, col_idx).text = header_value
+        table.cell(1, col_idx).text = f"Value {col_idx + 1}"
+    doc.save(file_path)
+
+    version_id = _create_document_version(session_factory, file_path)
+
+    with session_factory() as session:
+        version = session.get(DocumentVersion, version_id)
+        assert version is not None
+
+        parsed_version = document_parser.parse_document_version(session, version)
+        parse_run_id = parsed_version.active_parse_run_id
+        assert parse_run_id is not None
+
+        blocks = list(
+            session.scalars(
+                select(DocumentBlock)
+                .where(DocumentBlock.parse_run_id == parse_run_id)
+                .order_by(DocumentBlock.order_index)
+            )
+        )
+        tables = list(
+            session.scalars(
+                select(DocumentTable)
+                .where(DocumentTable.parse_run_id == parse_run_id)
+                .order_by(DocumentTable.table_order_index)
+            )
+        )
+        assert len(tables) == 1
+        columns = list(
+            session.scalars(
+                select(DocumentTableColumn)
+                .where(DocumentTableColumn.table_id == tables[0].id)
+                .order_by(DocumentTableColumn.column_index)
+            )
+        )
+
+    assert parsed_version.parse_status == "parsed"
+    assert blocks[0].normalized_content == long_heading
+    assert blocks[0].section_title == long_heading[:255]
+    assert all(
+        block.section_title == long_heading[:255]
+        for block in blocks
+    )
+    assert tables[0].section_title == long_heading[:255]
+
+    assert len(columns) == 10
+    for column in columns:
+        assert len(column.header_text) == 1000
+        assert len(column.normalized_header_text) == 1000
+        assert len(column.column_key) <= 255
+    assert len({column.column_key for column in columns}) == 10
+    assert columns[1].column_key.endswith("_2")
+    assert len(columns[1].column_key) == 255
+    assert columns[9].column_key.endswith("_10")
+    assert len(columns[9].column_key) == 255
+
+
+def test_parse_document_version_opens_storage_once_and_releases_transaction_during_parse_io(
+    monkeypatch,
+    session_factory,
+    tmp_path: Path,
+):
+    from contextlib import contextmanager
+    from app.services import rag_service
+
+    file_path = tmp_path / "single-download-tx.docx"
+    _save_docx(
+        file_path,
+        [
+            ("Agreement", "Heading 1"),
+            ("The supplier shall provide monthly uptime reports.", None),
+            ("The customer shall pay invoices within thirty days.", None),
+        ],
+    )
+    version_id = _create_document_version(session_factory, file_path)
+
+    storage_open_calls = 0
+    orig_open_storage = document_parser.open_stored_upload_as_path
+
+    @contextmanager
+    def spy_open_storage(*args, **kwargs):
+        nonlocal storage_open_calls
+        storage_open_calls += 1
+        with orig_open_storage(*args, **kwargs) as yielded_path:
+            yield yielded_path
+
+    zip_open_calls = 0
+    orig_zip_init = ZipFile.__init__
+
+    def spy_zip_init(self, *args, **kwargs):
+        nonlocal zip_open_calls
+        zip_open_calls += 1
+        return orig_zip_init(self, *args, **kwargs)
+
+    observed_during_embedding: list[tuple[bool, list[str]]] = []
+    orig_build_embeddings = rag_service.build_text_embedding_payloads
+
+    def spy_build_embeddings(texts):
+        with session_factory() as observer_session:
+            runs = list(
+                observer_session.scalars(
+                    select(DocumentParseRun)
+                    .where(DocumentParseRun.document_version_id == version_id)
+                    .order_by(DocumentParseRun.id)
+                )
+            )
+            observed_during_embedding.append(
+                (active_session.in_transaction(), [run.status for run in runs])
+            )
+        return orig_build_embeddings(texts)
+
+    monkeypatch.setattr(document_parser, "open_stored_upload_as_path", spy_open_storage)
+    monkeypatch.setattr(ZipFile, "__init__", spy_zip_init)
+    monkeypatch.setattr(rag_service, "build_text_embedding_payloads", spy_build_embeddings)
+
+    with session_factory() as active_session:
+        version = active_session.get(DocumentVersion, version_id)
+        assert version is not None
+        parsed_version = document_parser.parse_document_version(active_session, version)
+        first_active_parse_run_id = parsed_version.active_parse_run_id
+        assert first_active_parse_run_id is not None
+
+    assert storage_open_calls == 1
+    assert zip_open_calls <= 2
+    assert observed_during_embedding == [(False, ["running"])]
+
+    # Failure during slow embedding must cleanly mark parse_run failed,
+    # preserve previous active_parse_run_id, and leave zero orphaned writes.
+    def failing_build_embeddings(_texts):
+        with session_factory() as observer_session:
+            runs = list(
+                observer_session.scalars(
+                    select(DocumentParseRun)
+                    .where(DocumentParseRun.document_version_id == version_id)
+                    .order_by(DocumentParseRun.id)
+                )
+            )
+            assert [run.status for run in runs] == ["parsed", "running"]
+        raise RuntimeError("simulated embedding crash")
+
+    monkeypatch.setattr(rag_service, "build_text_embedding_payloads", failing_build_embeddings)
+
+    with session_factory() as active_session:
+        version = active_session.get(DocumentVersion, version_id)
+        assert version is not None
+        with pytest.raises(RuntimeError, match="simulated embedding crash"):
+            document_parser.parse_document_version(active_session, version)
+
+    with session_factory() as verify_session:
+        refreshed_version = verify_session.get(DocumentVersion, version_id)
+        parse_runs = list(
+            verify_session.scalars(
+                select(DocumentParseRun)
+                .where(DocumentParseRun.document_version_id == version_id)
+                .order_by(DocumentParseRun.id)
+            )
+        )
+        assert refreshed_version is not None
+        assert refreshed_version.parse_status == "failed"
+        assert refreshed_version.active_parse_run_id == first_active_parse_run_id
+        assert [run.status for run in parse_runs] == ["parsed", "failed"]
+        failed_run_id = parse_runs[-1].id
+        assert list(
+            verify_session.scalars(
+                select(DocumentSurface).where(DocumentSurface.parse_run_id == failed_run_id)
+            )
+        ) == []
+        assert list(
+            verify_session.scalars(
+                select(DocumentBlock).where(DocumentBlock.parse_run_id == failed_run_id)
+            )
+        ) == []
+

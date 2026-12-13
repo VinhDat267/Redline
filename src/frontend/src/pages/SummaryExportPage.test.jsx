@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { AuthProvider } from "../auth/AuthContext";
+import { ActiveProjectProvider, useActiveProject } from "../context/ActiveProjectContext";
 import { SummaryExportPage } from "./SummaryExportPage";
 
 function jsonResponse(payload, status = 200) {
@@ -379,5 +380,71 @@ describe("SummaryExportPage", () => {
     });
     expect(createObjectURL).toHaveBeenCalled();
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:redline-summary");
+  });
+
+  test("rejects invalid comparison run ID without making API calls and disables action buttons", async () => {
+    renderSummaryPage("/compare-runs/foobar/summary");
+
+    expect(await screen.findByText(/invalid comparison run id/i)).toBeInTheDocument();
+    const generateButtons = screen.getAllByRole("button", { name: /generate summary/i });
+    generateButtons.forEach((btn) => expect(btn).toBeDisabled());
+    const exportDocxButtons = screen.getAllByRole("button", { name: /export docx/i });
+    exportDocxButtons.forEach((btn) => expect(btn).toBeDisabled());
+    const compareRunLinks = screen
+      .queryAllByRole("link")
+      .filter((link) => (link.getAttribute("href") || "").includes("/compare-runs/"));
+    expect(compareRunLinks).toEqual([]);
+    const resourceCalls = fetch.mock.calls.filter(([url]) => !String(url).includes("/api/v1/auth/my-invitations"));
+    expect(resourceCalls).toEqual([]);
+  });
+
+  test("syncs ActiveProjectContext when deep-linking directly to summary export", async () => {
+    function ActiveProjectProbe() {
+      const { activeProject } = useActiveProject();
+      return <span data-testid="active-project-probe">{activeProject ? `${activeProject.id}:${activeProject.name}` : "none"}</span>;
+    }
+
+    fetch.mockImplementation((input) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/compare-runs/55")) {
+        return Promise.resolve(
+          jsonResponse({
+            data: {
+              id: 55,
+              compare_version: "v1",
+              compare_status: "completed",
+              started_at: "2026-03-26T09:05:00Z",
+              completed_at: "2026-03-26T09:05:05Z",
+              document: { id: 10, project_id: 14, title: "SRS", document_type: "SRS" },
+              source_version: { id: 101, document_id: 10, version_label: "v1.0", parse_status: "parsed", active_parse_run_id: 301 },
+              target_version: { id: 102, document_id: 10, version_label: "v1.1", parse_status: "parsed", active_parse_run_id: 302 },
+              summary: { total_changes: 0, added: 0, removed: 0, modified: 0 },
+              selected_change_item_id: null
+            }
+          })
+        );
+      }
+      if (url.endsWith("/api/v1/compare-runs/55/change-items")) {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url}`));
+    });
+
+    render(
+      <AuthProvider initialSession={session}>
+        <ActiveProjectProvider>
+          <ActiveProjectProbe />
+          <MemoryRouter initialEntries={["/compare-runs/55/summary"]}>
+            <Routes>
+              <Route element={<SummaryExportPage />} path="/compare-runs/:compareRunId/summary" />
+            </Routes>
+          </MemoryRouter>
+        </ActiveProjectProvider>
+      </AuthProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("active-project-probe")).toHaveTextContent("14:Project #14");
+    });
   });
 });

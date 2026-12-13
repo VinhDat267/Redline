@@ -11,3 +11,4 @@ class AuthRateLimitBucket(Base):
     window_start_epoch: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
     attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     updated_at_epoch: Mapped[int] = mapped_column(Integer, nullable=False)
+    expires_at_epoch: Mapped[int] = mapped_column(Integer, nullable=False, default=0, index=True)

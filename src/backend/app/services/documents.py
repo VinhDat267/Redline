@@ -3,7 +3,7 @@ from uuid import uuid4
 
 from fastapi import HTTPException, UploadFile, status
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.core.config import settings
 from app.models import Document, DocumentVersion, User
@@ -16,6 +16,31 @@ from app.services.upload_storage import (
     store_upload_file,
 )
 from app.services.projects import get_project_or_404
+
+
+_DOCUMENT_UPLOAD_SPECS: dict[str, tuple[str, bytes]] = {
+    ".docx": (
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        b"PK\x03\x04",
+    ),
+    ".pdf": ("application/pdf", b"%PDF-"),
+}
+
+
+def _sanitize_uploaded_filename(raw_filename: str | None, *, max_length: int = 255) -> str:
+    cleaned = (raw_filename or "document-version.docx").replace("\\", "/").split("/")[-1]
+    cleaned = "".join(ch for ch in cleaned if ord(ch) >= 32 and ch != "\x7f").strip()
+    if not cleaned:
+        cleaned = "document-version.docx"
+    if len(cleaned) <= max_length:
+        return cleaned
+    path_obj = Path(cleaned)
+    suffix = path_obj.suffix
+    if suffix and len(suffix) < max_length:
+        stem = path_obj.stem[: max_length - len(suffix)]
+        if stem:
+            return f"{stem}{suffix}"
+    return cleaned[:max_length]
 
 
 def list_documents(session: Session, project_id: int) -> list[Document]:
@@ -47,6 +72,11 @@ def create_document(session: Session, project_id: int, payload: DocumentCreate) 
 
 def update_document(session: Session, document: Document, payload: DocumentUpdate) -> Document:
     updates = payload.model_dump(exclude_unset=True)
+    if "title" in updates and updates["title"] is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Title cannot be null",
+        )
     for field_name, value in updates.items():
         setattr(document, field_name, value)
     session.add(document)
@@ -56,8 +86,23 @@ def update_document(session: Session, document: Document, payload: DocumentUpdat
 
 
 def delete_document(session: Session, document: Document) -> None:
+    stored_paths = list(
+        dict.fromkeys(
+            file_path
+            for file_path in session.scalars(
+                select(DocumentVersion.file_path).where(DocumentVersion.document_id == document.id)
+            )
+            if file_path
+        )
+    )
     session.delete(document)
-    session.commit()
+    try:
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    for stored_path in stored_paths:
+        delete_stored_upload(stored_path)
 
 
 def list_document_versions(session: Session, document_id: int) -> list[DocumentVersion]:
@@ -65,6 +110,10 @@ def list_document_versions(session: Session, document_id: int) -> list[DocumentV
         session.scalars(
             select(DocumentVersion)
             .where(DocumentVersion.document_id == document_id)
+            .options(
+                joinedload(DocumentVersion.uploaded_by),
+                joinedload(DocumentVersion.active_parse_run),
+            )
             .order_by(DocumentVersion.id)
         )
     )
@@ -106,9 +155,10 @@ def create_document_version(
         )
     version_label = normalized_label
 
-    original_name_raw = Path(upload_file.filename or "document-version.docx").name
-    if len(original_name_raw) > FILE_NAME_MAX_LENGTH:
-        original_name_raw = original_name_raw[:FILE_NAME_MAX_LENGTH]
+    original_name = _sanitize_uploaded_filename(
+        upload_file.filename,
+        max_length=FILE_NAME_MAX_LENGTH,
+    )
 
     existing_version = session.scalar(
         select(DocumentVersion).where(
@@ -119,21 +169,25 @@ def create_document_version(
     if existing_version is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Version already exists")
 
-    original_name = original_name_raw
     file_suffix = (Path(original_name).suffix or ".docx").lower()
-    if file_suffix not in {".docx", ".pdf"}:
+    upload_spec = _DOCUMENT_UPLOAD_SPECS.get(file_suffix)
+    if upload_spec is None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Only .docx and .pdf files are supported",
         )
+    server_content_type, expected_magic_prefix = upload_spec
 
     stored_path = f"document-{document_id}/{uuid4().hex}{file_suffix}"
     stored_path = store_upload_file(
         upload_file,
         stored_path,
         max_bytes=settings.document_upload_max_bytes,
-        content_type=upload_file.content_type,
+        content_type=server_content_type,
         limit_error_prefix="Document upload",
+        expected_magic_prefix=expected_magic_prefix,
+        reject_empty=True,
+        magic_error_message=f"Uploaded file content does not match {file_suffix} format",
     )
 
     version = DocumentVersion(
@@ -162,6 +216,11 @@ def update_document_version(
     payload: DocumentVersionUpdate,
 ) -> DocumentVersion:
     updates = payload.model_dump(exclude_unset=True)
+    if "version_label" in updates and updates["version_label"] is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Version label cannot be null",
+        )
 
     next_version_label = updates.get("version_label")
     if next_version_label and next_version_label != version.version_label:
