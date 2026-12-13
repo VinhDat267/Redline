@@ -773,3 +773,80 @@ def test_docx_parser_rejects_zip_bomb_and_doctype_entities(monkeypatch, tmp_path
     corrupt_path.write_bytes(b"not-a-zip-archive")
     with pytest.raises(document_parser.DocumentParseError):
         document_parser._build_document_draft_from_path(corrupt_path)
+
+
+def test_parse_document_version_truncates_long_section_titles_and_table_headers(
+    session_factory,
+    tmp_path: Path,
+):
+    from app.models import DocumentTable, DocumentTableColumn
+
+    long_heading = "Section " + ("A" * 312)
+    assert len(long_heading) == 320
+
+    shared_header_prefix = "Long Header " + ("B" * 1100)
+    headers = [f"{shared_header_prefix} Col {index}" for index in range(1, 11)]
+    assert all(len(header) > 1100 for header in headers)
+
+    file_path = tmp_path / "long-identifiers.docx"
+    doc = DocxDocument()
+    doc.add_paragraph(long_heading, style="Heading 1")
+    doc.add_paragraph("The contractor shall retain all compliance records.")
+    table = doc.add_table(rows=2, cols=len(headers))
+    for col_idx, header_value in enumerate(headers):
+        table.cell(0, col_idx).text = header_value
+        table.cell(1, col_idx).text = f"Value {col_idx + 1}"
+    doc.save(file_path)
+
+    version_id = _create_document_version(session_factory, file_path)
+
+    with session_factory() as session:
+        version = session.get(DocumentVersion, version_id)
+        assert version is not None
+
+        parsed_version = document_parser.parse_document_version(session, version)
+        parse_run_id = parsed_version.active_parse_run_id
+        assert parse_run_id is not None
+
+        blocks = list(
+            session.scalars(
+                select(DocumentBlock)
+                .where(DocumentBlock.parse_run_id == parse_run_id)
+                .order_by(DocumentBlock.order_index)
+            )
+        )
+        tables = list(
+            session.scalars(
+                select(DocumentTable)
+                .where(DocumentTable.parse_run_id == parse_run_id)
+                .order_by(DocumentTable.table_order_index)
+            )
+        )
+        assert len(tables) == 1
+        columns = list(
+            session.scalars(
+                select(DocumentTableColumn)
+                .where(DocumentTableColumn.table_id == tables[0].id)
+                .order_by(DocumentTableColumn.column_index)
+            )
+        )
+
+    assert parsed_version.parse_status == "parsed"
+    assert blocks[0].normalized_content == long_heading
+    assert blocks[0].section_title == long_heading[:255]
+    assert all(
+        block.section_title == long_heading[:255]
+        for block in blocks
+    )
+    assert tables[0].section_title == long_heading[:255]
+
+    assert len(columns) == 10
+    for column in columns:
+        assert len(column.header_text) == 1000
+        assert len(column.normalized_header_text) == 1000
+        assert len(column.column_key) <= 255
+    assert len({column.column_key for column in columns}) == 10
+    assert columns[1].column_key.endswith("_2")
+    assert len(columns[1].column_key) == 255
+    assert columns[9].column_key.endswith("_10")
+    assert len(columns[9].column_key) == 255

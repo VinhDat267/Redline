@@ -445,10 +445,26 @@ def run_ocr_for_page(
             timeout=parser_settings.pdf_ocr_page_timeout_seconds,
         )
 
+    raw_texts = data.get("text", [])
+    raw_confs = data.get("conf", [])
+    block_nums = data.get("block_num")
+    par_nums = data.get("par_num")
+    line_nums = data.get("line_num")
+    has_grouping = (
+        isinstance(raw_texts, (list, tuple))
+        and isinstance(block_nums, (list, tuple))
+        and isinstance(par_nums, (list, tuple))
+        and isinstance(line_nums, (list, tuple))
+        and len(block_nums) >= len(raw_texts)
+        and len(par_nums) >= len(raw_texts)
+        and len(line_nums) >= len(raw_texts)
+    )
+
     words: list[str] = []
+    paragraphs: dict[tuple[object, object], dict[object, list[str]]] = {}
     confidences: list[float] = []
     low_confidence_count = 0
-    for text, confidence_raw in zip(data.get("text", []), data.get("conf", []), strict=False):
+    for index, (text, confidence_raw) in enumerate(zip(raw_texts, raw_confs, strict=False)):
         normalized_word = normalize_content(str(text))
         if not normalized_word:
             continue
@@ -462,6 +478,18 @@ def run_ocr_for_page(
         confidences.append(confidence)
         if confidence < parser_settings.pdf_ocr_min_confidence:
             low_confidence_count += 1
+        if has_grouping:
+            paragraph_lines = paragraphs.setdefault((block_nums[index], par_nums[index]), {})
+            paragraph_lines.setdefault(line_nums[index], []).append(normalized_word)
+
+    grouped_text = (
+        "\n\n".join(
+            "\n".join(" ".join(line_words) for line_words in paragraph_lines.values())
+            for paragraph_lines in paragraphs.values()
+        )
+        if has_grouping
+        else " ".join(words)
+    )
 
     average_confidence = round(mean(confidences), 2) if confidences else 0.0
     retained_token_count = len(words)
@@ -471,7 +499,7 @@ def run_ocr_for_page(
         else 1.0
     )
     return OcrPageResult(
-        text=" ".join(words),
+        text=grouped_text,
         average_confidence=average_confidence,
         retained_token_count=retained_token_count,
         low_confidence_token_ratio=round(low_confidence_token_ratio, 4),
@@ -553,8 +581,8 @@ def _build_page_surfaces(pages: list[_PageText]) -> tuple[list[ParsedSurfaceDraf
             block_type, heading_level = _classify_pdf_block(normalized)
             section_title = current_section_title
             if block_type == "heading":
-                section_title = normalized
-                current_section_title = normalized
+                section_title = normalized[:255]
+                current_section_title = section_title
 
             blocks.append(
                 ParsedBlockDraft(

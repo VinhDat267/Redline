@@ -43,6 +43,9 @@ from app.services.upload_storage import open_stored_upload_as_path, resolve_stor
 
 
 PARSER_VERSION = "v1"
+_SECTION_TITLE_MAX_LENGTH = 255
+_COLUMN_KEY_MAX_LENGTH = 255
+_HEADER_TEXT_MAX_LENGTH = 1000
 _WHITESPACE_RE = re.compile(r"\s+")
 _NUMBERED_HEADING_RE = re.compile(r"^(?P<number>\d+(?:\.\d+){0,5})\.?\s+\S")
 _NUMBERED_LIST_RE = re.compile(r"^(?:\d+[.)]|[A-Za-z][.)])\s+\S")
@@ -692,6 +695,11 @@ def _build_table_draft(
         max_column_count=max_column_count,
     )
 
+    bounded_section_title = (
+        current_section_title[:_SECTION_TITLE_MAX_LENGTH]
+        if current_section_title is not None
+        else None
+    )
     rows: list[ParsedTableRowDraft] = []
     current_order_index = next_order_index
     for row_index, resolved_row in enumerate(resolved_rows):
@@ -705,7 +713,7 @@ def _build_table_draft(
             row_index=row_index,
             is_header_row=header_is_explicit and row_index == 0,
             resolved_row=resolved_row,
-            section_title=current_section_title,
+            section_title=bounded_section_title,
             order_index=current_order_index,
             surface_order_index=next_surface_order_index + len(rows),
         )
@@ -715,7 +723,7 @@ def _build_table_draft(
     return (
         ParsedTableDraft(
             table_key=table_key,
-            section_title=current_section_title,
+            section_title=bounded_section_title,
             table_order_index=table_order_index,
             header_strategy=header_strategy,
             caption_text=None,
@@ -742,8 +750,8 @@ def _build_table_columns(
             normalized_header_text = (
                 normalized_rows[0][column_index] if column_index < len(normalized_rows[0]) else ""
             )
-            header_text = raw_header_text or f"col_{column_index + 1}"
-            normalized_header_text = normalized_header_text or f"col_{column_index + 1}"
+            header_text = (raw_header_text or f"col_{column_index + 1}")[:_HEADER_TEXT_MAX_LENGTH]
+            normalized_header_text = (normalized_header_text or f"col_{column_index + 1}")[:_HEADER_TEXT_MAX_LENGTH]
             column_key = _build_column_key(
                 normalized_header_text,
                 column_index,
@@ -889,7 +897,7 @@ def _build_column_key(
 ) -> str:
     normalized_header = normalize_content(header_text).lower()
     slug = _NON_ALNUM_RE.sub("_", normalized_header).strip("_")
-    candidate = slug or f"col_{column_index + 1}"
+    candidate = (slug or f"col_{column_index + 1}")[:_COLUMN_KEY_MAX_LENGTH]
     if seen_column_keys is None:
         return candidate
 
@@ -898,12 +906,14 @@ def _build_column_key(
         return candidate
 
     suffix = 2
-    deduplicated = f"{candidate}_{suffix}"
-    while deduplicated in seen_column_keys:
+    while True:
+        suffix_text = f"_{suffix}"
+        prefix_limit = _COLUMN_KEY_MAX_LENGTH - len(suffix_text)
+        deduplicated = f"{candidate[:prefix_limit]}{suffix_text}"
+        if deduplicated not in seen_column_keys:
+            seen_column_keys.add(deduplicated)
+            return deduplicated
         suffix += 1
-        deduplicated = f"{candidate}_{suffix}"
-    seen_column_keys.add(deduplicated)
-    return deduplicated
 
 
 def _resolve_table_rows(
@@ -1070,8 +1080,8 @@ def _build_surface_draft(
             block_type, heading_level = classify_paragraph(item, normalized_content)
             section_title = current_section_title
             if block_type == "heading":
-                section_title = normalized_content
-                current_section_title = normalized_content
+                section_title = normalized_content[:_SECTION_TITLE_MAX_LENGTH]
+                current_section_title = section_title
 
             blocks.append(
                 ParsedBlockDraft(

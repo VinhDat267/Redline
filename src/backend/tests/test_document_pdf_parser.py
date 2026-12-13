@@ -340,3 +340,142 @@ def test_pdf_parser_caps_max_pages_and_huge_mediabox(monkeypatch, tmp_path: Path
     with pytest.raises(ValueError, match="password-protected"):
         document_pdf_parser.build_pdf_document_draft(encrypted_path, parser_settings=settings)
     assert closed_flags == [True]
+
+
+def test_ocr_grouping_preserves_paragraphs_lines_hyphenation_and_block_structure(
+    monkeypatch,
+    tmp_path: Path,
+):
+    file_path = tmp_path / "ocr-grouped-structure.pdf"
+    _write_blank_pdf(file_path)
+
+    # Simulate realistic pytesseract.image_to_data output including layout rows (conf=-1)
+    ocr_rows = [
+        # Layout row (ignored because empty / conf=-1)
+        (1, 1, 0, "", -1),
+        # Block 1, Par 1, Line 1: Heading
+        (1, 1, 1, "1.", 96),
+        (1, 1, 1, "Payment", 95),
+        (1, 1, 1, "Terms", 94),
+        # Block 2, Par 1, Line 1 & 2: Paragraph with hyphenated line break
+        (2, 1, 1, "We", 93),
+        (2, 1, 1, "need", 95),
+        (2, 1, 1, "a", 97),
+        (2, 1, 1, "represen-", 91),
+        (2, 1, 2, "tative", 92),
+        (2, 1, 2, "to", 96),
+        (2, 1, 2, "approve", 95),
+        (2, 1, 2, "invoices.", 94),
+        # Block 2, Par 2, Line 1: List item
+        (2, 2, 1, "(a)", 95),
+        (2, 2, 1, "Invoices", 94),
+        (2, 2, 1, "are", 96),
+        (2, 2, 1, "due", 95),
+        (2, 2, 1, "within", 95),
+        (2, 2, 1, "thirty", 93),
+        (2, 2, 1, "days.", 95),
+        # Block 3, Par 1, Line 1: Separate paragraph
+        (3, 1, 1, "Late", 94),
+        (3, 1, 1, "payments", 92),
+        (3, 1, 1, "accrue", 93),
+        (3, 1, 1, "interest.", 95),
+    ]
+    ocr_dict = {
+        "block_num": [row[0] for row in ocr_rows],
+        "par_num": [row[1] for row in ocr_rows],
+        "line_num": [row[2] for row in ocr_rows],
+        "text": [row[3] for row in ocr_rows],
+        "conf": [str(row[4]) for row in ocr_rows],
+    }
+
+    monkeypatch.setattr(
+        document_pdf_parser.pytesseract,
+        "image_to_data",
+        lambda image, **kwargs: ocr_dict,
+    )
+
+    doc = fitz.open(file_path)
+    try:
+        ocr_result = document_pdf_parser.run_ocr_for_page(doc[0], 0, settings)
+    finally:
+        doc.close()
+
+    assert ocr_result.text == (
+        "1. Payment Terms\n\n"
+        "We need a represen-\ntative to approve invoices.\n\n"
+        "(a) Invoices are due within thirty days.\n\n"
+        "Late payments accrue interest."
+    )
+
+    draft = document_pdf_parser.build_pdf_document_draft(file_path)
+    assert draft.quality_report.policy_result == "warn"
+    assert len(draft.surfaces) == 1
+    blocks = draft.surfaces[0].blocks
+    assert [block.block_type for block in blocks] == [
+        "heading",
+        "paragraph",
+        "list_item",
+        "paragraph",
+    ]
+    assert [block.normalized_content for block in blocks] == [
+        "1. Payment Terms",
+        "We need a representative to approve invoices.",
+        "(a) Invoices are due within thirty days.",
+        "Late payments accrue interest.",
+    ]
+    assert all(block.section_title == "1. Payment Terms" for block in blocks)
+
+
+def test_run_ocr_for_page_falls_back_when_grouping_keys_incomplete(
+    monkeypatch,
+    tmp_path: Path,
+):
+    file_path = tmp_path / "ocr-incomplete-grouping.pdf"
+    _write_blank_pdf(file_path)
+
+    monkeypatch.setattr(
+        document_pdf_parser.pytesseract,
+        "image_to_data",
+        lambda image, **kwargs: {
+            "block_num": [1, 1],
+            "par_num": [1, 1],
+            "line_num": [1],  # shorter than text
+            "text": ["First", "Second", "Third"],
+            "conf": ["95", "96", "94"],
+        },
+    )
+
+    doc = fitz.open(file_path)
+    try:
+        ocr_result = document_pdf_parser.run_ocr_for_page(doc[0], 0, settings)
+    finally:
+        doc.close()
+
+    assert ocr_result.text == "First Second Third"
+
+
+def test_pdf_parser_truncates_section_title_to_255_chars(monkeypatch, tmp_path: Path):
+    file_path = tmp_path / "long-heading.pdf"
+    long_heading = "1. " + " ".join(f"SectionTerm{i}" for i in range(30))
+    assert len(long_heading) > 300
+    document = fitz.open()
+    page = document.new_page(width=3000, height=792)
+    page.insert_text((72, 72), long_heading, fontsize=11)
+    page.insert_text((72, 90), "Agreement obligations apply to all parties.", fontsize=11)
+    document.save(file_path)
+    document.close()
+
+    monkeypatch.setattr(
+        document_pdf_parser,
+        "_extract_heading_level",
+        lambda normalized: 1 if normalized.startswith("1. ") else None,
+    )
+
+    draft = document_pdf_parser.build_pdf_document_draft(file_path)
+
+    assert len(draft.surfaces) == 1
+    blocks = draft.surfaces[0].blocks
+    assert blocks[0].block_type == "heading"
+    assert len(blocks[0].normalized_content) > 255
+    assert blocks[0].section_title == blocks[0].normalized_content[:255]
+    assert blocks[1].section_title == blocks[0].normalized_content[:255]

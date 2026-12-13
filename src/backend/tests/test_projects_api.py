@@ -684,3 +684,41 @@ def test_owner_guard_and_hierarchy_handle_legacy_whitespace_owner_role(
         headers=auth_headers,
     )
     assert delete_original.status_code == 204
+
+
+def test_project_schemas_enforce_varchar_max_lengths_and_patch_null_guard(client, auth_headers):
+    for payload in (
+        {"name": "p" * 256},
+        {"name": "Valid Project", "description": "d" * 1001},
+    ):
+        response = client.post("/api/v1/projects", json=payload, headers=auth_headers)
+        assert response.status_code == 422
+
+    create_response = client.post(
+        "/api/v1/projects",
+        json={"name": "p" * 255, "description": "d" * 1000},
+        headers=auth_headers,
+    )
+    assert create_response.status_code == 201
+    project_id = create_response.json()["data"]["id"]
+
+    for payload in (
+        {"name": "p" * 256},
+        {"description": "d" * 1001},
+        {"name": None},
+    ):
+        patch_response = client.patch(
+            f"/api/v1/projects/{project_id}",
+            json=payload,
+            headers=auth_headers,
+        )
+        assert patch_response.status_code == 422
+
+    partial_patch = client.patch(
+        f"/api/v1/projects/{project_id}",
+        json={"description": "Short project description"},
+        headers=auth_headers,
+    )
+    assert partial_patch.status_code == 200
+    assert partial_patch.json()["data"]["name"] == "p" * 255
+    assert partial_patch.json()["data"]["description"] == "Short project description"

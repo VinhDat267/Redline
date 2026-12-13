@@ -121,3 +121,57 @@ def test_patch_test_case_rejects_null_title_and_preserves_omitted_fields(client,
     assert persisted_response.status_code == 200
     assert persisted_response.json()["data"]["title"] == "Initial test case title"
     assert persisted_response.json()["data"]["status"] == "implemented"
+
+
+def test_test_case_schemas_enforce_varchar_max_lengths(client, auth_headers):
+    project_response = client.post(
+        "/api/v1/projects",
+        json={"name": "Test Case Length Validation", "description": "Schema bounds"},
+        headers=auth_headers,
+    )
+    assert project_response.status_code == 201
+    project_id = project_response.json()["data"]["id"]
+
+    base_payload = {
+        "test_case_code": "TC-BOUND-01",
+        "title": "Valid test case title",
+    }
+    for overrides in (
+        {"test_case_code": "c" * 101},
+        {"title": "t" * 256},
+        {"priority": "p" * 101},
+        {"status": "s" * 101},
+    ):
+        response = client.post(
+            f"/api/v1/projects/{project_id}/test-cases",
+            json={**base_payload, **overrides},
+            headers=auth_headers,
+        )
+        assert response.status_code == 422
+
+    create_response = client.post(
+        f"/api/v1/projects/{project_id}/test-cases",
+        json={
+            "test_case_code": "c" * 100,
+            "title": "t" * 255,
+            "description": "d" * 1200,
+            "priority": "p" * 100,
+            "status": "s" * 100,
+        },
+        headers=auth_headers,
+    )
+    assert create_response.status_code == 201
+    test_case_id = create_response.json()["data"]["id"]
+
+    for payload in (
+        {"title": "t" * 256},
+        {"priority": "p" * 101},
+        {"status": "s" * 101},
+        {"title": None},
+    ):
+        patch_response = client.patch(
+            f"/api/v1/test-cases/{test_case_id}",
+            json=payload,
+            headers=auth_headers,
+        )
+        assert patch_response.status_code == 422

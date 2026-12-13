@@ -1030,3 +1030,60 @@ def test_delete_document_and_project_removes_stored_files(client, auth_headers, 
 
     assert client.delete(f"/api/v1/projects/{project_id}", headers=auth_headers).status_code == 204
     assert not ver2_path.exists()
+
+
+def test_document_schemas_enforce_varchar_max_lengths_and_patch_null_guard(client, auth_headers):
+    project_response = client.post(
+        "/api/v1/projects",
+        json={"name": "Document Length Validation", "description": "Schema bounds"},
+        headers=auth_headers,
+    )
+    assert project_response.status_code == 201
+    project_id = project_response.json()["data"]["id"]
+
+    for payload in (
+        {"title": "t" * 256},
+        {"title": "Valid Title", "document_type": "d" * 101},
+        {"title": "Valid Title", "description": "x" * 1001},
+    ):
+        response = client.post(
+            f"/api/v1/projects/{project_id}/documents",
+            json=payload,
+            headers=auth_headers,
+        )
+        assert response.status_code == 422
+
+    create_response = client.post(
+        f"/api/v1/projects/{project_id}/documents",
+        json={
+            "title": "t" * 255,
+            "document_type": "d" * 100,
+            "description": "x" * 1000,
+        },
+        headers=auth_headers,
+    )
+    assert create_response.status_code == 201
+    document_id = create_response.json()["data"]["id"]
+
+    for payload in (
+        {"title": "t" * 256},
+        {"document_type": "d" * 101},
+        {"description": "x" * 1001},
+        {"title": None},
+    ):
+        patch_response = client.patch(
+            f"/api/v1/documents/{document_id}",
+            json=payload,
+            headers=auth_headers,
+        )
+        assert patch_response.status_code == 422
+
+    partial_patch = client.patch(
+        f"/api/v1/documents/{document_id}",
+        json={"description": "Updated short description"},
+        headers=auth_headers,
+    )
+    assert partial_patch.status_code == 200
+    assert partial_patch.json()["data"]["title"] == "t" * 255
+    assert partial_patch.json()["data"]["document_type"] == "d" * 100
+    assert partial_patch.json()["data"]["description"] == "Updated short description"

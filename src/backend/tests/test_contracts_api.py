@@ -2182,3 +2182,50 @@ def test_export_review_report_supports_vietnamese_and_blocks_header_injection(cl
     docx_file = DocxDocument(BytesIO(export_response.content))
     full_text = "\n".join(p.text for p in docx_file.paragraphs)
     assert "Hợp đồng thuê mặt bằng" in full_text
+
+
+def test_contract_schemas_enforce_varchar_max_lengths(client, auth_headers):
+    project_response = client.post(
+        "/api/v1/projects",
+        json={"name": "Contract Length Validation", "description": "Schema bounds"},
+        headers=auth_headers,
+    )
+    assert project_response.status_code == 201
+    project_id = project_response.json()["data"]["id"]
+
+    for payload in (
+        {"title": "c" * 256},
+        {"title": "Valid Contract", "contract_type": "k" * 101},
+        {"title": "Valid Contract", "description": "x" * 1001},
+    ):
+        response = client.post(
+            f"/api/v1/projects/{project_id}/contracts",
+            json=payload,
+            headers=auth_headers,
+        )
+        assert response.status_code == 422
+
+    create_response = client.post(
+        f"/api/v1/projects/{project_id}/contracts",
+        json={
+            "title": "c" * 255,
+            "contract_type": "k" * 100,
+            "description": "x" * 1000,
+        },
+        headers=auth_headers,
+    )
+    assert create_response.status_code == 201
+    contract_id = create_response.json()["data"]["id"]
+
+    for payload in (
+        {"title": "c" * 256},
+        {"contract_type": "k" * 101},
+        {"description": "x" * 1001},
+        {"title": None},
+    ):
+        patch_response = client.patch(
+            f"/api/v1/contracts/{contract_id}",
+            json=payload,
+            headers=auth_headers,
+        )
+        assert patch_response.status_code == 422

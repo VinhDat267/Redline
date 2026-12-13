@@ -6,15 +6,15 @@ from app.schemas.common import ReadModel, normalize_label
 
 
 class ContractCreate(BaseModel):
-    title: str
-    contract_type: str | None = None
-    description: str | None = None
+    title: str = Field(max_length=255)
+    contract_type: str | None = Field(default=None, max_length=100)
+    description: str | None = Field(default=None, max_length=1000)
 
 
 class ContractUpdate(BaseModel):
-    title: str | None = None
-    contract_type: str | None = None
-    description: str | None = None
+    title: str | None = Field(default=None, max_length=255)
+    contract_type: str | None = Field(default=None, max_length=100)
+    description: str | None = Field(default=None, max_length=1000)
 
 
 class ContractRead(ReadModel):
