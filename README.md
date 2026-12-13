@@ -30,23 +30,24 @@ Project -> Contract -> Draft Upload -> Parse -> Compare
 
 ## Project Status
 
-Updated: 2026-05-26
+Updated: 2026-12-13
 
 The system is deployable as a full-stack web application and has been verified
 on the Docker path expected for local installation and review.
 
 Latest verified baseline:
 
-| Area | Result |
-| --- | --- |
-| Backend test suite | `294 passed` |
-| Frontend test suite | `143 passed` across 20 files |
-| Frontend production build | Passes, with Vite chunk-size warning only |
-| Alembic schema check | No new upgrade operations detected |
-| Docker full stack | Backend, frontend, and PostgreSQL start successfully |
-| PDF OCR health | Healthy with `eng+vie` Tesseract languages |
-| RAG health | Healthy with PostgreSQL + pgvector, 3072 dimensions |
-| NPM audit | `0 vulnerabilities` |
+| Area | Result | Verified |
+| --- | --- | --- |
+| Backend test suite | `428 passed` | 2026-12-13 |
+| Frontend test suite | `224 passed` across 27 files | 2026-12-13 |
+| Frontend production build | Passes, with Vite chunk-size warning only | 2026-12-13 |
+| Alembic schema check | No new upgrade operations detected (PostgreSQL + pgvector) | 2026-12-13 |
+| Docker full stack | Backend, frontend, and PostgreSQL start successfully | 2026-05-26 |
+| PDF OCR health | Healthy with `eng+vie` Tesseract languages | 2026-05-26 |
+| RAG health | Healthy with PostgreSQL + pgvector, 3072 dimensions | 2026-05-26 |
+| RAG schema | pgvector `halfvec(3072)` column with an HNSW cosine index | 2026-12-13 |
+| NPM audit | Production dependencies: `0 vulnerabilities`. Dev-only advisories in `vitest`/`tinypool`; the fix needs a Vitest major upgrade | 2026-12-13 |
 
 ## Core Workflow
 
@@ -249,9 +250,12 @@ Backend configuration lives in `src/backend/.env`. Use
 | Variable | Required for local run | Notes |
 | --- | --- | --- |
 | `REDLINE_DATABASE_URL` | Yes | PostgreSQL URL. Docker Compose overrides this for containers. |
-| `REDLINE_AUTH_SECRET` | Recommended | Use a unique random value outside local demos. |
+| `REDLINE_ENVIRONMENT` | Yes | `local` for development; `production` or `staging` when deployed. Local values are rejected on hosting platforms (for example when Heroku sets `DYNO`). |
+| `REDLINE_AUTH_SECRET` | Recommended | Use a unique random value outside local demos. Required (32+ characters) outside local environments. |
 | `REDLINE_CORS_ORIGINS` | Yes | Browser origins allowed to call the API with cookies. |
 | `REDLINE_UPLOAD_STORAGE_BACKEND` | Yes | `local`, `persistent-local`, `ephemeral-demo`, or `object`. |
+| `REDLINE_AUTH_COOKIE_SAMESITE` | Optional | `lax` by default. Use `none` (with `REDLINE_AUTH_COOKIE_SECURE=true`) only when the frontend and API are on different sites. |
+| `REDLINE_TRUSTED_PROXY_HOPS` | Deploy only | Trusted proxies in front of the API. Set `1` on Heroku so rate limits see the real client IP. Defaults to `0`. |
 | `REDLINE_AI_GEMINI_API_KEY` | Optional | Enables provider-backed AI Review, AI Summary, AI suggestions, and LLM synthesis. |
 | `REDLINE_AI_GEMINI_MODEL` | Optional | Defaults to `gemini-3.1-flash-lite`. |
 | `REDLINE_AI_REVIEW_MAX_ITEMS_PER_JOB` | Optional | Caps one AI review batch job; compare results remain complete. Defaults to `500`. |
@@ -288,7 +292,7 @@ cd src/backend
 .\.venv\Scripts\python -m pytest tests -q
 ```
 
-Expected baseline: `294 passed`.
+Expected baseline: `428 passed`.
 
 ### Frontend tests
 
@@ -297,7 +301,7 @@ cd src/frontend
 npm run test -- --run
 ```
 
-Expected baseline: `143 passed`.
+Expected baseline: `224 passed` across 27 files.
 
 ### Frontend production build
 
@@ -313,10 +317,12 @@ demo.
 
 ```powershell
 cd src/frontend
-npm audit
+npm audit --omit=dev
 ```
 
-Expected baseline: `0 vulnerabilities`.
+Expected baseline: `0 vulnerabilities` for production dependencies. A full
+`npm audit` also reports dev-only advisories in `vitest` and `tinypool`, which
+only run during tests.
 
 ### Database migration check
 
@@ -372,12 +378,21 @@ See `docs/demo/full-system-demo/README.md` for the full runbook.
 
 ### Backend on Heroku
 
-- Deploy `src/backend` as the app root, or push it through a backend subtree
-  workflow.
+Follow the full runbook in `docs/deploy/heroku-backend.md`: preflight checks,
+backup, subtree push, release-phase migrations, verification, and rollback.
+
+- Push a `git subtree split` of `src/backend`; `heroku.yml` runs
+  `alembic upgrade head` in the release phase.
 - Set `REDLINE_ENVIRONMENT=production`.
 - Set `REDLINE_AUTH_SECRET` to a unique secure value.
 - Set `REDLINE_CORS_ORIGINS` to the exact HTTPS frontend origin.
 - Do not use wildcard CORS with cookie authentication.
+- Set `REDLINE_TRUSTED_PROXY_HOPS=1` so rate limits see client IPs instead of
+  the Heroku router.
+- Keep `REDLINE_AUTH_COOKIE_SAMESITE=lax` when the frontend and API share a
+  registrable domain (for example `www.example.com` and `api.example.com`). If
+  they are different sites (for example `*.vercel.app` and `*.herokuapp.com`),
+  set `REDLINE_AUTH_COOKIE_SAMESITE=none` and `REDLINE_AUTH_COOKIE_SECURE=true`.
 
 ### Upload Storage in Deployments
 
@@ -405,6 +420,8 @@ Cloudflare R2, Supabase Storage, or any S3-compatible bucket can be used.
 | AI review fails or returns provider error | Missing/invalid Gemini API key or quota limit | Set `REDLINE_AI_GEMINI_API_KEY` and check provider quota. |
 | PDF OCR fails | Tesseract or language packs missing | Use Docker path, or install `eng` and `vie` language packs locally. |
 | Uploaded files disappear after deploy restart | Ephemeral filesystem | Use `REDLINE_UPLOAD_STORAGE_BACKEND=object`. |
+| Sign-in succeeds but the next request is unauthorized | `SameSite=Lax` cookie with frontend and API on different sites | Set `REDLINE_AUTH_COOKIE_SAMESITE=none` and `REDLINE_AUTH_COOKIE_SECURE=true`. |
+| Backend exits with `REDLINE_ENVIRONMENT=local is only for local development` | Deployed without setting the environment | Set `REDLINE_ENVIRONMENT=production` on the host. |
 | Alembic migration fails locally | PostgreSQL/pgvector is not running | Start `docker compose up -d postgres`, then rerun Alembic. |
 | Frontend build warns about chunk size | Large app bundle | Warning only; build still succeeds. |
 
@@ -412,6 +429,7 @@ Cloudflare R2, Supabase Storage, or any S3-compatible bucket can be used.
 
 | Document | Purpose |
 | --- | --- |
+| `docs/deploy/heroku-backend.md` | Backend deploy runbook for Heroku, with `heroku-preflight.sql` |
 | `docs/demo/full-system-demo/README.md` | Realistic end-to-end demo kit |
 | `docs/testing/README.md` | Testing pack and regression procedures |
 | `docs/testing/tutorial-redline-e2e-full-pass.md` | Manual full-pass tutorial |

@@ -1,7 +1,9 @@
 FROM python:3.12-slim AS backend
 
-# System deps for PDF parsing (PyMuPDF) and OCR (Tesseract)
+# System deps for PDF parsing (PyMuPDF) and OCR (Tesseract).
+# curl lets Heroku stream release-phase (migration) output back to `git push`.
 RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
     tesseract-ocr \
     tesseract-ocr-eng \
     tesseract-ocr-vie \
