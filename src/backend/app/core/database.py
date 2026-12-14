@@ -25,6 +25,46 @@ def enable_sqlite_foreign_keys(target_engine: Engine) -> Engine:
     return target_engine
 
 
+_NUL = "\x00"
+
+
+def _contains_nul(value) -> bool:
+    if isinstance(value, str):
+        return _NUL in value
+    if isinstance(value, dict):
+        return any(_contains_nul(item) for item in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(_contains_nul(item) for item in value)
+    return False
+
+
+def _without_nul(value):
+    """Remove NUL from strings, including strings nested in parameter lists and dicts."""
+    if isinstance(value, str):
+        return value.replace(_NUL, "")
+    if isinstance(value, dict):
+        return {key: _without_nul(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_without_nul(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_without_nul(item) for item in value)
+    return value
+
+
+@event.listens_for(Engine, "before_cursor_execute", retval=True)
+def _strip_nul_from_parameters(conn, cursor, statement, parameters, context, executemany):
+    """Drop NUL (0x00) characters from every bound string parameter.
+
+    PostgreSQL text columns cannot store NUL, so one NUL in a request body, an LLM
+    reply, or a filter value would fail the statement and return a 500. NUL has no
+    meaning in text, and the document parsers already remove it, so it is dropped here
+    for every engine. Values stored on SQLite and PostgreSQL stay the same.
+    """
+    if parameters is None or not _contains_nul(parameters):
+        return statement, parameters
+    return statement, _without_nul(parameters)
+
+
 def _ensure_local_paths() -> None:
     database_url = make_url(settings.database_url)
     if database_url.drivername.startswith("sqlite") and database_url.database not in (None, "", ":memory:"):
