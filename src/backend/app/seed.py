@@ -1,6 +1,7 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.security import build_demo_password_hash
 from app.core.database import SessionLocal
 from app.models import User
@@ -14,7 +15,15 @@ DEMO_USERS = [
 ]
 
 
+def _ensure_not_production() -> None:
+    if settings.environment == "production":
+        raise RuntimeError(
+            "Refusing to run demo seed (app.seed) when REDLINE_ENVIRONMENT=production"
+        )
+
+
 def seed_demo_users(session: Session) -> list[User]:
+    _ensure_not_production()
     demo_password_hash = build_demo_password_hash()
     existing_users = {
         user.email: user
@@ -37,6 +46,7 @@ def seed_demo_users(session: Session) -> list[User]:
 
 
 def main() -> None:
+    _ensure_not_production()
     with SessionLocal() as session:
         users = seed_demo_users(session)
         print(f"Seeded {len(users)} demo users.")

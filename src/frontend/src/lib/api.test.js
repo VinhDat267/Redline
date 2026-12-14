@@ -102,6 +102,12 @@ describe("humanizeError business-friendly mapping", () => {
         );
     });
 
+    it("maps 'Invitation has expired' to friendly message", () => {
+        expect(humanizeError("Invitation has expired")).toBe(
+            "This invitation has expired. Ask a project admin to send a new invite link."
+        );
+    });
+
     // --- Permission errors ---
     it("maps 'Project owner access required' to permission message", () => {
         expect(humanizeError("Project owner access required")).toBe(

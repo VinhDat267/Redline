@@ -960,3 +960,142 @@ def test_regenerate_invite_link_rejects_non_pending_invitation(client, register_
         headers=owner["headers"],
     )
     assert link_response.status_code == 404
+
+
+def test_invitation_expiry_blocks_accept_hides_from_my_invitations_and_exposes_admin_fields(
+    client,
+    register_user,
+    session_factory,
+):
+    from datetime import UTC, datetime, timedelta
+    from app.models import ProjectInvitation, User
+
+    owner = register_user(email="expiry-owner@example.com")
+    invitee = register_user(email="expiry-invitee@example.com")
+    outsider = register_user(email="expiry-outsider@example.com")
+    project_id = client.post("/api/v1/projects", json={"name": "Expiry Project"}, headers=owner["headers"]).json()["data"]["id"]
+
+    invite = _invite_email(client, owner["headers"], project_id, "expiry-invitee@example.com")
+    invitation_id = invite["invitation"]["id"]
+    invite_token = invite["invite_token"]
+    assert invite["invitation"]["expires_at"] is not None
+    assert invite["invitation"]["is_expired"] is False
+
+    # Mark invitee email verified so my-invitations returns pending invitations
+    with session_factory() as session:
+        user_row = session.get(User, invitee["user"]["id"])
+        user_row.email_verified = True
+        session.commit()
+
+    active_my_inv = client.get("/api/v1/auth/my-invitations", headers=invitee["headers"])
+    assert active_my_inv.status_code == 200
+    assert [inv["id"] for inv in active_my_inv.json()["data"]] == [invitation_id]
+
+    # Expire the invitation in the database
+    with session_factory() as session:
+        inv_row = session.get(ProjectInvitation, invitation_id)
+        inv_row.expires_at = datetime.now(UTC) - timedelta(hours=1)
+        session.commit()
+
+    # Admin list still shows it with is_expired=True
+    admin_list = client.get(f"/api/v1/projects/{project_id}/invitations", headers=owner["headers"])
+    assert admin_list.status_code == 200
+    assert len(admin_list.json()["data"]) == 1
+    assert admin_list.json()["data"][0]["is_expired"] is True
+    assert admin_list.json()["data"][0]["expires_at"] is not None
+
+    # Expired invitation is excluded from my-invitations
+    expired_my_inv = client.get("/api/v1/auth/my-invitations", headers=invitee["headers"])
+    assert expired_my_inv.status_code == 200
+    assert expired_my_inv.json()["data"] == []
+
+    # Verified invitee accepting expired invitation -> 410
+    accept_verified = client.post(
+        f"/api/v1/auth/project-invitations/{invitation_id}/accept",
+        headers=invitee["headers"],
+    )
+    assert accept_verified.status_code == 410
+    assert accept_verified.json()["detail"] == "Invitation has expired"
+
+    # Unverified invitee with valid token accepting/declining expired invitation -> 410
+    with session_factory() as session:
+        user_row = session.get(User, invitee["user"]["id"])
+        user_row.email_verified = False
+        session.commit()
+
+    accept_with_token = _accept_invitation(client, invitee["headers"], invitation_id, invite_token)
+    assert accept_with_token.status_code == 410
+    assert accept_with_token.json()["detail"] == "Invitation has expired"
+
+    decline_with_token = client.post(
+        f"/api/v1/auth/project-invitations/{invitation_id}/decline",
+        json={"invite_token": invite_token},
+        headers=invitee["headers"],
+    )
+    assert decline_with_token.status_code == 410
+    assert decline_with_token.json()["detail"] == "Invitation has expired"
+
+    # Outsider still receives 404 (no existence leak)
+    outsider_accept = _accept_invitation(client, outsider["headers"], invitation_id, invite_token)
+    assert outsider_accept.status_code == 404
+
+
+def test_rotate_link_extends_expired_invitation_and_allows_accept(client, register_user, session_factory):
+    from datetime import UTC, datetime, timedelta
+    from app.models import ProjectInvitation
+
+    owner = register_user(email="rotate-exp-owner@example.com")
+    invitee = register_user(email="rotate-exp-invitee@example.com")
+    project_id = client.post("/api/v1/projects", json={"name": "Rotate Expiry"}, headers=owner["headers"]).json()["data"]["id"]
+
+    invite = _invite_email(client, owner["headers"], project_id, "rotate-exp-invitee@example.com")
+    invitation_id = invite["invitation"]["id"]
+
+    with session_factory() as session:
+        inv_row = session.get(ProjectInvitation, invitation_id)
+        inv_row.expires_at = datetime.now(UTC) - timedelta(days=1)
+        session.commit()
+
+    rotated = client.post(
+        f"/api/v1/projects/{project_id}/invitations/{invitation_id}/link",
+        headers=owner["headers"],
+    )
+    assert rotated.status_code == 200, rotated.text
+    rotated_data = rotated.json()["data"]
+    assert rotated_data["invitation"]["is_expired"] is False
+    new_token = rotated_data["invite_token"]
+
+    accepted = _accept_invitation(client, invitee["headers"], invitation_id, new_token)
+    assert accepted.status_code == 200, accepted.text
+
+
+def test_reinviting_expired_pending_email_refreshes_existing_invitation(client, register_user, session_factory):
+    from datetime import UTC, datetime, timedelta
+    from app.models import ProjectInvitation
+
+    owner = register_user(email="reinvite-owner@example.com")
+    invitee = register_user(email="reinvite-target@example.com")
+    project_id = client.post("/api/v1/projects", json={"name": "Reinvite Expiry"}, headers=owner["headers"]).json()["data"]["id"]
+
+    first_invite = _invite_email(client, owner["headers"], project_id, "reinvite-target@example.com", role="viewer")
+    invitation_id = first_invite["invitation"]["id"]
+
+    with session_factory() as session:
+        inv_row = session.get(ProjectInvitation, invitation_id)
+        inv_row.expires_at = datetime.now(UTC) - timedelta(hours=2)
+        session.commit()
+
+    refreshed = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        json={"user_email": "reinvite-target@example.com", "role": "editor"},
+        headers=owner["headers"],
+    )
+    assert refreshed.status_code == 201, refreshed.text
+    refreshed_data = refreshed.json()["data"]
+    assert refreshed_data["invitation"]["id"] == invitation_id
+    assert refreshed_data["invitation"]["role"] == "editor"
+    assert refreshed_data["invitation"]["is_expired"] is False
+
+    accepted = _accept_invitation(client, invitee["headers"], invitation_id, refreshed_data["invite_token"])
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["data"]["member"]["role"] == "editor"

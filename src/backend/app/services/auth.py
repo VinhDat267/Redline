@@ -334,6 +334,9 @@ def _get_actionable_invitation_for_user_or_404(
         if not hmac.compare_digest(provided_hash, invitation.invite_token_hash):
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project invitation not found")
 
+    if invitation.is_expired:
+        raise HTTPException(status_code=status.HTTP_410_GONE, detail="Invitation has expired")
+
     return invitation
 
 

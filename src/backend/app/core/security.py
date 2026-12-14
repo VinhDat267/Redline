@@ -70,6 +70,10 @@ def verify_password(password: str, password_hash: str) -> bool:
 
 
 def build_demo_password_hash() -> str:
+    if settings.environment == "production":
+        raise RuntimeError(
+            "DEMO_PASSWORD cannot be used when REDLINE_ENVIRONMENT=production"
+        )
     return hash_password(DEMO_PASSWORD, salt=DEMO_PASSWORD_SALT)
 
 

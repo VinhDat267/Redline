@@ -1463,4 +1463,76 @@ describe("ProjectDetailPage", () => {
       expect(screen.getByTestId("active-role-probe")).toHaveTextContent("viewer");
     });
   });
+
+  test("shows Expired badge for expired pending invitations in the admin list", async () => {
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+      if (url.endsWith("/api/v1/projects/1") && method === "GET") {
+        return Promise.resolve(jsonResponse(buildProjectPayload({ current_user_role: "owner" })));
+      }
+      if (url.endsWith("/api/v1/projects/1/members") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: [buildMember(1, "owner", "reviewer@example.com")] }));
+      }
+      if (url.endsWith("/api/v1/projects/1/invitations") && method === "GET") {
+        return Promise.resolve(
+          jsonResponse({
+            data: [
+              {
+                id: 501,
+                project_id: 1,
+                email: "expired-user@example.com",
+                role: "viewer",
+                status: "pending",
+                invited_by_display_name: "Owner",
+                created_at: "2026-01-01T00:00:00Z",
+                updated_at: "2026-01-01T00:00:00Z",
+                expires_at: "2026-01-08T00:00:00Z",
+                is_expired: true
+              },
+              {
+                id: 502,
+                project_id: 1,
+                email: "active-user@example.com",
+                role: "editor",
+                status: "pending",
+                invited_by_display_name: "Owner",
+                created_at: "2026-12-14T00:00:00Z",
+                updated_at: "2026-12-14T00:00:00Z",
+                expires_at: "2026-12-21T00:00:00Z",
+                is_expired: false
+              }
+            ]
+          })
+        );
+      }
+      if (url.includes("/api/v1/projects/1/") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      if (url.includes("/api/v1/auth/my-invitations")) {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url} ${method}`));
+    });
+
+    render(
+      <AuthProvider initialSession={session}>
+        <ActiveProjectProvider>
+          <MemoryRouter initialEntries={["/projects/1"]}>
+            <Routes>
+              <Route element={<ProjectDetailPage />} path="/projects/:projectId" />
+            </Routes>
+          </MemoryRouter>
+        </ActiveProjectProvider>
+      </AuthProvider>
+    );
+
+    const teamTab = await screen.findByRole("tab", { name: /team/i });
+    fireEvent.click(teamTab);
+
+    expect(await screen.findByText("expired-user@example.com")).toBeInTheDocument();
+    expect(screen.getByText("active-user@example.com")).toBeInTheDocument();
+    expect(screen.getByText("Expired")).toBeInTheDocument();
+    expect(screen.getByText("Pending")).toBeInTheDocument();
+  });
 });

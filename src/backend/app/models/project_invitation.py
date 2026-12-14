@@ -1,10 +1,15 @@
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.config import settings
 from app.models.base import Base
-from app.models.mixins import TimestampMixin
+from app.models.mixins import TimestampMixin, utcnow
+
+
+def _default_invitation_expires_at() -> datetime:
+    return utcnow() + timedelta(days=settings.invitation_ttl_days)
 
 
 class ProjectInvitation(TimestampMixin, Base):
@@ -29,9 +34,25 @@ class ProjectInvitation(TimestampMixin, Base):
         index=True,
     )
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=_default_invitation_expires_at,
+        nullable=False,
+    )
 
     project = relationship("Project", back_populates="invitations")
     invited_by = relationship("User", back_populates="sent_project_invitations")
+
+    @property
+    def is_expired(self) -> bool:
+        if self.expires_at is None:
+            return False
+        expires_at_utc = (
+            self.expires_at.replace(tzinfo=UTC)
+            if self.expires_at.tzinfo is None
+            else self.expires_at.astimezone(UTC)
+        )
+        return expires_at_utc <= utcnow()
 
     @property
     def project_name(self) -> str | None:
