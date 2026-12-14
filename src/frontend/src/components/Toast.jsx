@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CheckCircle, XCircle, X } from "lucide-react";
 
 /**
@@ -13,6 +13,9 @@ import { CheckCircle, XCircle, X } from "lucide-react";
  */
 export function Toast({ message, type = "success", onClose, duration = 3000 }) {
     const [visible, setVisible] = useState(false);
+    const onCloseRef = useRef(onClose);
+    onCloseRef.current = onClose;
+    const exitTimerRef = useRef(null);
 
     // Slide in on mount
     useEffect(() => {
@@ -25,10 +28,20 @@ export function Toast({ message, type = "success", onClose, duration = 3000 }) {
         const hideTimer = setTimeout(() => {
             setVisible(false);
             // Wait for exit animation then call onClose
-            setTimeout(onClose, 300);
+            if (exitTimerRef.current) clearTimeout(exitTimerRef.current);
+            exitTimerRef.current = setTimeout(() => {
+                exitTimerRef.current = null;
+                onCloseRef.current?.();
+            }, 300);
         }, duration);
-        return () => clearTimeout(hideTimer);
-    }, [duration, onClose]);
+        return () => {
+            clearTimeout(hideTimer);
+            if (exitTimerRef.current) {
+                clearTimeout(exitTimerRef.current);
+                exitTimerRef.current = null;
+            }
+        };
+    }, [duration]);
 
     const isSuccess = type === "success";
     const Icon = isSuccess ? CheckCircle : XCircle;
@@ -69,7 +82,11 @@ export function Toast({ message, type = "success", onClose, duration = 3000 }) {
                     style={{ transition: "color 150ms ease" }}
                     onClick={() => {
                         setVisible(false);
-                        setTimeout(onClose, 300);
+                        if (exitTimerRef.current) clearTimeout(exitTimerRef.current);
+                        exitTimerRef.current = setTimeout(() => {
+                            exitTimerRef.current = null;
+                            onCloseRef.current?.();
+                        }, 300);
                     }}
                     type="button"
                 >

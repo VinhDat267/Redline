@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, matchPath, useLocation, useNavigate } from "react-router-dom";
 import {
   FolderOpen, FileText, ScanSearch, GitCompare, ClipboardCheck,
   MessageSquare, BarChart3, LogOut, Settings, X, ChevronDown, Bell, Check,
@@ -9,6 +9,39 @@ import { encodeId } from "../lib/idCodec";
 import { useAuth } from "../auth/AuthContext";
 import { useActiveProject } from "../context/ActiveProjectContext";
 import { useProjectEvents } from "../hooks/useProjectEvents";
+
+/* Route patterns mirroring App.jsx for exact active-tab highlighting */
+const NAV_ROUTE_PATTERNS = {
+  contracts: [
+    "/contracts",
+    "/contracts/:contractId",
+    "/documents/:documentId",
+    "/projects/:projectId",
+  ],
+  parser: [
+    "/parser",
+    "/contracts/:contractId/parser",
+    "/documents/:documentId/parser",
+  ],
+  compare: [
+    "/compare",
+    "/compare-runs/:compareRunId",
+    "/compare-runs/:compareRunId/impact",
+    "/compare-runs/:compareRunId/summary",
+  ],
+  review: [
+    "/review",
+    "/compare-runs/:compareRunId/review",
+  ],
+  qa: [
+    "/contract-q-a",
+    "/contracts/:contractId/chat",
+  ],
+  analytics: [
+    "/analytics",
+    "/projects/:projectId/analytics",
+  ],
+};
 
 /* Navigation tabs that require an active project */
 const PROJECT_LINKS = [
@@ -760,60 +793,15 @@ export function AppNavbar() {
 
   /*
    * ── Active-tab resolution ──
-   * We check isActiveLink(key) against the current pathname.
-   * The "contracts" tab navigates to /projects/:id (ProjectDetailPage),
-   * so it must match both /contracts/* and /projects/:id (but NOT /projects/:id/analytics).
-   * The "Projects" link in the header highlights only on /dashboard and bare /projects/:id.
+   * Match location.pathname against exact route patterns from App.jsx so
+   * Sqids IDs or legacy aliases like /documents/:documentId cannot trigger false positives.
    */
-  function isAnyProjectScopedTab(p) {
-    // Returns true if the path belongs to one of the project-scoped tabs
-    // (contracts, parser, compare, review, qa, analytics).
-    // Used to prevent the "Projects" header link from highlighting on those routes.
-    if (p.includes("/chat")) return true;            // qa
-    if (p.includes("/parser")) return true;           // parser
-    if (p.includes("/documents")) return true;        // parser (document route)
-    if (p.includes("/analytics")) return true;        // analytics
-    if (p.startsWith("/contracts")) return true;      // contracts detail/list
-    if (p.startsWith("/contract-q-a")) return true;   // qa gateway
-    if (p.startsWith("/compare")) return true;        // compare / compare-runs
-    if (p.startsWith("/review")) return true;         // review
-    return false;
-  }
-
   function isActiveLink(key) {
-    const p = location.pathname;
-
-    if (key === "qa")
-      return p.startsWith("/contract-q-a") || p.includes("/chat");
-
-    if (key === "review")
-      return p.startsWith("/review") || p.includes("/review");
-
-    if (key === "compare")
-      return (
-        (p.startsWith("/compare") || p.startsWith("/compare-runs")) &&
-        !p.includes("/review") &&
-        !p.includes("/summary") &&
-        !p.includes("/impact")
-      ) || p.includes("/impact") || p.includes("/summary");
-
-    if (key === "contracts")
-      return (
-        // Matches /contracts, /contracts/:id (detail) but NOT /chat or /parser sub-paths.
-        // Also matches /projects/:id (ProjectDetailPage) — the Contracts tab navigates there.
-        (
-          (p.startsWith("/contracts") && !p.includes("/chat") && !p.includes("/parser")) ||
-          (p.startsWith("/projects/") && !p.includes("/analytics"))
-        )
-      );
-
-    if (key === "parser")
-      return p.startsWith("/parser") || p.includes("/documents") || p.includes("/parser");
-
-    if (key === "analytics")
-      return p.includes("/analytics");
-
-    return false;
+    const patterns = NAV_ROUTE_PATTERNS[key];
+    if (!patterns) return false;
+    return patterns.some((pattern) =>
+      Boolean(matchPath({ path: pattern, end: true }, location.pathname))
+    );
   }
 
   /* If a tab is clicked without an active project, go to Projects dashboard */
@@ -832,9 +820,8 @@ export function AppNavbar() {
     ? `${import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000"}${user.avatar_url}`
     : null;
 
-  /* Projects link is active only on /dashboard (not on any project-scoped tab) */
-  // isAnyProjectScopedTab("/dashboard") is always false, so the second condition is redundant.
-  const isProjectsLinkActive = location.pathname === "/dashboard";
+  /* Projects link is active only on /dashboard */
+  const isProjectsLinkActive = Boolean(matchPath({ path: "/dashboard", end: true }, location.pathname));
 
   return (
     <header
@@ -863,6 +850,7 @@ export function AppNavbar() {
           <nav className="hidden md:flex items-center gap-0.5 ml-1">
             <Link
               to="/dashboard"
+              aria-current={isProjectsLinkActive ? "page" : undefined}
               className="flex items-center gap-1.5 px-3 py-1.5 no-underline text-[13px] font-semibold"
               style={{
                 borderRadius: "6px",
@@ -901,6 +889,7 @@ export function AppNavbar() {
                 <Link
                   key={link.key}
                   to={href}
+                  aria-current={active ? "page" : undefined}
                   onClick={(e) => handleProjectLink(e, link)}
                   title={!enabled ? "Select a project first" : link.label}
                   className="flex items-center gap-1.5 px-3 py-1.5 no-underline text-[13px] font-semibold"
