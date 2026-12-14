@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { AuthProvider } from "../auth/AuthContext";
@@ -793,5 +793,154 @@ describe("TraceabilityImpactPage", () => {
     await waitFor(() => {
       expect(screen.getByTestId("active-project-probe")).toHaveTextContent("15:Project #15");
     });
+  });
+
+  test("resets aiSuggestions when switching to a different change item", async () => {
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+
+      if (url.endsWith("/api/v1/compare-runs/55") && method === "GET") {
+        return Promise.resolve(jsonResponse(buildCompareRunPayload()));
+      }
+      if (url.endsWith("/api/v1/compare-runs/55/change-items") && method === "GET") {
+        return Promise.resolve(jsonResponse(buildQueuePayload()));
+      }
+      if (url.endsWith("/api/v1/change-items/900") && method === "GET") {
+        return Promise.resolve(jsonResponse(buildChangeItemPayload({ id: 900, summary: "Item 900 change" })));
+      }
+      if (url.endsWith("/api/v1/change-items/901") && method === "GET") {
+        return Promise.resolve(
+          jsonResponse(
+            buildChangeItemPayload({
+              id: 901,
+              summary: "Item 901 change",
+              linked_requirements: [],
+              impacted_tests: []
+            })
+          )
+        );
+      }
+      if (url.endsWith("/api/v1/projects/1/requirements") && method === "GET") {
+        return Promise.resolve(jsonResponse(buildRequirementsPayload()));
+      }
+      if (url.endsWith("/api/v1/projects/1/test-cases") && method === "GET") {
+        return Promise.resolve(jsonResponse(buildTestCasesPayload()));
+      }
+      if (url.endsWith("/api/v1/change-items/900/suggest-links") && method === "POST") {
+        return Promise.resolve(
+          jsonResponse({
+            data: {
+              suggestions: [
+                {
+                  requirement_id: 701,
+                  requirement_code: "REQ-SEC-002",
+                  title: "Admin MFA",
+                  confidence: 0.9,
+                  rationale: "Specific to item 900.",
+                  relevance_type: "directly_affected",
+                  suggestion_token: "token-900"
+                }
+              ],
+              provider_used: "test-provider",
+              fallback_used: false,
+              error_message: null
+            }
+          })
+        );
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url} ${method}`));
+    });
+
+    function SwitchChangeButton() {
+      const navigate = useNavigate();
+      return (
+        <button type="button" onClick={() => navigate("/compare-runs/55/impact?change=901")}>
+          Switch to Item 901
+        </button>
+      );
+    }
+
+    render(
+      <AuthProvider initialSession={session}>
+        <MemoryRouter initialEntries={["/compare-runs/55/impact?change=900"]}>
+          <SwitchChangeButton />
+          <Routes>
+            <Route element={<TraceabilityImpactPage />} path="/compare-runs/:compareRunId/impact" />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>
+    );
+
+    const suggestBtn = await screen.findByRole("button", { name: /suggest links/i });
+    fireEvent.click(suggestBtn);
+    expect(await screen.findByRole("button", { name: /link ai suggestion req-sec-002/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /switch to item 901/i }));
+
+    expect(await screen.findByRole("heading", { name: /item 901 change/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /link ai suggestion req-sec-002/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/ai suggested links/i)).not.toBeInTheDocument();
+  });
+
+  function mockTraceabilityRoleWorkspace(role) {
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/projects/1")) {
+        return Promise.resolve(
+          jsonResponse({ data: { id: 1, name: "Alpha Project", current_user_role: role } })
+        );
+      }
+      if (url.endsWith("/api/v1/compare-runs/55")) {
+        return Promise.resolve(jsonResponse(buildCompareRunPayload()));
+      }
+      if (url.endsWith("/api/v1/compare-runs/55/change-items")) {
+        return Promise.resolve(jsonResponse(buildQueuePayload()));
+      }
+      if (url.endsWith("/api/v1/change-items/900")) {
+        return Promise.resolve(jsonResponse(buildChangeItemPayload()));
+      }
+      if (url.endsWith("/api/v1/projects/1/requirements")) {
+        return Promise.resolve(jsonResponse(buildRequirementsPayload()));
+      }
+      if (url.endsWith("/api/v1/projects/1/test-cases")) {
+        return Promise.resolve(jsonResponse(buildTestCasesPayload()));
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url} ${init.method || "GET"}`));
+    });
+  }
+
+  test("hides link, mapping, suggest, and unlink controls from viewers and shows a role notice", async () => {
+    mockTraceabilityRoleWorkspace("viewer");
+
+    renderImpactPage();
+
+    expect((await screen.findAllByText("REQ-LOGIN-001")).length).toBeGreaterThan(0);
+    expect(await screen.findByRole("note")).toHaveTextContent(/you have viewer access to this project/i);
+    expect(screen.queryByRole("button", { name: /suggest links/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^link obligation$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /create mapping/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /unlink req-login-001/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /delete mapping req-login-001 tc-login-001/i })).not.toBeInTheDocument();
+  });
+
+  test("shows link, mapping, suggest, and unlink controls for editors without a role notice", async () => {
+    mockTraceabilityRoleWorkspace("editor");
+
+    renderImpactPage();
+
+    expect((await screen.findAllByText("REQ-LOGIN-001")).length).toBeGreaterThan(0);
+    await waitFor(() => {
+      expect(fetch).toHaveBeenCalledWith(
+        expect.stringContaining("/api/v1/projects/1"),
+        expect.anything()
+      );
+    });
+    expect(screen.getByRole("button", { name: /suggest links/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^link obligation$/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /create mapping/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /unlink req-login-001/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /delete mapping req-login-001 tc-login-001/i })).toBeInTheDocument();
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
   });
 });

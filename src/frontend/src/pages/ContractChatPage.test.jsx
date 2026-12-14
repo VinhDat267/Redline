@@ -1975,4 +1975,118 @@ describe("ContractChatPage", () => {
     expect(screen.getByRole("button", { name: /current draft/i })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("combobox", { name: /parsed draft/i })).toHaveValue("501");
   });
+
+  function mockChatRoleWorkspace(role) {
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+      if (url.endsWith("/api/v1/projects/1") && method === "GET") {
+        return Promise.resolve(
+          jsonResponse({ data: { id: 1, name: "Alpha Project", current_user_role: role } })
+        );
+      }
+      if (url.endsWith("/api/v1/contracts/10") && method === "GET") {
+        return Promise.resolve(
+          jsonResponse({
+            data: {
+              id: 10,
+              project_id: 1,
+              title: "Vendor Master Services Agreement",
+              contract_type: "MSA",
+              description: "Commercial contract",
+              created_at: "2026-03-26T08:00:00Z",
+              updated_at: "2026-03-26T08:00:00Z"
+            }
+          })
+        );
+      }
+      if (url.endsWith("/api/v1/contracts/10/drafts") && method === "GET") {
+        return Promise.resolve(
+          jsonResponse({
+            data: [
+              {
+                id: 501,
+                contract_id: 10,
+                draft_label: "v1.0",
+                version_label: "v1.0",
+                parse_status: "parsed",
+                active_parse_run_id: 301,
+                uploaded_at: "2026-03-26T08:00:00Z"
+              }
+            ]
+          })
+        );
+      }
+      if (url.includes("/api/v1/contracts/10/compare-runs") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      if (url.endsWith("/api/v1/contracts/10/chat/sessions") && method === "GET") {
+        return Promise.resolve(
+          jsonResponse({
+            data: [
+              {
+                id: 701,
+                contract_id: 10,
+                draft_id: 501,
+                compare_run_id: null,
+                scope_type: "draft",
+                title: "Existing Chat Session",
+                created_by_user_id: 1,
+                created_at: "2026-03-26T08:00:00Z",
+                updated_at: "2026-03-26T08:00:00Z"
+              }
+            ]
+          })
+        );
+      }
+      if (url.endsWith("/api/v1/contracts/10/chat/sessions/701/messages") && method === "GET") {
+        return Promise.resolve(
+          jsonResponse({
+            data: [
+              {
+                id: 801,
+                role: "assistant",
+                content: "Existing grounded answer.",
+                citations: [],
+                provider_used: "local-rag",
+                created_at: "2026-03-26T08:00:05Z",
+                updated_at: "2026-03-26T08:00:05Z"
+              }
+            ]
+          })
+        );
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url} ${method}`));
+    });
+  }
+
+  test("hides chat send and new session controls from viewers while keeping chat history readable", async () => {
+    mockChatRoleWorkspace("viewer");
+
+    renderContractChat();
+
+    expect(await screen.findByText("Existing grounded answer.")).toBeInTheDocument();
+    expect(await screen.findByRole("note")).toHaveTextContent(/you have viewer access to this project/i);
+    expect(screen.queryByRole("button", { name: /new session/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /send message/i })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/ask about this contract/i)).not.toBeInTheDocument();
+  });
+
+  test("keeps chat composer and new session button visible for editors without a role notice", async () => {
+    mockChatRoleWorkspace("editor");
+
+    renderContractChat();
+
+    expect(await screen.findByText("Existing grounded answer.")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(fetch).toHaveBeenCalledWith(
+        expect.stringContaining("/api/v1/projects/1"),
+        expect.anything()
+      );
+    });
+    expect(screen.getByRole("button", { name: /new session/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /send message/i })).toBeInTheDocument();
+    expect(screen.getByLabelText(/ask about this contract/i)).toBeInTheDocument();
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
 });

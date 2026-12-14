@@ -7,6 +7,8 @@ import { Toast } from "../components/Toast";
 
 import { useAuth } from "../auth/AuthContext";
 import { useOptionalActiveProject } from "../context/ActiveProjectContext";
+import { useProjectRole } from "../hooks/useProjectRole";
+import { canReviewProject, normalizeProjectRole } from "../lib/projectRoles";
 import { DataTable } from "../components/ScreenFrame";
 import {
   ApiError,
@@ -111,6 +113,19 @@ function clampPage(value, totalPages) {
   return Math.min(value, Math.max(totalPages, 1));
 }
 
+function isEditableElement(element) {
+  if (!element) return false;
+  const tag = element.tagName;
+  return (
+    tag === "INPUT" ||
+    tag === "TEXTAREA" ||
+    tag === "SELECT" ||
+    element.isContentEditable === true ||
+    element.getAttribute?.("contenteditable") === "true" ||
+    element.getAttribute?.("contenteditable") === ""
+  );
+}
+
 export function ReviewPanelPage() {
   const { logout, token, user } = useAuth();
   const { setActiveProject } = useOptionalActiveProject();
@@ -164,6 +179,8 @@ export function ReviewPanelPage() {
   const selectedChangeId = resolveSelectedChangeId(compareRun, filteredQueue, requestedChangeId);
   const selectedChangeIdRef = useRef(null);
   const handleSaveReviewRef = useRef(null); // always points to the latest handleSaveReview (stale-closure guard)
+  const userIdRef = useRef(user?.id ?? null);
+  userIdRef.current = user?.id ?? null;
   const selectedChangeReady = Boolean(
     changeItem
     && selectedChangeId
@@ -207,10 +224,14 @@ export function ReviewPanelPage() {
         }
 
         setCompareRun(compareRunPayload);
+        const resolvedMemberRole = normalizeProjectRole(
+          membersPayload.find((member) => member.user_id === userIdRef.current)?.role
+        ) || null;
         if (compareRunPayload?.document?.project_id) {
           setActiveProject({
             id: compareRunPayload.document.project_id,
-            name: compareRunPayload.document.project_name
+            name: compareRunPayload.document.project_name,
+            ...(resolvedMemberRole ? { current_user_role: resolvedMemberRole } : {})
           });
         }
         setQueue(queuePayload);
@@ -311,8 +332,25 @@ export function ReviewPanelPage() {
     setSearchParams(nextParams);
   }
 
+  const currentUserMembership = projectMembers.find((member) => member.user_id === user?.id);
+  const memberRole = normalizeProjectRole(currentUserMembership?.role) || null;
+  const projectRoleFromHook = useProjectRole(memberRole ? null : compareRun?.document?.project_id);
+  const projectRole = memberRole ?? projectRoleFromHook;
+  const canReview = !projectRole || canReviewProject(projectRole);
+
+  useEffect(() => {
+    if (!compareRun?.document?.project_id || !memberRole) {
+      return;
+    }
+    setActiveProject({
+      id: compareRun.document.project_id,
+      name: compareRun.document.project_name,
+      current_user_role: memberRole
+    });
+  }, [compareRun?.document?.project_id, compareRun?.document?.project_name, memberRole, setActiveProject]);
+
   async function handleSaveReview() {
-    if (!selectedChangeReady) {
+    if (!selectedChangeReady || !canReview) {
       return;
     }
 
@@ -376,7 +414,7 @@ export function ReviewPanelPage() {
   useEffect(() => { handleSaveReviewRef.current = handleSaveReview; });
 
   async function handleAddComment() {
-    if (!selectedChangeReady) {
+    if (!selectedChangeReady || !canReview) {
       return;
     }
 
@@ -427,7 +465,7 @@ export function ReviewPanelPage() {
   }
 
   async function handleRegenerateAiDraft() {
-    if (!selectedChangeReady) {
+    if (!selectedChangeReady || !canReview) {
       return;
     }
 
@@ -507,29 +545,46 @@ export function ReviewPanelPage() {
   /* ── Keyboard shortcuts ── */
   useEffect(() => {
     function handleKeyDown(e) {
-      const tag = document.activeElement?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (isEditableElement(e.target) || isEditableElement(document.activeElement)) return;
 
-      if (e.key === 'j' || e.key === 'J') {
-        if (prevChange) updateQueueParams({ change: String(prevChange.id) });
-      } else if (e.key === 'k' || e.key === 'K') {
-        if (nextChange) updateQueueParams({ change: String(nextChange.id) });
-      } else if (e.key === '1') {
-        setReviewStatus('open');
-      } else if (e.key === '2') {
-        setReviewStatus('in_review');
-      } else if (e.key === '3') {
-        setReviewStatus('resolved');
-      } else if (e.key === 'q' || e.key === 'Q') {
-        setQueueOpen(o => !o);
-      } else if (e.key === 's' && (e.ctrlKey || e.metaKey)) {
+      if ((e.key === 's' || e.key === 'S') && (e.ctrlKey || e.metaKey) && !e.altKey) {
+        if (!canReview) return;
         e.preventDefault();
         handleSaveReviewRef.current?.();
+        return;
+      }
+
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      if (e.key === 'j' || e.key === 'J') {
+        if (nextChange) {
+          setSearchParams((prev) => {
+            const nextParams = new URLSearchParams(prev);
+            nextParams.set('change', encodeId(nextChange.id));
+            return nextParams;
+          });
+        }
+      } else if (e.key === 'k' || e.key === 'K') {
+        if (prevChange) {
+          setSearchParams((prev) => {
+            const nextParams = new URLSearchParams(prev);
+            nextParams.set('change', encodeId(prevChange.id));
+            return nextParams;
+          });
+        }
+      } else if (e.key === '1') {
+        if (canReview) setReviewStatus('open');
+      } else if (e.key === '2') {
+        if (canReview) setReviewStatus('in_review');
+      } else if (e.key === '3') {
+        if (canReview) setReviewStatus('resolved');
+      } else if (e.key === 'q' || e.key === 'Q') {
+        setQueueOpen(o => !o);
       }
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [prevChange, nextChange]);
+  }, [canReview, prevChange, nextChange, setSearchParams]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden', width: '100%', height: 'calc(100vh - 64px)', background: '#F5F5F5', color: '#1E2026', fontFamily: 'Inter, sans-serif', position: 'relative' }}>
@@ -627,6 +682,16 @@ export function ReviewPanelPage() {
         </div>
 
       </div>
+
+      {!canReview && (
+        <p
+          role="note"
+          style={{ flexShrink: 0, margin: 0, padding: '8px 16px', fontSize: '12px', color: '#474D57', background: '#F5F5F5', borderBottom: '1px solid #E6E8EA' }}
+        >
+          You have <strong>{projectRole || "viewer"}</strong> access to this project. Only reviewers, editors, admins, and owners can
+          update review status, post comments, or generate AI review drafts.
+        </p>
+      )}
 
       {/* ─── MAIN AREA (Queue drawer + Diff halves) ─────────────── */}
       <div style={{ flex: 1, display: 'flex', overflow: 'hidden', position: 'relative' }}>
@@ -771,26 +836,30 @@ export function ReviewPanelPage() {
                     </p>
                   )}
                   {/* Action: Apply AI explanation as review summary */}
-                  <button type="button"
-                    onClick={() => { setReviewSummary(changeItem.ai_review_draft.explanation); setReviewMessage('AI insight applied as review note.'); }}
-                    style={{ marginTop: '8px', width: '100%', padding: '5px 0', borderRadius: '6px', border: '1px solid #F0B90B44', background: '#FFF8E6', color: '#B07D0A', fontSize: '10px', fontWeight: 700, cursor: 'pointer', transition: 'all 150ms' }}
-                    onMouseEnter={e => e.currentTarget.style.background = '#F0B90B22'}
-                    onMouseLeave={e => e.currentTarget.style.background = '#FFF8E6'}>
-                    ✦ Apply as Review Note
-                  </button>
+                  {canReview && (
+                    <button type="button"
+                      onClick={() => { setReviewSummary(changeItem.ai_review_draft.explanation); setReviewMessage('AI insight applied as review note.'); }}
+                      style={{ marginTop: '8px', width: '100%', padding: '5px 0', borderRadius: '6px', border: '1px solid #F0B90B44', background: '#FFF8E6', color: '#B07D0A', fontSize: '10px', fontWeight: 700, cursor: 'pointer', transition: 'all 150ms' }}
+                      onMouseEnter={e => e.currentTarget.style.background = '#F0B90B22'}
+                      onMouseLeave={e => e.currentTarget.style.background = '#FFF8E6'}>
+                      ✦ Apply as Review Note
+                    </button>
+                  )}
                 </div>
                 {changeItem.ai_review_draft.draft_comment && (
                   <div style={{ padding: '10px 14px', borderBottom: '1px solid #E6E8EA' }}>
                     <p style={{ fontSize: '9px', fontWeight: 700, color: '#2EBD85', textTransform: 'uppercase', letterSpacing: '.06em', marginBottom: '5px' }}>✦ Suggested Redline</p>
                     <p style={{ fontSize: '11px', color: '#474D57', fontFamily: 'JetBrains Mono, monospace', lineHeight: 1.7 }}>{changeItem.ai_review_draft.draft_comment}</p>
                     {/* Action: Post AI draft as comment */}
-                    <button type="button"
-                      onClick={() => { setCommentDraft(changeItem.ai_review_draft.draft_comment); setCommentsOpen(true); }}
-                      style={{ marginTop: '6px', width: '100%', padding: '5px 0', borderRadius: '6px', border: '1px solid #2EBD8544', background: '#EBF9F4', color: '#16714E', fontSize: '10px', fontWeight: 700, cursor: 'pointer', transition: 'all 150ms' }}
-                      onMouseEnter={e => e.currentTarget.style.background = '#2EBD8522'}
-                      onMouseLeave={e => e.currentTarget.style.background = '#EBF9F4'}>
-                      💬 Use as Comment Draft
-                    </button>
+                    {canReview && (
+                      <button type="button"
+                        onClick={() => { setCommentDraft(changeItem.ai_review_draft.draft_comment); setCommentsOpen(true); }}
+                        style={{ marginTop: '6px', width: '100%', padding: '5px 0', borderRadius: '6px', border: '1px solid #2EBD8544', background: '#EBF9F4', color: '#16714E', fontSize: '10px', fontWeight: 700, cursor: 'pointer', transition: 'all 150ms' }}
+                        onMouseEnter={e => e.currentTarget.style.background = '#2EBD8522'}
+                        onMouseLeave={e => e.currentTarget.style.background = '#EBF9F4'}>
+                        💬 Use as Comment Draft
+                      </button>
+                    )}
                   </div>
                 )}
                 {changeItem.ai_review_draft.suggested_checks && (
@@ -822,49 +891,61 @@ export function ReviewPanelPage() {
       {selectedChangeReady && (
         <section role="region" aria-label="Human review command" style={{ flexShrink: 0, height: '72px', borderTop: '2px solid #E6E8EA', background: '#fff', display: 'flex', alignItems: 'center', padding: '0 20px', gap: '14px', zIndex: 10, boxShadow: '0 -4px 20px rgba(0,0,0,0.06)' }}>
 
-          {/* Status quick chips */}
-          <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
-            <h3 style={{ fontSize: '10px', fontWeight: 700, color: '#848E9C', textTransform: 'uppercase', letterSpacing: '.05em', alignSelf: 'center', marginRight: '2px', margin: 0 }}>Verdict:</h3>
-            {[['open', 'Open', CircleDashed, '#FFF1F0', '#F6465D44', '#C03050'],
-            ['in_review', 'In Review', Clock, '#FFF8E6', '#F0B90B44', '#B07D0A'],
-            ['resolved', 'Resolved ✓', CheckCircle2, '#EBF9F4', '#2EBD8544', '#16714E']
-            ].map(([val, lbl, Icon, bg, bdr, col]) => {
-              const active = reviewStatus === val;
-              return (
-                <button key={val} type="button" className="jv-status-chip"
-                  onClick={() => setReviewStatus(val)}
-                  style={{ padding: '5px 12px', flexDirection: 'row', gap: '5px', borderColor: active ? bdr : '#E6E8EA', background: active ? bg : '#fff', color: active ? col : '#848E9C' }}>
-                  <Icon size={12} /> {lbl}
-                </button>
-              );
-            })}
-          </div>
+          {canReview ? (
+            <>
+              {/* Status quick chips */}
+              <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
+                <h3 style={{ fontSize: '10px', fontWeight: 700, color: '#848E9C', textTransform: 'uppercase', letterSpacing: '.05em', alignSelf: 'center', marginRight: '2px', margin: 0 }}>Verdict:</h3>
+                {[['open', 'Open', CircleDashed, '#FFF1F0', '#F6465D44', '#C03050'],
+                ['in_review', 'In Review', Clock, '#FFF8E6', '#F0B90B44', '#B07D0A'],
+                ['resolved', 'Resolved ✓', CheckCircle2, '#EBF9F4', '#2EBD8544', '#16714E']
+                ].map(([val, lbl, Icon, bg, bdr, col]) => {
+                  const active = reviewStatus === val;
+                  return (
+                    <button key={val} type="button" className="jv-status-chip"
+                      onClick={() => setReviewStatus(val)}
+                      style={{ padding: '5px 12px', flexDirection: 'row', gap: '5px', borderColor: active ? bdr : '#E6E8EA', background: active ? bg : '#fff', color: active ? col : '#848E9C' }}>
+                      <Icon size={12} /> {lbl}
+                    </button>
+                  );
+                })}
+              </div>
 
-          {/* Separator */}
-          <div style={{ width: '1px', height: '32px', background: '#E6E8EA', flexShrink: 0 }} />
+              {/* Separator */}
+              <div style={{ width: '1px', height: '32px', background: '#E6E8EA', flexShrink: 0 }} />
 
-          {/* Assignee */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-            <label htmlFor="rw-assignee" style={{ fontSize: '10px', fontWeight: 700, color: '#848E9C', textTransform: 'uppercase', letterSpacing: '.05em' }}>Assignee</label>
-            <select id="rw-assignee" aria-label="Assignee" value={assigneeUserId} onChange={e => setAssigneeUserId(e.target.value)}
-              style={{ padding: '5px 8px', borderRadius: '6px', border: '1px solid #E6E8EA', background: '#F4F5F7', color: '#1E2026', fontSize: '12px', outline: 'none', maxWidth: '140px' }}>
-              <option value="">No assignee</option>
-              {assigneeOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-            </select>
-          </div>
+              {/* Assignee */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                <label htmlFor="rw-assignee" style={{ fontSize: '10px', fontWeight: 700, color: '#848E9C', textTransform: 'uppercase', letterSpacing: '.05em' }}>Assignee</label>
+                <select id="rw-assignee" aria-label="Assignee" value={assigneeUserId} onChange={e => setAssigneeUserId(e.target.value)}
+                  style={{ padding: '5px 8px', borderRadius: '6px', border: '1px solid #E6E8EA', background: '#F4F5F7', color: '#1E2026', fontSize: '12px', outline: 'none', maxWidth: '140px' }}>
+                  <option value="">No assignee</option>
+                  {assigneeOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+                </select>
+              </div>
 
-          {/* Notes inline */}
-          <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
-            <label htmlFor="rw-summary" style={{ fontSize: '10px', fontWeight: 700, color: '#848E9C', textTransform: 'uppercase', letterSpacing: '.05em', flexShrink: 0 }}>Review summary</label>
-            <input id="rw-summary" type="text" aria-label="Review summary" value={reviewSummary} onChange={e => setReviewSummary(e.target.value)}
-              placeholder="Add a brief note…"
-              onFocus={e => e.target.style.borderColor = '#F0B90B'}
-              onBlur={e => e.target.style.borderColor = '#E6E8EA'}
-              style={{ flex: 1, padding: '5px 10px', borderRadius: '6px', border: '1px solid #E6E8EA', background: '#F4F5F7', color: '#1E2026', fontSize: '12px', outline: 'none', minWidth: 0 }} />
-          </div>
+              {/* Notes inline */}
+              <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+                <label htmlFor="rw-summary" style={{ fontSize: '10px', fontWeight: 700, color: '#848E9C', textTransform: 'uppercase', letterSpacing: '.05em', flexShrink: 0 }}>Review summary</label>
+                <input id="rw-summary" type="text" aria-label="Review summary" value={reviewSummary} onChange={e => setReviewSummary(e.target.value)}
+                  placeholder="Add a brief note…"
+                  onFocus={e => e.target.style.borderColor = '#F0B90B'}
+                  onBlur={e => e.target.style.borderColor = '#E6E8EA'}
+                  style={{ flex: 1, padding: '5px 10px', borderRadius: '6px', border: '1px solid #E6E8EA', background: '#F4F5F7', color: '#1E2026', fontSize: '12px', outline: 'none', minWidth: 0 }} />
+              </div>
 
-          {/* Separator */}
-          <div style={{ width: '1px', height: '32px', background: '#E6E8EA', flexShrink: 0 }} />
+              {/* Separator */}
+              <div style={{ width: '1px', height: '32px', background: '#E6E8EA', flexShrink: 0 }} />
+            </>
+          ) : (
+            <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+              <span style={{ fontSize: '10px', fontWeight: 700, color: '#848E9C', textTransform: 'uppercase', letterSpacing: '.05em' }}>Status:</span>
+              <span style={{ fontSize: '12px', fontWeight: 700, color: '#1E2026' }}>{formatReviewStatus(reviewStatus)}</span>
+              {changeItem?.assignee_display_name && (
+                <span style={{ fontSize: '12px', color: '#848E9C' }}>· Assignee: {changeItem.assignee_display_name}</span>
+              )}
+            </div>
+          )}
 
           {/* Comments toggle */}
           <button type="button" aria-label="Toggle comments" onClick={() => setCommentsOpen(o => !o)}
@@ -873,24 +954,28 @@ export function ReviewPanelPage() {
           </button>
 
           {/* AI Review */}
-          <button type="button" disabled={isRegeneratingAiDraft || !selectedChangeReady} onClick={handleRegenerateAiDraft}
-            onMouseEnter={e => { if (!e.currentTarget.disabled) { e.currentTarget.style.transform = 'translateY(-1px)'; e.currentTarget.style.boxShadow = '0 4px 12px rgba(240,185,11,0.35)'; } }}
-            onMouseLeave={e => { e.currentTarget.style.transform = ''; e.currentTarget.style.boxShadow = '0 2px 6px rgba(240,185,11,0.2)'; }}
-            style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '6px 14px', borderRadius: '7px', background: '#F4F5F7', color: '#474D57', border: '1px solid #E6E8EA', fontSize: '12px', fontWeight: 700, cursor: isRegeneratingAiDraft || !selectedChangeReady ? 'not-allowed' : 'pointer', opacity: isRegeneratingAiDraft || !selectedChangeReady ? 0.5 : 1, transition: 'all 150ms', flexShrink: 0 }}>
-            {isRegeneratingAiDraft
-              ? <><div style={{ width: '11px', height: '11px', borderRadius: '50%', border: '2px solid rgba(71,77,87,0.3)', borderTopColor: '#474D57', animation: 'rwSpin 0.8s linear infinite' }} /> Generating…</>
-              : <><Sparkles size={13} /> {changeItem?.ai_review_draft ? 'Refresh AI' : 'AI Review'}</>}
-          </button>
+          {canReview && (
+            <button type="button" disabled={isRegeneratingAiDraft || !selectedChangeReady} onClick={handleRegenerateAiDraft}
+              onMouseEnter={e => { if (!e.currentTarget.disabled) { e.currentTarget.style.transform = 'translateY(-1px)'; e.currentTarget.style.boxShadow = '0 4px 12px rgba(240,185,11,0.35)'; } }}
+              onMouseLeave={e => { e.currentTarget.style.transform = ''; e.currentTarget.style.boxShadow = '0 2px 6px rgba(240,185,11,0.2)'; }}
+              style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '6px 14px', borderRadius: '7px', background: '#F4F5F7', color: '#474D57', border: '1px solid #E6E8EA', fontSize: '12px', fontWeight: 700, cursor: isRegeneratingAiDraft || !selectedChangeReady ? 'not-allowed' : 'pointer', opacity: isRegeneratingAiDraft || !selectedChangeReady ? 0.5 : 1, transition: 'all 150ms', flexShrink: 0 }}>
+              {isRegeneratingAiDraft
+                ? <><div style={{ width: '11px', height: '11px', borderRadius: '50%', border: '2px solid rgba(71,77,87,0.3)', borderTopColor: '#474D57', animation: 'rwSpin 0.8s linear infinite' }} /> Generating…</>
+                : <><Sparkles size={13} /> {changeItem?.ai_review_draft ? 'Refresh AI' : 'AI Review'}</>}
+            </button>
+          )}
 
           {/* Save */}
-          <button type="button" disabled={isSavingReview || !selectedChangeReady} onClick={handleSaveReview}
-            onMouseEnter={e => { if (!e.currentTarget.disabled) { e.currentTarget.style.transform = 'translateY(-1px)'; e.currentTarget.style.boxShadow = '0 4px 14px rgba(240,185,11,0.4)'; } }}
-            onMouseLeave={e => { e.currentTarget.style.transform = ''; e.currentTarget.style.boxShadow = '0 2px 6px rgba(240,185,11,0.2)'; }}
-            style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '7px 20px', borderRadius: '8px', background: '#F0B90B', color: '#1E2026', border: 'none', fontSize: '13px', fontWeight: 700, cursor: isSavingReview || !selectedChangeReady ? 'not-allowed' : 'pointer', opacity: isSavingReview || !selectedChangeReady ? 0.6 : 1, boxShadow: '0 2px 6px rgba(240,185,11,0.2)', transition: 'all 150ms', flexShrink: 0 }}>
-            {isSavingReview
-              ? <><div style={{ width: '12px', height: '12px', borderRadius: '50%', border: '2px solid rgba(30,32,38,0.2)', borderTopColor: '#1E2026', animation: 'rwSpin 0.8s linear infinite' }} /> Saving…</>
-              : <><Save size={14} /> Save</>}
-          </button>
+          {canReview && (
+            <button type="button" disabled={isSavingReview || !selectedChangeReady} onClick={handleSaveReview}
+              onMouseEnter={e => { if (!e.currentTarget.disabled) { e.currentTarget.style.transform = 'translateY(-1px)'; e.currentTarget.style.boxShadow = '0 4px 14px rgba(240,185,11,0.4)'; } }}
+              onMouseLeave={e => { e.currentTarget.style.transform = ''; e.currentTarget.style.boxShadow = '0 2px 6px rgba(240,185,11,0.2)'; }}
+              style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '7px 20px', borderRadius: '8px', background: '#F0B90B', color: '#1E2026', border: 'none', fontSize: '13px', fontWeight: 700, cursor: isSavingReview || !selectedChangeReady ? 'not-allowed' : 'pointer', opacity: isSavingReview || !selectedChangeReady ? 0.6 : 1, boxShadow: '0 2px 6px rgba(240,185,11,0.2)', transition: 'all 150ms', flexShrink: 0 }}>
+              {isSavingReview
+                ? <><div style={{ width: '12px', height: '12px', borderRadius: '50%', border: '2px solid rgba(30,32,38,0.2)', borderTopColor: '#1E2026', animation: 'rwSpin 0.8s linear infinite' }} /> Saving…</>
+                : <><Save size={14} /> Save</>}
+            </button>
+          )}
         </section>
       )}
 
@@ -925,18 +1010,20 @@ export function ReviewPanelPage() {
             )}
           </div>
           {/* Add comment */}
-          <div style={{ borderTop: '1px solid #E6E8EA', padding: '10px 14px', display: 'flex', gap: '6px' }}>
-            <input type="text" aria-label="Add comment" value={commentDraft} onChange={e => setCommentDraft(e.target.value)}
-              placeholder="Write a comment…"
-              onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleAddComment(); } }}
-              style={{ flex: 1, padding: '6px 10px', borderRadius: '6px', border: '1px solid #E6E8EA', background: '#F4F5F7', color: '#1E2026', fontSize: '12px', outline: 'none' }}
-              onFocus={e => e.target.style.borderColor = '#F0B90B'}
-              onBlur={e => e.target.style.borderColor = '#E6E8EA'} />
-            <button type="button" disabled={isSubmittingComment || !selectedChangeReady} onClick={handleAddComment}
-              style={{ padding: '6px 12px', borderRadius: '6px', background: '#F0B90B', color: '#1E2026', border: 'none', fontSize: '12px', fontWeight: 700, cursor: isSubmittingComment || !selectedChangeReady ? 'not-allowed' : 'pointer', opacity: isSubmittingComment || !selectedChangeReady ? 0.6 : 1 }}>
-              {isSubmittingComment ? '…' : 'Post'}
-            </button>
-          </div>
+          {canReview && (
+            <div style={{ borderTop: '1px solid #E6E8EA', padding: '10px 14px', display: 'flex', gap: '6px' }}>
+              <input type="text" aria-label="Add comment" value={commentDraft} onChange={e => setCommentDraft(e.target.value)}
+                placeholder="Write a comment…"
+                onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleAddComment(); } }}
+                style={{ flex: 1, padding: '6px 10px', borderRadius: '6px', border: '1px solid #E6E8EA', background: '#F4F5F7', color: '#1E2026', fontSize: '12px', outline: 'none' }}
+                onFocus={e => e.target.style.borderColor = '#F0B90B'}
+                onBlur={e => e.target.style.borderColor = '#E6E8EA'} />
+              <button type="button" disabled={isSubmittingComment || !selectedChangeReady} onClick={handleAddComment}
+                style={{ padding: '6px 12px', borderRadius: '6px', background: '#F0B90B', color: '#1E2026', border: 'none', fontSize: '12px', fontWeight: 700, cursor: isSubmittingComment || !selectedChangeReady ? 'not-allowed' : 'pointer', opacity: isSubmittingComment || !selectedChangeReady ? 0.6 : 1 }}>
+                {isSubmittingComment ? '…' : 'Post'}
+              </button>
+            </div>
+          )}
           {commentMessage && <p style={{ fontSize: '11px', color: '#16714E', padding: '5px 14px' }}>{commentMessage}</p>}
         </div>
       )}

@@ -1,9 +1,10 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { AuthProvider } from "../auth/AuthContext";
 import { ActiveProjectProvider, useActiveProject } from "../context/ActiveProjectContext";
+import { encodeId } from "../lib/idCodec";
 import { ReviewPanelPage } from "./ReviewPanelPage";
 
 function jsonResponse(payload, status = 200) {
@@ -754,5 +755,278 @@ describe("ReviewPanelPage", () => {
     await waitFor(() => {
       expect(screen.getByTestId("active-project-probe")).toHaveTextContent("12:Project #12");
     });
+  });
+
+  test("shows workspace load error toast even when no change item is ready", async () => {
+    fetch.mockImplementation((input) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/compare-runs/55")) {
+        return Promise.resolve(jsonResponse({ detail: "Compare run temporarily unavailable" }, 500));
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url}`));
+    });
+
+    renderReviewPanel();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Compare run temporarily unavailable");
+    expect(screen.queryByRole("region", { name: /human review command/i })).not.toBeInTheDocument();
+  });
+
+  test("uses J for next and K for previous, ignores modifier keys except Ctrl/Cmd+S, and ignores input focus", async () => {
+    const patchCalls = [];
+
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+
+      if (url.endsWith("/api/v1/compare-runs/55") && method === "GET") {
+        return Promise.resolve(jsonResponse(buildCompareRunPayload()));
+      }
+      if (url.endsWith("/api/v1/compare-runs/55/change-items") && method === "GET") {
+        return Promise.resolve(jsonResponse(buildQueuePayload()));
+      }
+      if (url.endsWith("/api/v1/change-items/900") && method === "GET") {
+        return Promise.resolve(jsonResponse(buildChangeItemDetailPayload({ id: 900, review_status: "open" })));
+      }
+      if (url.endsWith("/api/v1/change-items/901") && method === "GET") {
+        return Promise.resolve(
+          jsonResponse(
+            buildChangeItemDetailPayload({
+              id: 901,
+              change_type: "added",
+              review_status: "in_review",
+              summary: "Added admin MFA requirement"
+            })
+          )
+        );
+      }
+      if (url.endsWith("/api/v1/projects/1/members") && method === "GET") {
+        return Promise.resolve(jsonResponse(buildProjectMembersPayload()));
+      }
+      if (url.endsWith("/api/v1/change-items/900") && method === "PATCH") {
+        const body = JSON.parse(init.body);
+        patchCalls.push(body);
+        return Promise.resolve(jsonResponse(buildChangeItemDetailPayload({ id: 900, review_status: body.review_status })));
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url} ${method}`));
+    });
+
+    function SearchProbe() {
+      const location = useLocation();
+      return <span data-testid="review-search-probe">{location.search}</span>;
+    }
+
+    render(
+      <AuthProvider initialSession={session}>
+        <MemoryRouter initialEntries={["/compare-runs/55/review"]}>
+          <SearchProbe />
+          <Routes>
+            <Route element={<ReviewPanelPage />} path="/compare-runs/:compareRunId/review" />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>
+    );
+
+    expect(await screen.findByRole("heading", { name: /review workspace/i })).toBeInTheDocument();
+
+    // Ctrl+1 / Meta+3 / Alt+2 must NOT change review status; Ctrl+J must NOT navigate
+    fireEvent.keyDown(window, { key: "3", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "2", metaKey: true });
+    fireEvent.keyDown(window, { key: "j", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "j", altKey: true });
+    expect(screen.getByTestId("review-search-probe")).toHaveTextContent("");
+
+    // Ctrl+S MUST still save (keeping review_status === "open" since Ctrl+3 was ignored)
+    fireEvent.keyDown(window, { key: "s", ctrlKey: true });
+    await waitFor(() => {
+      expect(patchCalls).toHaveLength(1);
+    });
+    expect(patchCalls[0].review_status).toBe("open");
+
+    // Focus inside input ignores J/K
+    const summaryInput = screen.getByLabelText(/review summary/i);
+    summaryInput.focus();
+    fireEvent.keyDown(summaryInput, { key: "j" });
+    expect(screen.getByTestId("review-search-probe")).toHaveTextContent("");
+    summaryInput.blur();
+
+    // Plain J goes to NEXT (901), plain K goes back to PREVIOUS (900)
+    fireEvent.keyDown(window, { key: "j" });
+    await waitFor(() => {
+      const params = new URLSearchParams(screen.getByTestId("review-search-probe").textContent || "");
+      expect(params.get("change")).toBe(encodeId(901));
+    });
+
+    fireEvent.keyDown(window, { key: "k" });
+    await waitFor(() => {
+      const params = new URLSearchParams(screen.getByTestId("review-search-probe").textContent || "");
+      expect(params.get("change")).toBe(encodeId(900));
+    });
+  });
+
+  function mockReviewRoleWorkspace(role) {
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+      if (url.endsWith("/api/v1/projects/1") && method === "GET") {
+        return Promise.resolve(
+          jsonResponse({ data: { id: 1, name: "Alpha Project", current_user_role: role } })
+        );
+      }
+      if (url.endsWith("/api/v1/compare-runs/55") && method === "GET") {
+        return Promise.resolve(jsonResponse(buildCompareRunPayload()));
+      }
+      if (url.endsWith("/api/v1/compare-runs/55/change-items") && method === "GET") {
+        return Promise.resolve(jsonResponse(buildQueuePayload()));
+      }
+      if (url.endsWith("/api/v1/change-items/900") && method === "GET") {
+        return Promise.resolve(
+          jsonResponse(
+            buildChangeItemDetailPayload({
+              comments: [
+                {
+                  id: 301,
+                  author_user_id: 2,
+                  author_display_name: "Lead Reviewer",
+                  content: "Existing review comment",
+                  created_at: "2026-03-26T09:07:00Z"
+                }
+              ],
+              ai_review_draft: {
+                id: 77,
+                explanation: "Security scope expanded.",
+                risk_level: "medium",
+                draft_comment: "Confirm MFA requirement.",
+                generation_status: "generated",
+                provider_used: "gemini"
+              }
+            })
+          )
+        );
+      }
+      if (url.endsWith("/api/v1/projects/1/members") && method === "GET") {
+        return Promise.resolve(
+          jsonResponse({
+            data: [
+              {
+                id: 1,
+                project_id: 1,
+                user_id: 1,
+                role,
+                joined_at: "2026-03-26T08:00:00Z",
+                user_display_name: "Redline Tester",
+                user_email: "reviewer@example.com"
+              }
+            ]
+          })
+        );
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url} ${method}`));
+    });
+  }
+
+  test("hides review status, save, AI draft, and comment posting actions from viewers", async () => {
+    mockReviewRoleWorkspace("viewer");
+
+    renderReviewPanel();
+
+    expect(await screen.findByRole("heading", { name: /review workspace/i })).toBeInTheDocument();
+    expect(await screen.findByRole("note")).toHaveTextContent(/you have viewer access to this project/i);
+    const reviewBar = screen.getByRole("region", { name: /human review command/i });
+    expect(within(reviewBar).queryByRole("button", { name: /^save$/i })).not.toBeInTheDocument();
+    expect(within(reviewBar).queryByRole("button", { name: /refresh ai|ai review/i })).not.toBeInTheDocument();
+    expect(within(reviewBar).queryByRole("button", { name: /resolved/i })).not.toBeInTheDocument();
+    expect(within(reviewBar).queryByLabelText(/assignee/i)).not.toBeInTheDocument();
+    expect(within(reviewBar).queryByLabelText(/review summary/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /apply as review note/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /use as comment draft/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /export/i })).toBeInTheDocument();
+
+    // Ctrl+S shortcut must not trigger a PATCH for viewers
+    fireEvent.keyDown(window, { key: "s", ctrlKey: true });
+    expect(fetch.mock.calls.filter(([, init]) => init?.method === "PATCH")).toHaveLength(0);
+
+    // Viewer can still read existing comments, but cannot post a new comment
+    fireEvent.click(screen.getByRole("button", { name: /toggle comments/i }));
+    expect(await screen.findByText("Existing review comment")).toBeInTheDocument();
+    expect(screen.queryByLabelText(/add comment/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^post$/i })).not.toBeInTheDocument();
+  });
+
+  test("shows review, comment, and AI draft controls for editors without a role notice", async () => {
+    mockReviewRoleWorkspace("editor");
+
+    renderReviewPanel();
+
+    expect(await screen.findByRole("heading", { name: /review workspace/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^save$/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /refresh ai|ai review/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /apply as review note/i })).toBeInTheDocument();
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /toggle comments/i }));
+    expect(screen.getByLabelText(/add comment/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^post$/i })).toBeInTheDocument();
+  });
+
+  test("syncs current_user_role from project members into ActiveProjectContext without a redundant getProject call", async () => {
+    function ActiveRoleProbe() {
+      const { activeProject } = useActiveProject();
+      return <span data-testid="active-role-probe">{activeProject?.current_user_role ?? "none"}</span>;
+    }
+
+    fetch.mockImplementation((input) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/compare-runs/55")) {
+        return Promise.resolve(jsonResponse(buildCompareRunPayload()));
+      }
+      if (url.endsWith("/api/v1/compare-runs/55/change-items")) {
+        return Promise.resolve(jsonResponse(buildQueuePayload()));
+      }
+      if (url.endsWith("/api/v1/change-items/900")) {
+        return Promise.resolve(jsonResponse(buildChangeItemDetailPayload()));
+      }
+      if (url.endsWith("/api/v1/projects/1/members")) {
+        return Promise.resolve(
+          jsonResponse({
+            data: [
+              {
+                id: 1,
+                project_id: 1,
+                user_id: 1,
+                role: "viewer",
+                joined_at: "2026-03-26T08:00:00Z",
+                user_display_name: "Redline Tester",
+                user_email: "reviewer@example.com"
+              }
+            ]
+          })
+        );
+      }
+      if (url.includes("/api/v1/auth/my-invitations")) {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url}`));
+    });
+
+    render(
+      <AuthProvider initialSession={session}>
+        <ActiveProjectProvider>
+          <ActiveRoleProbe />
+          <MemoryRouter initialEntries={["/compare-runs/55/review"]}>
+            <Routes>
+              <Route element={<ReviewPanelPage />} path="/compare-runs/:compareRunId/review" />
+            </Routes>
+          </MemoryRouter>
+        </ActiveProjectProvider>
+      </AuthProvider>
+    );
+
+    expect(await screen.findByRole("note")).toHaveTextContent(/you have viewer access to this project/i);
+    await waitFor(() => {
+      expect(screen.getByTestId("active-role-probe")).toHaveTextContent("viewer");
+    });
+    const projectGetCalls = fetch.mock.calls.filter(([url]) => String(url).endsWith("/api/v1/projects/1"));
+    expect(projectGetCalls).toEqual([]);
   });
 });

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import {
   Activity, ArrowLeft, ArrowRight, Bot, CheckCircle2, CircleDashed,
@@ -10,6 +10,8 @@ import { diffWords } from "diff";
 
 import { useAuth } from "../auth/AuthContext";
 import { useOptionalActiveProject } from "../context/ActiveProjectContext";
+import { useProjectRole } from "../hooks/useProjectRole";
+import { canReviewProject } from "../lib/projectRoles";
 import {
   ApiError, exportCompareRunDocx, generateCompareRunAiSummaryDraft,
   getCompareRun, listCompareRunChangeItems
@@ -63,20 +65,40 @@ export function SummaryExportPage() {
   const [editableText, setEditableText] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
   const [isExportingDocx, setIsExportingDocx] = useState(false);
+  const compareRunIdRef = useRef(compareRunId);
+  compareRunIdRef.current = compareRunId;
+
+  const projectRole = useProjectRole(compareRun?.document?.project_id);
+  const canReview = !projectRole || canReviewProject(projectRole);
 
   const handleGenerateSummary = async () => {
+    if (!canReview) return;
     if (!hasValidCompareRunId) {
       setError("Invalid comparison run ID format.");
       return;
     }
+    const requestCompareRunId = compareRunId;
     setIsGenerating(true); setError("");
     try {
       const payload = await generateCompareRunAiSummaryDraft(token, compareRunId);
+      if (compareRunIdRef.current !== requestCompareRunId) return;
       setAiDraft(payload); setEditableText(payload.summary_text || "");
     }
-    catch (e) { if (e instanceof ApiError && e.status === 401) { logout(); return; } setError(e.message); }
-    finally { setIsGenerating(false); }
+    catch (e) {
+      if (compareRunIdRef.current !== requestCompareRunId) return;
+      if (e instanceof ApiError && e.status === 401) { logout(); return; }
+      setError(e.message);
+    }
+    finally {
+      if (compareRunIdRef.current === requestCompareRunId) setIsGenerating(false);
+    }
   };
+
+  useEffect(() => {
+    setEditableText("");
+    setAiDraft(null);
+    setIsGenerating(false);
+  }, [compareRunId]);
 
   useEffect(() => {
     let ok = true;
@@ -224,6 +246,15 @@ export function SummaryExportPage() {
 
       {/* ── ERROR ────────────────────────────────────────────────── */}
       {error && <div style={{ flexShrink: 0, padding: "8px 20px", background: "#FFF1F0", borderBottom: "1px solid #F6465D33", fontSize: "12px", color: "#C03050" }}>⚠ {error}</div>}
+      {!canReview && (
+        <p
+          role="note"
+          style={{ flexShrink: 0, margin: 0, padding: "8px 20px", fontSize: "12px", color: "#474D57", background: "#F5F5F5", borderBottom: "1px solid #E6E8EA" }}
+        >
+          You have <strong>{projectRole || "viewer"}</strong> access to this project. Only reviewers, editors, admins, and owners can
+          generate AI summary drafts.
+        </p>
+      )}
 
       {/* ── MAIN 3-PANEL ─────────────────────────────────────────── */}
       <div style={{ flex: 1, display: "flex", overflow: "hidden", padding: "14px", gap: "12px" }}>
@@ -302,10 +333,12 @@ export function SummaryExportPage() {
                   </span>
                 )}
               </div>
-              <button type="button" disabled={!hasValidCompareRunId || isGenerating} onClick={handleGenerateSummary}
-                style={{ display: "flex", alignItems: "center", gap: "5px", padding: "5px 12px", borderRadius: "7px", background: hasSummaryDraft ? "#F4F5F7" : "#F0B90B", color: hasSummaryDraft ? "#474D57" : "#1E2026", border: hasSummaryDraft ? "1px solid #E6E8EA" : "none", fontSize: "11px", fontWeight: 700, cursor: !hasValidCompareRunId || isGenerating ? "not-allowed" : "pointer", opacity: !hasValidCompareRunId || isGenerating ? .6 : 1, transition: "all 150ms", flexShrink: 0 }}>
-                {isGenerating ? <><div className="se-spinner" style={{ borderTopColor: hasSummaryDraft ? "#474D57" : "#1E2026" }} /> Generating…</> : <><Sparkles size={12} /> {hasSummaryDraft ? "Regenerate" : "Generate Summary"}</>}
-              </button>
+              {canReview && (
+                <button type="button" disabled={!hasValidCompareRunId || isGenerating} onClick={handleGenerateSummary}
+                  style={{ display: "flex", alignItems: "center", gap: "5px", padding: "5px 12px", borderRadius: "7px", background: hasSummaryDraft ? "#F4F5F7" : "#F0B90B", color: hasSummaryDraft ? "#474D57" : "#1E2026", border: hasSummaryDraft ? "1px solid #E6E8EA" : "none", fontSize: "11px", fontWeight: 700, cursor: !hasValidCompareRunId || isGenerating ? "not-allowed" : "pointer", opacity: !hasValidCompareRunId || isGenerating ? .6 : 1, transition: "all 150ms", flexShrink: 0 }}>
+                  {isGenerating ? <><div className="se-spinner" style={{ borderTopColor: hasSummaryDraft ? "#474D57" : "#1E2026" }} /> Generating…</> : <><Sparkles size={12} /> {hasSummaryDraft ? "Regenerate" : "Generate Summary"}</>}
+                </button>
+              )}
             </div>
 
             <div style={{ flex: 1, overflowY: "auto", padding: "16px" }}>
@@ -322,10 +355,12 @@ export function SummaryExportPage() {
                       Click <strong>Generate Summary</strong> to create an AI-powered executive summary of all changes.
                     </p>
                   </div>
-                  <button type="button" disabled={!hasValidCompareRunId || isGenerating} onClick={handleGenerateSummary}
-                    style={{ display: "flex", alignItems: "center", gap: "6px", padding: "9px 24px", borderRadius: "8px", background: "#F0B90B", color: "#1E2026", border: "none", fontSize: "13px", fontWeight: 700, cursor: !hasValidCompareRunId || isGenerating ? "not-allowed" : "pointer", opacity: !hasValidCompareRunId || isGenerating ? .5 : 1, boxShadow: "0 2px 10px rgba(240,185,11,0.3)", transition: "all 150ms" }}>
-                    {isGenerating ? <><div className="se-spinner" /> Generating…</> : <><Sparkles size={14} /> Generate Summary</>}
-                  </button>
+                  {canReview && (
+                    <button type="button" disabled={!hasValidCompareRunId || isGenerating} onClick={handleGenerateSummary}
+                      style={{ display: "flex", alignItems: "center", gap: "6px", padding: "9px 24px", borderRadius: "8px", background: "#F0B90B", color: "#1E2026", border: "none", fontSize: "13px", fontWeight: 700, cursor: !hasValidCompareRunId || isGenerating ? "not-allowed" : "pointer", opacity: !hasValidCompareRunId || isGenerating ? .5 : 1, boxShadow: "0 2px 10px rgba(240,185,11,0.3)", transition: "all 150ms" }}>
+                      {isGenerating ? <><div className="se-spinner" /> Generating…</> : <><Sparkles size={14} /> Generate Summary</>}
+                    </button>
+                  )}
                 </div>
               )}
             </div>

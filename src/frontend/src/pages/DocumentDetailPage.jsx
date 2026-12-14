@@ -5,6 +5,8 @@ import { encodeId, decodeId } from "../lib/idCodec";
 
 import { useAuth } from "../auth/AuthContext";
 import { useOptionalActiveProject } from "../context/ActiveProjectContext";
+import { useProjectRole } from "../hooks/useProjectRole";
+import { canEditProjectContent } from "../lib/projectRoles";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 // Standalone layout — no ScreenFrame/WorkspaceDrawer needed
 import {
@@ -244,6 +246,7 @@ export function DocumentDetailPage() {
 
   async function handleCompareSubmit(event) {
     event.preventDefault(); setCompareError("");
+    if (!canEditContent) return;
     if (!hasValidDocumentId) { setCompareError("Invalid document ID format."); return; }
     if (!sourceVersionId || !targetVersionId) { setCompareError("Choose both source and target versions."); return; }
     if (sourceVersionId === targetVersionId) { setCompareError("Source and target must be different."); return; }
@@ -257,6 +260,8 @@ export function DocumentDetailPage() {
     finally { setIsCreatingCompare(false); }
   }
 
+  const projectRole = useProjectRole(document?.project_id);
+  const canEditContent = !projectRole || canEditProjectContent(projectRole);
   const parsedVersions = versions.filter(hasParsedStatus);
   const compareReadyVersions = versions.filter(isCompareReadyVersion);
   const compareReady = compareReadyVersions.length >= 2;
@@ -281,12 +286,25 @@ export function DocumentDetailPage() {
             <h1 className="text-[28px] font-medium text-[#1E2026] mb-1" style={{ lineHeight: "1.00" }}>{document?.title ?? "Document Workspace"}</h1>
             <p className="text-[14px] font-medium text-[#848E9C] mt-2" style={{ lineHeight: "1.43" }}>Version inventory for parser truth, compare, and review workflows.</p>
           </div>
-          <div className="flex items-center gap-3 shrink-0 mt-2">
-            <button className="flex items-center gap-2 px-4 py-2 bg-white border border-[#E6E8EA] text-[#1E2026] font-semibold text-[13px] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed" disabled={!hasValidDocumentId} style={{ borderRadius: "6px", transition: "all 200ms ease" }} onClick={openDocumentModal} type="button">
-              <Pencil size={14} /> Edit Metadata
-            </button>
-          </div>
+          {canEditContent && (
+            <div className="flex items-center gap-3 shrink-0 mt-2">
+              <button className="flex items-center gap-2 px-4 py-2 bg-white border border-[#E6E8EA] text-[#1E2026] font-semibold text-[13px] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed" disabled={!hasValidDocumentId} style={{ borderRadius: "6px", transition: "all 200ms ease" }} onClick={openDocumentModal} type="button">
+                <Pencil size={14} /> Edit Metadata
+              </button>
+            </div>
+          )}
         </div>
+
+        {!canEditContent && (
+          <p
+            className="mb-5 px-4 py-3 text-[13px] text-[#474D57] bg-[#F5F5F5] border border-[#E6E8EA]"
+            role="note"
+            style={{ borderRadius: "10px" }}
+          >
+            You have <strong>{projectRole || "viewer"}</strong> access to this project. Only editors, admins, and owners can
+            edit document metadata, manage versions, or launch compare runs.
+          </p>
+        )}
 
         {/* Stats */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-8">
@@ -312,7 +330,9 @@ export function DocumentDetailPage() {
                 ? <span className="px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider bg-[#FFF8E1] border border-[#FFE082] text-[#FF8F00]" style={{ borderRadius: "4px" }}>Compare ready</span>
                 : <span className="px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider bg-[#F5F5F5] border border-[#E6E8EA] text-[#848E9C]" style={{ borderRadius: "4px" }}>Compare locked</span>}
             </div>
-            <button className={pillBtnCls} disabled={!hasValidDocumentId} style={pillBtnStyle} onClick={openUploadModal} type="button"><UploadCloud size={16} /> Upload Version</button>
+            {canEditContent && (
+              <button className={pillBtnCls} disabled={!hasValidDocumentId} style={pillBtnStyle} onClick={openUploadModal} type="button"><UploadCloud size={16} /> Upload Version</button>
+            )}
           </div>
 
           {isLoading ? (
@@ -345,8 +365,12 @@ export function DocumentDetailPage() {
                       <td className="py-3 px-3 last:pr-0">
                         <div className="flex items-center gap-1">
                           <button aria-label={`Open Parser Workspace for ${version.version_label}`} className="p-1.5 text-[#848E9C] hover:text-[#1E2026] hover:bg-[#F5F5F5] border-none bg-transparent cursor-pointer" style={{ borderRadius: "6px", transition: "all 200ms" }} onClick={() => navigate(`/documents/${encodeId(document?.id ?? documentId)}/parser?version=${encodeId(version.id)}`)} title="Parser" type="button"><FileText size={14} /></button>
-                          <button aria-label="Edit" className="p-1.5 text-[#848E9C] hover:text-[#1E2026] hover:bg-[#F5F5F5] border-none bg-transparent cursor-pointer" style={{ borderRadius: "6px", transition: "all 200ms" }} onClick={() => beginVersionEdit(version)} title="Edit" type="button"><Pencil size={14} /></button>
-                          <button aria-label="Delete" className="p-1.5 text-[#848E9C] hover:text-[#F6465D] hover:bg-[#FEECEE] border-none bg-transparent cursor-pointer" style={{ borderRadius: "6px", transition: "all 200ms" }} onClick={() => setDeleteVersionTarget(version)} title="Delete" type="button"><Trash2 size={14} /></button>
+                          {canEditContent && (
+                            <button aria-label="Edit" className="p-1.5 text-[#848E9C] hover:text-[#1E2026] hover:bg-[#F5F5F5] border-none bg-transparent cursor-pointer" style={{ borderRadius: "6px", transition: "all 200ms" }} onClick={() => beginVersionEdit(version)} title="Edit" type="button"><Pencil size={14} /></button>
+                          )}
+                          {canEditContent && (
+                            <button aria-label="Delete" className="p-1.5 text-[#848E9C] hover:text-[#F6465D] hover:bg-[#FEECEE] border-none bg-transparent cursor-pointer" style={{ borderRadius: "6px", transition: "all 200ms" }} onClick={() => setDeleteVersionTarget(version)} title="Delete" type="button"><Trash2 size={14} /></button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -359,7 +383,9 @@ export function DocumentDetailPage() {
               <UploadCloud size={32} className="text-[#848E9C] mb-3" />
               <p className="text-[16px] font-semibold text-[#1E2026] mb-1">No versions uploaded yet</p>
               <p className="text-[14px] font-medium text-[#848E9C] mb-4">Upload your first DOCX or PDF file to start managing versions.</p>
-              <button className={pillBtnCls} disabled={!hasValidDocumentId} style={pillBtnStyle} onClick={openUploadModal} type="button"><UploadCloud size={16} /> Upload First Version</button>
+              {canEditContent && (
+                <button className={pillBtnCls} disabled={!hasValidDocumentId} style={pillBtnStyle} onClick={openUploadModal} type="button"><UploadCloud size={16} /> Upload First Version</button>
+              )}
             </div>
           )}
         </Card>
@@ -384,7 +410,9 @@ export function DocumentDetailPage() {
                     {compareReadyVersions.map(v => <option key={`t-${v.id}`} value={String(v.id)}>{v.version_label}</option>)}
                   </select>
                 </div>
-                <button className={pillBtnCls} style={pillBtnStyle} disabled={isCreatingCompare} type="submit">{isCreatingCompare ? "Creating..." : <><Play size={16} /> Launch Compare</>}</button>
+                {canEditContent && (
+                  <button className={pillBtnCls} style={pillBtnStyle} disabled={isCreatingCompare} type="submit">{isCreatingCompare ? "Creating..." : <><Play size={16} /> Launch Compare</>}</button>
+                )}
                 {compareError && <div className="w-full text-[#F6465D] text-[13px] font-semibold mt-2">{compareError}</div>}
               </form>
             ) : (

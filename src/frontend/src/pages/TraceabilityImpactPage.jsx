@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import {
   Activity,
@@ -20,6 +20,8 @@ import { diffWords } from "diff";
 
 import { useAuth } from "../auth/AuthContext";
 import { useOptionalActiveProject } from "../context/ActiveProjectContext";
+import { useProjectRole } from "../hooks/useProjectRole";
+import { canEditProjectContent } from "../lib/projectRoles";
 import {
   acceptTraceabilitySuggestion,
   ApiError,
@@ -66,11 +68,22 @@ export function TraceabilityImpactPage() {
   const [isSuggesting, setIsSuggesting] = useState(false);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [acceptingReqId, setAcceptingReqId] = useState(null);
+  const activeChangeIdRef = useRef(null);
+  activeChangeIdRef.current = changeItem?.id ?? null;
+
+  useEffect(() => {
+    setAiSuggestions([]);
+    setShowSuggestions(false);
+    setAcceptingReqId(null);
+  }, [changeItem?.id]);
 
   useEffect(() => {
     let isCurrent = true;
     async function loadImpactWorkspace() {
       setIsLoading(true); setError("");
+      setAiSuggestions([]);
+      setShowSuggestions(false);
+      setAcceptingReqId(null);
       if (!Number.isInteger(compareRunId) || compareRunId <= 0) {
         setIsLoading(false);
         setError("Invalid comparison run ID format.");
@@ -142,9 +155,11 @@ export function TraceabilityImpactPage() {
 
   const handleSuggestLinks = async () => {
     if (!changeItem) return;
+    const targetChangeId = changeItem.id;
     setIsSuggesting(true); setError(""); setShowSuggestions(true);
     try {
-      const result = await suggestTraceabilityLinks(token, changeItem.id);
+      const result = await suggestTraceabilityLinks(token, targetChangeId);
+      if (activeChangeIdRef.current !== targetChangeId) return;
       // Filter out already-linked requirements
       const alreadyLinked = new Set((changeItem.linked_requirements ?? []).map(r => r.requirement_id));
       const fresh = (result.suggestions ?? []).filter(s => !alreadyLinked.has(s.requirement_id));
@@ -152,10 +167,13 @@ export function TraceabilityImpactPage() {
       if (fresh.length === 0 && !result.error_message) setError("AI found no new obligation matches above 30% confidence.");
       if (result.error_message) setError(`AI error: ${result.error_message}`);
     } catch (e) {
+      if (activeChangeIdRef.current !== targetChangeId) return;
       const didLogout = handleMutationError(e, "Unable to suggest links right now. Please try again.");
       if (!didLogout) setShowSuggestions(false);
     }
-    finally { setIsSuggesting(false); }
+    finally {
+      if (activeChangeIdRef.current === targetChangeId) setIsSuggesting(false);
+    }
   };
 
   const handleAcceptSuggestion = async (suggestion) => {
@@ -201,6 +219,8 @@ export function TraceabilityImpactPage() {
     finally { setMappingDeletingKey(null); }
   };
 
+  const projectRole = useProjectRole(compareRun?.document?.project_id);
+  const canEditContent = !projectRole || canEditProjectContent(projectRole);
   const comparePath = buildCompareRunPath(compareRunId, "", changeItem?.id);
   const summaryPath = buildCompareRunPath(compareRunId, "/summary", changeItem?.id);
   const linkedReqs = (changeItem?.linked_requirements ?? []);
@@ -316,6 +336,16 @@ export function TraceabilityImpactPage() {
       {/* ── ERROR / FEEDBACK — Toast notifications ────────────── */}
       {error && <Toast message={error} type="error" onClose={() => setError("")} />}
 
+      {!canEditContent && (
+        <p
+          role="note"
+          style={{ flexShrink: 0, margin: 0, padding: "8px 20px", fontSize: "12px", color: "#474D57", background: "#F5F5F5", borderBottom: "1px solid #E6E8EA" }}
+        >
+          You have <strong>{projectRole || "viewer"}</strong> access to this project. Only editors, admins, and owners can
+          link obligations or manage compliance check mappings.
+        </p>
+      )}
+
       {/* ── MAIN 3-PANEL ─────────────────────────────────────── */}
       <div style={{ flex: 1, display: "flex", overflow: "hidden", padding: "16px", gap: "12px" }}>
 
@@ -402,7 +432,7 @@ export function TraceabilityImpactPage() {
               <span style={{ fontSize: "10px", fontWeight: 700, padding: "2px 9px", borderRadius: "20px", background: "#FFF8E6", color: "#B07D0A", border: "1px solid #F0B90B44" }}>{linkedRequirementCount} obligations</span>
               <ArrowRight size={12} style={{ color: "#C0C6CF" }} />
               <span style={{ fontSize: "10px", fontWeight: 700, padding: "2px 9px", borderRadius: "20px", background: "#EFF6FF", color: "#0369A1", border: "1px solid #1EAEDB44" }}>{impactedTestCount} checks</span>
-              {changeItem && (
+              {canEditContent && changeItem && (
                 <button
                   type="button"
                   onClick={handleSuggestLinks}
@@ -419,7 +449,7 @@ export function TraceabilityImpactPage() {
           </div>
 
           {/* AI Suggestion Panel */}
-          {showSuggestions && (
+          {canEditContent && showSuggestions && (
             <div style={{ flexShrink: 0, borderBottom: "1px solid #E6E8EA", borderLeft: "3px solid #F0B90B", background: "#FAFAFA", padding: "12px 16px", animation: "tiFade 220ms ease-out both" }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "10px" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
@@ -518,15 +548,17 @@ export function TraceabilityImpactPage() {
                         </div>
                       )}
                     </div>
-                    <button type="button" className="ti-del-btn"
-                      aria-label={`Unlink ${req.requirement_code}`}
-                      disabled={unlinkingId === req.requirement_id}
-                      onClick={() => handleUnlinkRequirement(req.requirement_id)}
-                      title={`Unlink ${req.requirement_code}`}>
-                      {unlinkingId === req.requirement_id
-                        ? <div style={{ width: "11px", height: "11px", borderRadius: "50%", border: "2px solid #E6E8EA", borderTopColor: "#F6465D", animation: "tiSpin 0.8s linear infinite" }} />
-                        : <Trash2 size={12} />}
-                    </button>
+                    {canEditContent && (
+                      <button type="button" className="ti-del-btn"
+                        aria-label={`Unlink ${req.requirement_code}`}
+                        disabled={unlinkingId === req.requirement_id}
+                        onClick={() => handleUnlinkRequirement(req.requirement_id)}
+                        title={`Unlink ${req.requirement_code}`}>
+                        {unlinkingId === req.requirement_id
+                          ? <div style={{ width: "11px", height: "11px", borderRadius: "50%", border: "2px solid #E6E8EA", borderTopColor: "#F6465D", animation: "tiSpin 0.8s linear infinite" }} />
+                          : <Trash2 size={12} />}
+                      </button>
+                    )}
                   </div>
                 )) : (
                   <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "12px", padding: "32px 24px", border: "1px dashed #E6E8EA", borderRadius: "10px", background: "#FAFAFA" }}>
@@ -588,71 +620,75 @@ export function TraceabilityImpactPage() {
         <div style={{ width: "360px", flexShrink: 0, display: "flex", flexDirection: "column", gap: "12px", overflowY: "auto" }}>
 
           {/* Link Obligation card */}
-          <div className="ti-card" style={{ flexShrink: 0, padding: "14px" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "7px", marginBottom: "12px" }}>
-              <LinkIcon size={13} style={{ color: "#F0B90B" }} />
-              <span style={{ fontSize: "11px", fontWeight: 700, color: "#1E2026" }}>Link Obligation</span>
-            </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-              <div>
-                <div className="ti-label" style={{ marginBottom: "4px", display: "flex", alignItems: "center", gap: "4px" }}><Database size={9} /> Obligation</div>
-                <select className="ti-select" aria-label="Obligation to link" value={selectedReqId} onChange={e => setSelectedReqId(e.target.value)}>
-                  <option value="">{isLoading ? "Loading…" : availableReqs.length ? "Select an Obligation" : "All obligations linked"}</option>
-                  {availableReqs.map(req => (
-                    <option key={req.id} value={req.id}>{req.requirement_code}: {req.title}</option>
-                  ))}
-                </select>
+          {canEditContent && (
+            <div className="ti-card" style={{ flexShrink: 0, padding: "14px" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "7px", marginBottom: "12px" }}>
+                <LinkIcon size={13} style={{ color: "#F0B90B" }} />
+                <span style={{ fontSize: "11px", fontWeight: 700, color: "#1E2026" }}>Link Obligation</span>
               </div>
-              <button type="button" className="ti-btn-primary" style={{ width: "100%" }}
-                disabled={!selectedReqId || isLinking || isLoading}
-                onClick={handleLinkRequirement}>
-                {isLinking
-                  ? <><div style={{ width: "11px", height: "11px", borderRadius: "50%", border: "2px solid rgba(30,32,38,0.2)", borderTopColor: "#1E2026", animation: "tiSpin 0.8s linear infinite" }} /> Linking…</>
-                  : <><LinkIcon size={13} /> Link Obligation</>}
-              </button>
+              <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                <div>
+                  <div className="ti-label" style={{ marginBottom: "4px", display: "flex", alignItems: "center", gap: "4px" }}><Database size={9} /> Obligation</div>
+                  <select className="ti-select" aria-label="Obligation to link" value={selectedReqId} onChange={e => setSelectedReqId(e.target.value)}>
+                    <option value="">{isLoading ? "Loading…" : availableReqs.length ? "Select an Obligation" : "All obligations linked"}</option>
+                    {availableReqs.map(req => (
+                      <option key={req.id} value={req.id}>{req.requirement_code}: {req.title}</option>
+                    ))}
+                  </select>
+                </div>
+                <button type="button" className="ti-btn-primary" style={{ width: "100%" }}
+                  disabled={!selectedReqId || isLinking || isLoading}
+                  onClick={handleLinkRequirement}>
+                  {isLinking
+                    ? <><div style={{ width: "11px", height: "11px", borderRadius: "50%", border: "2px solid rgba(30,32,38,0.2)", borderTopColor: "#1E2026", animation: "tiSpin 0.8s linear infinite" }} /> Linking…</>
+                    : <><LinkIcon size={13} /> Link Obligation</>}
+                </button>
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Mapping Console card */}
-          <div className="ti-card" style={{ flexShrink: 0, padding: "14px" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "7px", marginBottom: "12px" }}>
-              <GitCommit size={13} style={{ color: "#1EAEDB" }} />
-              <h2 style={{ fontSize: "11px", fontWeight: 700, color: "#1E2026", margin: 0 }}>Mapping Console</h2>
-            </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-              <div>
-                <div className="ti-label" style={{ marginBottom: "4px", display: "flex", alignItems: "center", gap: "4px" }}><Database size={9} /> Linked Obligation</div>
-                <select className="ti-select" value={selectedMappingReqId}
-                  aria-label="Linked obligation for mapping"
-                  onChange={e => { setSelectedMappingReqId(e.target.value); setSelectedMappingTcId(""); }}>
-                  <option value="">Select Obligation</option>
-                  {linkedReqs.map(req => (
-                    <option key={req.requirement_id} value={req.requirement_id}>{req.requirement_code}: {req.title}</option>
-                  ))}
-                </select>
+          {canEditContent && (
+            <div className="ti-card" style={{ flexShrink: 0, padding: "14px" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "7px", marginBottom: "12px" }}>
+                <GitCommit size={13} style={{ color: "#1EAEDB" }} />
+                <h2 style={{ fontSize: "11px", fontWeight: 700, color: "#1E2026", margin: 0 }}>Mapping Console</h2>
               </div>
-              <div>
-                <div className="ti-label" style={{ marginBottom: "4px", display: "flex", alignItems: "center", gap: "4px" }}><TestTubeDiagonal size={9} /> Compliance Check</div>
-                <select className="ti-select" value={selectedMappingTcId}
-                  aria-label="Compliance check to map"
-                  disabled={!selectedMappingReqId}
-                  onChange={e => setSelectedMappingTcId(e.target.value)}>
-                  <option value="">{selectedMappingReqId ? "Select a Check" : "Select obligation first"}</option>
-                  {projectTestCases.map(tc => {
-                    const mapped = selectedRequirementMappedTestIds.has(tc.id);
-                    return <option key={tc.id} value={tc.id} disabled={mapped}>{tc.test_case_code}: {tc.title}{mapped ? " (Mapped)" : ""}</option>;
-                  })}
-                </select>
+              <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                <div>
+                  <div className="ti-label" style={{ marginBottom: "4px", display: "flex", alignItems: "center", gap: "4px" }}><Database size={9} /> Linked Obligation</div>
+                  <select className="ti-select" value={selectedMappingReqId}
+                    aria-label="Linked obligation for mapping"
+                    onChange={e => { setSelectedMappingReqId(e.target.value); setSelectedMappingTcId(""); }}>
+                    <option value="">Select Obligation</option>
+                    {linkedReqs.map(req => (
+                      <option key={req.requirement_id} value={req.requirement_id}>{req.requirement_code}: {req.title}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <div className="ti-label" style={{ marginBottom: "4px", display: "flex", alignItems: "center", gap: "4px" }}><TestTubeDiagonal size={9} /> Compliance Check</div>
+                  <select className="ti-select" value={selectedMappingTcId}
+                    aria-label="Compliance check to map"
+                    disabled={!selectedMappingReqId}
+                    onChange={e => setSelectedMappingTcId(e.target.value)}>
+                    <option value="">{selectedMappingReqId ? "Select a Check" : "Select obligation first"}</option>
+                    {projectTestCases.map(tc => {
+                      const mapped = selectedRequirementMappedTestIds.has(tc.id);
+                      return <option key={tc.id} value={tc.id} disabled={mapped}>{tc.test_case_code}: {tc.title}{mapped ? " (Mapped)" : ""}</option>;
+                    })}
+                  </select>
+                </div>
+                <button type="button" className="ti-btn-primary" style={{ width: "100%" }}
+                  disabled={!selectedMappingReqId || !selectedMappingTcId || !selectedRequirement || isMappingCreating}
+                  onClick={handleCreateMapping}>
+                  {isMappingCreating
+                    ? <><div style={{ width: "11px", height: "11px", borderRadius: "50%", border: "2px solid rgba(30,32,38,0.2)", borderTopColor: "#1E2026", animation: "tiSpin 0.8s linear infinite" }} /> Mapping…</>
+                    : <><TestTubeDiagonal size={13} /> Create Mapping</>}
+                </button>
               </div>
-              <button type="button" className="ti-btn-primary" style={{ width: "100%" }}
-                disabled={!selectedMappingReqId || !selectedMappingTcId || !selectedRequirement || isMappingCreating}
-                onClick={handleCreateMapping}>
-                {isMappingCreating
-                  ? <><div style={{ width: "11px", height: "11px", borderRadius: "50%", border: "2px solid rgba(30,32,38,0.2)", borderTopColor: "#1E2026", animation: "tiSpin 0.8s linear infinite" }} /> Mapping…</>
-                  : <><TestTubeDiagonal size={13} /> Create Mapping</>}
-              </button>
             </div>
-          </div>
+          )}
 
           {/* Active Mappings card */}
           <div className="ti-card" style={{ flex: 1, minHeight: "100px", padding: "14px", display: "flex", flexDirection: "column" }}>
@@ -685,15 +721,17 @@ export function TraceabilityImpactPage() {
                                 <span style={{ fontSize: "10px", fontWeight: 700, color: "#1EAEDB", marginRight: "4px" }}>{tc.test_case_code}</span>
                                 <span style={{ fontSize: "10px", color: "#474D57", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{tc.title}</span>
                               </div>
-                              <button type="button" className="ti-del-btn"
-                                aria-label={`Delete mapping ${req.requirement_code} ${tc.test_case_code}`}
-                                disabled={mappingDeletingKey === key}
-                                onClick={() => handleDeleteMapping(req.requirement_id, tc.test_case_id)}
-                                title={`Delete mapping ${req.requirement_code} ${tc.test_case_code}`}>
-                                {mappingDeletingKey === key
-                                  ? <div style={{ width: "10px", height: "10px", borderRadius: "50%", border: "1.5px solid #E6E8EA", borderTopColor: "#F6465D", animation: "tiSpin 0.8s linear infinite" }} />
-                                  : <Trash2 size={11} />}
-                              </button>
+                              {canEditContent && (
+                                <button type="button" className="ti-del-btn"
+                                  aria-label={`Delete mapping ${req.requirement_code} ${tc.test_case_code}`}
+                                  disabled={mappingDeletingKey === key}
+                                  onClick={() => handleDeleteMapping(req.requirement_id, tc.test_case_id)}
+                                  title={`Delete mapping ${req.requirement_code} ${tc.test_case_code}`}>
+                                  {mappingDeletingKey === key
+                                    ? <div style={{ width: "10px", height: "10px", borderRadius: "50%", border: "1.5px solid #E6E8EA", borderTopColor: "#F6465D", animation: "tiSpin 0.8s linear infinite" }} />
+                                    : <Trash2 size={11} />}
+                                </button>
+                              )}
                             </div>
                           );
                         })}

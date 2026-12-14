@@ -1184,4 +1184,79 @@ describe("ParserWorkspacePage", () => {
     );
     expect(String(secondWorkspaceCall?.[0])).toMatch(/\/api\/v1\/documents\/10\/parser-workspace$/);
   });
+
+  function mockParserRoleWorkspace(role) {
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/projects/1")) {
+        return Promise.resolve(
+          jsonResponse({ data: { id: 1, name: "Alpha Project", current_user_role: role } })
+        );
+      }
+      if (url.includes("/api/v1/documents/10/parser-workspace")) {
+        return Promise.resolve(jsonResponse(buildParsedWorkspacePayload()));
+      }
+      if (url.endsWith("/api/v1/document-versions/101/parser-surfaces/401")) {
+        return Promise.resolve(jsonResponse(buildBodySurfacePayload()));
+      }
+      if (url.endsWith("/api/v1/document-versions/101/requirement-candidates")) {
+        return Promise.resolve(
+          jsonResponse({
+            data: {
+              summary: { total: 1, pending: 1, accepted: 0, rejected: 0 },
+              candidates: [
+                {
+                  id: 501,
+                  requirement_code: "OBL-001",
+                  title: "Maintain confidentiality",
+                  description: "Keep data private.",
+                  source_section: "Section 1",
+                  source_block_key: "blk-1",
+                  confidence: 0.9,
+                  status: "pending",
+                  rejection_reason: null
+                }
+              ],
+              provider_used: "gemini",
+              fallback_used: false,
+              error_message: null
+            }
+          })
+        );
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url} ${init.method || "GET"}`));
+    });
+  }
+
+  test("hides parse and AI candidate mutation buttons from viewers and shows a role notice", async () => {
+    mockParserRoleWorkspace("viewer");
+
+    renderParserWorkspace();
+
+    expect(await screen.findByText("OBL-001")).toBeInTheDocument();
+    expect(await screen.findByRole("note")).toHaveTextContent(/you have viewer access to this project/i);
+    expect(screen.queryByRole("button", { name: /re-parse v1\.0/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /extract obligations with ai/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /confirm obl-001/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /reject obl-001/i })).not.toBeInTheDocument();
+  });
+
+  test("shows parse and AI candidate mutation buttons for editors without a role notice", async () => {
+    mockParserRoleWorkspace("editor");
+
+    renderParserWorkspace();
+
+    expect(await screen.findByText("OBL-001")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(fetch).toHaveBeenCalledWith(
+        expect.stringContaining("/api/v1/projects/1"),
+        expect.anything()
+      );
+    });
+    expect(screen.getByRole("button", { name: /re-parse v1\.0/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /extract obligations with ai/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /confirm obl-001/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /reject obl-001/i })).toBeInTheDocument();
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
 });

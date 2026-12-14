@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { AuthProvider } from "../auth/AuthContext";
@@ -446,5 +446,150 @@ describe("SummaryExportPage", () => {
     await waitFor(() => {
       expect(screen.getByTestId("active-project-probe")).toHaveTextContent("14:Project #14");
     });
+  });
+
+  test("resets editableText and AI draft metadata when switching compareRunId", async () => {
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+
+      if (url.endsWith("/api/v1/compare-runs/55") && method === "GET") {
+        return Promise.resolve(
+          jsonResponse({
+            data: {
+              id: 55,
+              compare_version: "v1",
+              compare_status: "completed",
+              document: { id: 10, project_id: 1, title: "Contract A" },
+              source_version: { id: 101, document_id: 10, version_label: "v1.0", parse_status: "parsed", active_parse_run_id: 301 },
+              target_version: { id: 102, document_id: 10, version_label: "v1.1", parse_status: "parsed", active_parse_run_id: 302 },
+              summary: { total_changes: 1, added: 0, removed: 0, modified: 1 },
+              selected_change_item_id: 900
+            }
+          })
+        );
+      }
+      if (url.endsWith("/api/v1/compare-runs/56") && method === "GET") {
+        return Promise.resolve(
+          jsonResponse({
+            data: {
+              id: 56,
+              compare_version: "v1",
+              compare_status: "completed",
+              document: { id: 20, project_id: 2, title: "Contract B" },
+              source_version: { id: 201, document_id: 20, version_label: "v2.0", parse_status: "parsed", active_parse_run_id: 401 },
+              target_version: { id: 202, document_id: 20, version_label: "v2.1", parse_status: "parsed", active_parse_run_id: 402 },
+              summary: { total_changes: 0, added: 0, removed: 0, modified: 0 },
+              selected_change_item_id: null
+            }
+          })
+        );
+      }
+      if (url.endsWith("/api/v1/compare-runs/55/change-items") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      if (url.endsWith("/api/v1/compare-runs/56/change-items") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      if (url.endsWith("/api/v1/compare-runs/55/ai-summary-drafts/generate") && method === "POST") {
+        return Promise.resolve(
+          jsonResponse({
+            data: {
+              summary_text: "Confidential summary for Contract A.",
+              provider_used: "gemini"
+            }
+          })
+        );
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url} ${method}`));
+    });
+
+    function SwitchRunButton() {
+      const navigate = useNavigate();
+      return (
+        <button type="button" onClick={() => navigate("/compare-runs/56/summary")}>
+          Switch to Run 56
+        </button>
+      );
+    }
+
+    render(
+      <AuthProvider initialSession={session}>
+        <MemoryRouter initialEntries={["/compare-runs/55/summary"]}>
+          <SwitchRunButton />
+          <Routes>
+            <Route element={<SummaryExportPage />} path="/compare-runs/:compareRunId/summary" />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>
+    );
+
+    fireEvent.click((await screen.findAllByRole("button", { name: /generate summary/i }))[0]);
+    expect(await screen.findByDisplayValue("Confidential summary for Contract A.")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /switch to run 56/i }));
+
+    expect(await screen.findByText(/summary draft not available yet/i)).toBeInTheDocument();
+    expect(screen.queryByDisplayValue("Confidential summary for Contract A.")).not.toBeInTheDocument();
+    expect(screen.queryByText("gemini")).not.toBeInTheDocument();
+  });
+
+  function mockSummaryRoleWorkspace(role) {
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+      if (url.endsWith("/api/v1/projects/1") && method === "GET") {
+        return Promise.resolve(
+          jsonResponse({ data: { id: 1, name: "Alpha Project", current_user_role: role } })
+        );
+      }
+      if (url.endsWith("/api/v1/compare-runs/55") && method === "GET") {
+        return Promise.resolve(
+          jsonResponse({
+            data: {
+              id: 55,
+              compare_version: "v1",
+              compare_status: "completed",
+              document: { id: 10, project_id: 1, title: "Contract A" },
+              source_version: { id: 101, document_id: 10, version_label: "v1.0", parse_status: "parsed", active_parse_run_id: 301 },
+              target_version: { id: 102, document_id: 10, version_label: "v1.1", parse_status: "parsed", active_parse_run_id: 302 },
+              summary: { total_changes: 1, added: 0, removed: 0, modified: 1 },
+              selected_change_item_id: null
+            }
+          })
+        );
+      }
+      if (url.endsWith("/api/v1/compare-runs/55/change-items") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url} ${method}`));
+    });
+  }
+
+  test("hides Generate Summary buttons from viewers and shows a role notice", async () => {
+    mockSummaryRoleWorkspace("viewer");
+
+    renderSummaryPage();
+
+    expect(await screen.findByRole("heading", { name: /summary \/ export/i })).toBeInTheDocument();
+    expect(await screen.findByRole("note")).toHaveTextContent(/you have viewer access to this project/i);
+    expect(screen.queryByRole("button", { name: /generate summary/i })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /export docx/i }).length).toBeGreaterThan(0);
+  });
+
+  test("shows Generate Summary buttons for editors without a role notice", async () => {
+    mockSummaryRoleWorkspace("editor");
+
+    renderSummaryPage();
+
+    expect(await screen.findByRole("heading", { name: /summary \/ export/i })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(fetch).toHaveBeenCalledWith(
+        expect.stringContaining("/api/v1/projects/1"),
+        expect.anything()
+      );
+    });
+    expect(screen.getAllByRole("button", { name: /generate summary/i }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
   });
 });

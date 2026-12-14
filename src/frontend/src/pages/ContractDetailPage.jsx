@@ -17,6 +17,8 @@ import {
 import { encodeId, decodeId } from "../lib/idCodec";
 import { useAuth } from "../auth/AuthContext";
 import { useOptionalActiveProject } from "../context/ActiveProjectContext";
+import { useProjectRole } from "../hooks/useProjectRole";
+import { canEditProjectContent } from "../lib/projectRoles";
 import {
   ApiError,
   createContractCompareRun,
@@ -297,6 +299,7 @@ export function ContractDetailPage() {
       startTransition(() => { navigate(`/compare-runs/${encodeId(matchingCompareRun.id)}`); });
       return;
     }
+    if (!canEditContent) return;
     setIsCreatingCompare(true);
     try {
       const compareRun = await createContractCompareRun(token, contractId, { source_draft_id: Number(sourceDraftId), target_draft_id: Number(targetDraftId) });
@@ -306,6 +309,8 @@ export function ContractDetailPage() {
       setCompareError(compareRequestError.message);
     } finally { setIsCreatingCompare(false); }
   }
+  const projectRole = useProjectRole(contract?.project_id);
+  const canEditContent = !projectRole || canEditProjectContent(projectRole);
   const parsedDrafts = drafts.filter(hasParsedStatus);
   const compareReadyDrafts = drafts.filter(isCompareReadyDraft);
   const compareReady = compareReadyDrafts.length >= 2;
@@ -349,19 +354,31 @@ export function ContractDetailPage() {
             >
               <MessageSquare size={14} /> Contract Q&A
             </Link>
-            <button
-              className="flex items-center gap-2 px-4 py-2 bg-white border border-[#E6E8EA] text-[#1E2026] font-semibold text-[13px] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-              disabled={!hasValidContractId}
-              style={{ borderRadius: "8px", transition: "all 200ms ease" }}
-              onMouseEnter={e => { e.currentTarget.style.borderColor = "#1E2026"; e.currentTarget.style.boxShadow = "rgba(0,0,0,0.06) 0px 2px 8px"; }}
-              onMouseLeave={e => { e.currentTarget.style.borderColor = "#E6E8EA"; e.currentTarget.style.boxShadow = "none"; }}
-              onClick={() => { if (hasValidContractId) setActiveModal("contract"); }}
-              type="button"
-            >
-              <Pencil size={14} /> Edit Metadata
-            </button>
+            {canEditContent && (
+              <button
+                className="flex items-center gap-2 px-4 py-2 bg-white border border-[#E6E8EA] text-[#1E2026] font-semibold text-[13px] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                disabled={!hasValidContractId}
+                style={{ borderRadius: "8px", transition: "all 200ms ease" }}
+                onMouseEnter={e => { e.currentTarget.style.borderColor = "#1E2026"; e.currentTarget.style.boxShadow = "rgba(0,0,0,0.06) 0px 2px 8px"; }}
+                onMouseLeave={e => { e.currentTarget.style.borderColor = "#E6E8EA"; e.currentTarget.style.boxShadow = "none"; }}
+                onClick={() => { if (hasValidContractId) setActiveModal("contract"); }}
+                type="button"
+              >
+                <Pencil size={14} /> Edit Metadata
+              </button>
+            )}
           </div>
         </div>
+        {!canEditContent && (
+          <p
+            className="mb-5 px-4 py-3 text-[13px] text-[#474D57] bg-[#F5F5F5] border border-[#E6E8EA]"
+            role="note"
+            style={{ borderRadius: "10px" }}
+          >
+            You have <strong>{projectRole || "viewer"}</strong> access to this project. Only editors, admins, and owners can
+            edit contract metadata, upload drafts, or start new compare runs.
+          </p>
+        )}
         {/* Stats row */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-8">
           {[
@@ -397,9 +414,11 @@ export function ContractDetailPage() {
                   <span className="px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider bg-[#F5F5F5] border border-[#E6E8EA] text-[#848E9C]" style={{ borderRadius: "4px" }}>Compare locked</span>
                 )}
               </div>
-              <button className={pillBtnCls} disabled={!hasValidContractId} style={pillBtnStyle} onClick={() => { if (hasValidContractId) setActiveModal("upload"); }} type="button">
-                <UploadCloud size={14} /> Upload Draft
-              </button>
+              {canEditContent && (
+                <button className={pillBtnCls} disabled={!hasValidContractId} style={pillBtnStyle} onClick={() => { if (hasValidContractId) setActiveModal("upload"); }} type="button">
+                  <UploadCloud size={14} /> Upload Draft
+                </button>
+              )}
             </div>
           }
         >
@@ -479,9 +498,11 @@ export function ContractDetailPage() {
               <UploadCloud size={36} className="text-[#848E9C] mb-3" />
               <p className="text-[15px] font-semibold text-[#1E2026] mb-1">No contract drafts yet</p>
               <p className="text-[13px] font-medium text-[#848E9C] mb-5">Upload the first DOCX or PDF draft to start contract review.</p>
-              <button className={pillBtnCls} disabled={!hasValidContractId} style={pillBtnStyle} onClick={() => { if (hasValidContractId) setActiveModal("upload"); }} type="button">
-                <UploadCloud size={16} /> Upload First Draft
-              </button>
+              {canEditContent && (
+                <button className={pillBtnCls} disabled={!hasValidContractId} style={pillBtnStyle} onClick={() => { if (hasValidContractId) setActiveModal("upload"); }} type="button">
+                  <UploadCloud size={16} /> Upload First Draft
+                </button>
+              )}
             </div>
           )}
         </CdCard>
@@ -513,9 +534,11 @@ export function ContractDetailPage() {
                       {compareReadyDrafts.map(d => <option key={`t-${d.id}`} value={String(d.id)} disabled={String(d.id) === sourceDraftId}>{truncateLabel(d.version_label, 45)}</option>)}
                     </CdFormSelect>
                   </div>
-                  <button className={pillBtnCls} style={pillBtnStyle} disabled={isCreatingCompare} type="submit">
-                    {isCreatingCompare ? "Creating..." : matchingCompareRun ? <><GitCompareArrows size={16} /> Resume Compare</> : <><GitCompareArrows size={16} /> Run Compare</>}
-                  </button>
+                  {(canEditContent || matchingCompareRun) && (
+                    <button className={pillBtnCls} style={pillBtnStyle} disabled={isCreatingCompare} type="submit">
+                      {isCreatingCompare ? "Creating..." : matchingCompareRun ? <><GitCompareArrows size={16} /> Resume Compare</> : <><GitCompareArrows size={16} /> Run Compare</>}
+                    </button>
+                  )}
                 </form>
                 {matchingCompareRun && (
                   <div className="flex items-center gap-3 px-4 py-3 bg-[#E8F5E9] border border-[#A5D6A7]" style={{ borderRadius: '8px' }}>
