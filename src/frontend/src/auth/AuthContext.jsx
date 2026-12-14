@@ -1,4 +1,5 @@
 import { createContext, startTransition, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useVisibilityInterval } from "../hooks/useVisibilityInterval";
 
 import {
   acceptProjectInvitation,
@@ -546,12 +547,7 @@ export function AuthProvider({ children, initialSession = null }) {
     }
   }, [csrfToken, currentUserId]);
 
-  useEffect(() => {
-    if (!csrfToken) return;
-    pollInvitations();
-    const timer = setInterval(pollInvitations, 30_000);
-    return () => clearInterval(timer);
-  }, [csrfToken, pollInvitations]);
+  useVisibilityInterval(pollInvitations, 30_000, { enabled: Boolean(csrfToken) });
 
   // Merge: prefer liveInvitations (poll) over session snapshot
   const pendingProjectInvitations =

@@ -57,7 +57,6 @@ export function createProjectEventConnection(projectId, onEvent) {
         return;
       }
       retryCount = 0;
-      console.debug("[SSE] Connected to project", projectId);
     };
 
     const handleProjectUpdate = (e) => {
@@ -83,7 +82,6 @@ export function createProjectEventConnection(projectId, onEvent) {
       if (retryCount < MAX_RETRIES) {
         retryCount += 1;
         const delay = computeReconnectDelay(retryCount);
-        console.debug(`[SSE] Reconnecting in ${delay}ms (attempt ${retryCount})`);
         reconnectTimer = setTimeout(() => {
           reconnectTimer = null;
           if (!disposed) {

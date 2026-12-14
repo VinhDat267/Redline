@@ -1,24 +1,7 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;510;590;600;700&display=swap');
 @import url('https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap');
 @import "tailwindcss";
 
 :root {
-  --c-text-primary: #1E2026;
-  --c-text-secondary: #32313A;
-  --c-bg-panel: #ffffff;
-  --c-background: #F5F5F5;
-  --c-bg-marketing: #ffffff;
-  --c-border-standard: #E6E8EA;
-  --c-border-subtle: rgba(30, 32, 38, 0.08);
-
-  --c-app: #F5F5F5;
-  --c-panel: #ffffff;
-  --c-surface: #ffffff;
-  --c-surface-hover: #F5F5F5;
-  --c-surface-subtle: #FAFAFA;
-}
-
-.dark {
   --c-text-primary: #1E2026;
   --c-text-secondary: #32313A;
   --c-bg-panel: #ffffff;

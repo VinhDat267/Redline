@@ -22,7 +22,7 @@ function FieldLabel({ children, htmlFor }) {
   );
 }
 
-function StyledInput({ id, type = "text", value, onChange, readOnly = false, placeholder, icon: Icon, minLength }) {
+function StyledInput({ id, type = "text", value, onChange, readOnly = false, placeholder, icon: Icon, minLength, autoComplete }) {
   return (
     <div className="relative">
       {Icon && (
@@ -33,6 +33,7 @@ function StyledInput({ id, type = "text", value, onChange, readOnly = false, pla
         />
       )}
       <input
+        autoComplete={autoComplete}
         className="h-11 w-full border border-[#E6E8EA] bg-white px-3.5 text-[14px] text-[#1E2026] outline-none transition-all focus:border-[#F0B90B] focus:shadow-[0_0_0_3px_rgba(240,185,11,0.08)]"
         id={id}
         minLength={minLength}
@@ -53,7 +54,7 @@ function StyledInput({ id, type = "text", value, onChange, readOnly = false, pla
   );
 }
 
-function PasswordInput({ id, value, onChange, placeholder, minLength }) {
+function PasswordInput({ id, value, onChange, placeholder, minLength, autoComplete }) {
   const [showPassword, setShowPassword] = useState(false);
   return (
     <div className="relative">
@@ -63,6 +64,7 @@ function PasswordInput({ id, value, onChange, placeholder, minLength }) {
         className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#B7BDC6] pointer-events-none"
       />
       <input
+        autoComplete={autoComplete}
         className="h-11 w-full border border-[#E6E8EA] bg-white pl-[2.75rem] pr-11 text-[14px] text-[#1E2026] outline-none transition-all focus:border-[#F0B90B] focus:shadow-[0_0_0_3px_rgba(240,185,11,0.08)]"
         id={id}
         minLength={minLength}
@@ -494,6 +496,7 @@ export function AccountPage() {
                   Display Name
                 </FieldLabel>
                 <StyledInput
+                  autoComplete="name"
                   id="account-display-name"
                   icon={UserRound}
                   onChange={(e) => setDisplayName(e.target.value)}
@@ -505,6 +508,7 @@ export function AccountPage() {
               <div className="flex flex-col gap-1.5">
                 <FieldLabel htmlFor="account-email">Email Address</FieldLabel>
                 <StyledInput
+                  autoComplete="email"
                   icon={Mail}
                   id="account-email"
                   readOnly
@@ -637,6 +641,7 @@ export function AccountPage() {
                       Current Password
                     </FieldLabel>
                     <PasswordInput
+                      autoComplete="current-password"
                       id="account-current-password"
                       onChange={(e) => setCurrentPassword(e.target.value)}
                       placeholder="Enter current password"
@@ -649,6 +654,7 @@ export function AccountPage() {
                       New Password
                     </FieldLabel>
                     <PasswordInput
+                      autoComplete="new-password"
                       id="account-new-password"
                       minLength={8}
                       onChange={(e) => setNewPassword(e.target.value)}
@@ -706,6 +712,7 @@ export function AccountPage() {
                       New Password
                     </FieldLabel>
                     <PasswordInput
+                      autoComplete="new-password"
                       id="account-set-new-password"
                       minLength={8}
                       onChange={(e) => setNewPassword(e.target.value)}
@@ -719,6 +726,7 @@ export function AccountPage() {
                       Confirm Password
                     </FieldLabel>
                     <PasswordInput
+                      autoComplete="new-password"
                       id="account-confirm-password"
                       minLength={8}
                       onChange={(e) => setConfirmPassword(e.target.value)}

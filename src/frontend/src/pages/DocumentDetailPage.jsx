@@ -5,6 +5,7 @@ import { encodeId, decodeId } from "../lib/idCodec";
 
 import { useAuth } from "../auth/AuthContext";
 import { useOptionalActiveProject } from "../context/ActiveProjectContext";
+import { useModalA11y } from "../hooks/useModalA11y";
 import { useProjectRole } from "../hooks/useProjectRole";
 import { canEditProjectContent } from "../lib/projectRoles";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -67,16 +68,17 @@ function Card({ title, aside, children }) {
 }
 
 function ModalShell({ open, busy, icon, title: modalTitle, subtitle, onClose, children }) {
+  const { titleId, dialogProps } = useModalA11y({ open, onClose, disabled: busy });
   if (!open) return null;
   const IconEl = icon;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: "rgba(30,32,38,0.4)", backdropFilter: "blur(4px)" }} onClick={() => { if (!busy) onClose(); }}>
-      <div aria-label={modalTitle} aria-modal="true" className="w-full max-w-[480px] bg-white border border-[#E6E8EA] overflow-hidden" onClick={e => e.stopPropagation()} role="dialog" style={{ borderRadius: "12px", boxShadow: "rgba(0,0,0,0.15) 0px 8px 30px", animation: "ddModalIn 0.2s ease-out" }}>
+      <div {...dialogProps} className="w-full max-w-[480px] bg-white border border-[#E6E8EA] overflow-hidden" onClick={e => e.stopPropagation()} style={{ borderRadius: "12px", boxShadow: "rgba(0,0,0,0.15) 0px 8px 30px", animation: "ddModalIn 0.2s ease-out" }}>
         <div className="relative px-6 pt-6 pb-4 border-b border-[#E6E8EA] bg-[#F5F5F5]">
-          <button className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center bg-transparent border-none text-[#848E9C] cursor-pointer" style={{ borderRadius: "6px" }} disabled={busy} onClick={onClose} type="button"><X size={18} /></button>
+          <button aria-label="Close" className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center bg-transparent border-none text-[#848E9C] cursor-pointer" style={{ borderRadius: "6px" }} disabled={busy} onClick={onClose} type="button"><X size={18} /></button>
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 flex items-center justify-center" style={{ borderRadius: "8px", background: "rgba(240,185,11,0.1)" }}><IconEl size={20} className="text-[#F0B90B]" /></div>
-            <div><h2 className="text-[18px] font-semibold text-[#1E2026]">{modalTitle}</h2><p className="text-[13px] font-medium text-[#848E9C]">{subtitle}</p></div>
+            <div><h2 id={titleId} className="text-[18px] font-semibold text-[#1E2026]">{modalTitle}</h2><p className="text-[13px] font-medium text-[#848E9C]">{subtitle}</p></div>
           </div>
         </div>
         {children}

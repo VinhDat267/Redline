@@ -1,13 +1,16 @@
 FROM node:22-alpine AS frontend
 
 WORKDIR /app
+RUN chown node:node /app
 
-COPY package.json package-lock.json ./
+USER node
+
+COPY --chown=node:node package.json package-lock.json ./
 RUN npm ci
 
-COPY index.html vite.config.js ./
-COPY public/ ./public/
-COPY src/ ./src/
+COPY --chown=node:node index.html vite.config.js ./
+COPY --chown=node:node public/ ./public/
+COPY --chown=node:node src/ ./src/
 
 EXPOSE 5173
 

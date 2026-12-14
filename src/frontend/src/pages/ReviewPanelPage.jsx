@@ -9,7 +9,6 @@ import { useAuth } from "../auth/AuthContext";
 import { useOptionalActiveProject } from "../context/ActiveProjectContext";
 import { useProjectRole } from "../hooks/useProjectRole";
 import { canReviewProject, normalizeProjectRole } from "../lib/projectRoles";
-import { DataTable } from "../components/ScreenFrame";
 import {
   ApiError,
   createChangeItemComment,
@@ -591,7 +590,6 @@ export function ReviewPanelPage() {
 
       {/* ─── Global Styles ───────────────────────────────────────── */}
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap');
         @keyframes rwSpin { to { transform:rotate(360deg); } }
         @keyframes rwFadeSlideUp { from { opacity:0; transform:translateY(12px); } to { opacity:1; transform:translateY(0); } }
         @keyframes rwSlideInLeft { from { opacity:0; transform:translateX(-16px); } to { opacity:1; transform:translateX(0); } }

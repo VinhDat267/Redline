@@ -6,9 +6,9 @@ import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronDown, FileSearch, FileTe
 
 import { useAuth } from "../auth/AuthContext";
 import { useOptionalActiveProject } from "../context/ActiveProjectContext";
+import { useModalA11y } from "../hooks/useModalA11y";
 import { useProjectRole } from "../hooks/useProjectRole";
 import { canEditProjectContent } from "../lib/projectRoles";
-import { ScreenFrame, SectionCard } from "../components/ScreenFrame";
 import {
   ApiError,
   acceptRequirementCandidate,
@@ -20,7 +20,6 @@ import {
   rejectRequirementCandidate
 } from "../lib/api";
 import { formatDateTime } from "../lib/formatters";
-import "./parser-workspace.css";
 
 const SURFACE_GROUP_ORDER = [
   ["body", "Body"],
@@ -865,116 +864,6 @@ function RequirementCandidatePanel({
   );
 }
 
-function InspectPanel({ workspace, surfaceDetail, selectedInspector }) {
-  const selectedVersion = workspace?.selected_version ?? null;
-  const snapshot = parseSnapshot(selectedVersion?.parsed_snapshot);
-  const warnings = Array.isArray(snapshot.warnings) ? snapshot.warnings : [];
-  const selectedSurfaceLabel = surfaceDetail?.surface?.label ?? "No surface selected";
-  const countsBySurfaceType = snapshot.counts_by_surface_type ?? {};
-
-  let detailSection = (
-    <div className="parser-inspect-block">
-      <p className="workspace-kicker">Overview</p>
-      <ul className="parser-inspect-list">
-        <li>Surface: {selectedSurfaceLabel}</li>
-        <li>Status: {selectedVersion?.parse_status ?? "pending"}</li>
-        <li>Blocks: {workspace?.summary?.total_blocks ?? 0}</li>
-      </ul>
-    </div>
-  );
-
-  if (selectedInspector?.kind === "block") {
-    detailSection = (
-      <div className="parser-inspect-block">
-        <p className="workspace-kicker">Block details</p>
-        <ul className="parser-inspect-list">
-          <li>Type: {selectedInspector.item.block_type}</li>
-          <li>Section: {selectedInspector.item.section_title || "Unscoped"}</li>
-          <li>Surface slot: {selectedInspector.item.surface_order_index}</li>
-          <li>Block id: {selectedInspector.item.block_id}</li>
-        </ul>
-      </div>
-    );
-  }
-
-  if (selectedInspector?.kind === "table") {
-    detailSection = (
-      <div className="parser-inspect-block">
-        <p className="workspace-kicker">Table details</p>
-        <ul className="parser-inspect-list">
-          <li>Table key: {selectedInspector.table.table_key}</li>
-          <li>Header strategy: {selectedInspector.table.header_strategy}</li>
-          <li>Rows: {selectedInspector.table.rows.length}</li>
-          <li>Columns: {selectedInspector.table.columns.length}</li>
-        </ul>
-      </div>
-    );
-  }
-
-  if (selectedInspector?.kind === "row") {
-    detailSection = (
-      <div className="parser-inspect-block">
-        <p className="workspace-kicker">Row details</p>
-        <ul className="parser-inspect-list">
-          <li>Table key: {selectedInspector.table.table_key}</li>
-          <li>Row key: {selectedInspector.row.row_key}</li>
-          <li>Header row: {selectedInspector.row.is_header_row ? "Yes" : "No"}</li>
-          <li>
-            Merge metadata:{" "}
-            {selectedInspector.row.cells.some((cell) => cell.merge_origin_key || cell.row_span > 1 || cell.col_span > 1)
-              ? "Present"
-              : "None"}
-          </li>
-        </ul>
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-6">
-      <SectionCard title="Parse Summary" subtitle="Overview of parsed content and coverage.">
-        <div className="parser-inspect-grid">
-          <div>
-            <p className="workspace-kicker">Surface coverage</p>
-            <ul className="parser-inspect-list">
-              <li>Body: {countsBySurfaceType.body ?? 0}</li>
-              <li>Headers: {countsBySurfaceType.header ?? 0}</li>
-              <li>Footers: {countsBySurfaceType.footer ?? 0}</li>
-              <li>Footnotes: {countsBySurfaceType.footnote ?? 0}</li>
-              <li>Endnotes: {countsBySurfaceType.endnote ?? 0}</li>
-            </ul>
-          </div>
-          <div>
-            <p className="workspace-kicker">Operational state</p>
-            <ul className="parser-inspect-list">
-              <li>Status: {selectedVersion?.parse_status ?? "pending"}</li>
-              <li>Warnings: {workspace?.summary?.warning_count ?? 0}</li>
-              <li>Blocks: {workspace?.summary?.total_blocks ?? 0}</li>
-              <li>Rows: {workspace?.summary?.row_count ?? 0}</li>
-            </ul>
-          </div>
-        </div>
-      </SectionCard>
-
-      <SectionCard title="Warnings" subtitle="Non-blocking issues detected during parsing.">
-        {warnings.length > 0 ? (
-          <ul className="parser-inspect-list">
-            {warnings.map((warning, index) => (
-              <li key={index}>{warning}</li>
-            ))}
-          </ul>
-        ) : (
-          <p className="workspace-note">No warnings.</p>
-        )}
-      </SectionCard>
-
-      <SectionCard title="Inspector" subtitle="Click any block, table, or row to view details.">
-        {detailSection}
-      </SectionCard>
-    </div>
-  );
-}
-
 export function ParserWorkspacePage() {
   const { logout, token } = useAuth();
   const { setActiveProject } = useOptionalActiveProject();
@@ -1350,6 +1239,11 @@ export function ParserWorkspacePage() {
     compare: true
   }));
   const toggleSection = (key) => setSidebarOpen(prev => ({ ...prev, [key]: !prev[key] }));
+  const rejectionModalA11y = useModalA11y({
+    open: Boolean(rejectionTarget),
+    onClose: cancelRejection,
+    titleId: "parser-rejection-dialog-title"
+  });
 
   return (
     <div className="flex overflow-hidden w-full" style={{ height: 'calc(100vh - 64px)', background: '#FAFAFA', color: '#1E2026', position: 'relative' }}>
@@ -1786,16 +1680,14 @@ export function ParserWorkspacePage() {
         {rejectionTarget ? (
           <div className="fixed inset-0 z-[80] flex items-center justify-center px-4 py-6" style={{ background: 'rgba(0,0,0,0.5)' }} onClick={cancelRejection}>
             <div
-              aria-labelledby="parser-rejection-dialog-title"
-              aria-modal="true"
+              {...rejectionModalA11y.dialogProps}
               className="w-full max-w-xl p-6"
               style={{ borderRadius: '12px', border: '1px solid #E6E8EA', background: '#fff', boxShadow: '0 20px 60px rgba(0,0,0,0.15)' }}
               onClick={e => e.stopPropagation()}
-              role="dialog"
             >
               <div className="space-y-2">
                 <p className="text-[12px] font-bold uppercase tracking-wider" style={{ color: '#F6465D' }}>Confirm Rejection</p>
-                <h2 className="text-[20px] font-bold" style={{ color: '#1E2026' }} id="parser-rejection-dialog-title">Rejection Reason</h2>
+                <h2 className="text-[20px] font-bold" style={{ color: '#1E2026' }} id={rejectionModalA11y.titleId}>Rejection Reason</h2>
                 <p className="text-[15px] font-semibold" style={{ color: '#1E2026' }}>
                   {rejectionTarget._batch ? `Reject all ${(candidateResult?.summary?.pending ?? 0)} pending candidates?` : `Reject ${rejectionTarget.requirement_code}?`}
                 </p>

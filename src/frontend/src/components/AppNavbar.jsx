@@ -9,6 +9,7 @@ import { encodeId } from "../lib/idCodec";
 import { useAuth } from "../auth/AuthContext";
 import { useActiveProject } from "../context/ActiveProjectContext";
 import { useProjectEvents } from "../hooks/useProjectEvents";
+import { useVisibilityInterval } from "../hooks/useVisibilityInterval";
 
 /* Route patterns mirroring App.jsx for exact active-tab highlighting */
 const NAV_ROUTE_PATTERNS = {
@@ -406,12 +407,8 @@ function NotificationBell({ invitations: pendingInvitations, onAccept, onDecline
     }
   }, [token]);
 
-  // Fetch on token load + setup 10s polling fallback
-  useEffect(() => {
-    fetchNotifs();
-    const timer = setInterval(fetchNotifs, 10000);
-    return () => clearInterval(timer);
-  }, [fetchNotifs]);
+  // Fetch on token load + setup 10s polling fallback (pauses while tab is hidden)
+  useVisibilityInterval(fetchNotifs, 10000);
 
   // Clear pending SSE refresh debounce timer on unmount or project/fetch change
   useEffect(() => {

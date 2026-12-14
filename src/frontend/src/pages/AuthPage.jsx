@@ -45,6 +45,23 @@ function getGoogleClientId() {
   return import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim() ?? "";
 }
 
+export function sanitizeNextPath(rawPath) {
+  if (typeof rawPath !== "string") {
+    return "/dashboard";
+  }
+  const trimmed = rawPath.trim();
+  if (
+    /[\u0000-\u001f\u007f]/.test(trimmed) ||
+    !trimmed.startsWith("/") ||
+    trimmed.startsWith("//") ||
+    trimmed.startsWith("/\\") ||
+    /^\/login(?:[/?#]|$)/i.test(trimmed)
+  ) {
+    return "/dashboard";
+  }
+  return trimmed;
+}
+
 function loadGoogleIdentityScript() {
   if (window.google?.accounts?.id) {
     return Promise.resolve();
@@ -261,7 +278,8 @@ export function AuthPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
-  const nextPath = typeof location.state?.from === "string" ? location.state.from : "/dashboard";
+  const nextPath = sanitizeNextPath(location.state?.from);
+  const hasGoogleAuth = Boolean(getGoogleClientId());
 
   const handleGoogleCredential = useCallback(async (credential) => {
     setError("");
@@ -392,6 +410,7 @@ export function AuthPage() {
               <div className="flex flex-col gap-1.5">
                 <label className="text-[12px] font-semibold text-[#848E9C] uppercase tracking-wider" htmlFor="auth-email">Email address</label>
                 <input
+                  autoComplete="email"
                   className="h-11 px-3 bg-[#F5F5F5] border border-[#E6E8EA] text-[14px] font-medium text-[#1E2026] placeholder-[#848E9C]"
                   style={inputStyle}
                   onFocus={handleInputFocus}
@@ -411,6 +430,7 @@ export function AuthPage() {
                 <div className="flex flex-col gap-1.5">
                   <label className="text-[12px] font-semibold text-[#848E9C] uppercase tracking-wider" htmlFor="auth-display-name">Display Name</label>
                   <input
+                    autoComplete="name"
                     className="h-11 px-3 bg-[#F5F5F5] border border-[#E6E8EA] text-[14px] font-medium text-[#1E2026] placeholder-[#848E9C]"
                     style={inputStyle}
                     onFocus={handleInputFocus}
@@ -431,6 +451,7 @@ export function AuthPage() {
                 <label className="text-[12px] font-semibold text-[#848E9C] uppercase tracking-wider" htmlFor="auth-password">Password</label>
                 <div className="relative">
                   <input
+                    autoComplete={isRegisterMode ? "new-password" : "current-password"}
                     className="h-11 w-full px-3 pr-11 bg-[#F5F5F5] border border-[#E6E8EA] text-[14px] font-medium text-[#1E2026] placeholder-[#848E9C]"
                     style={inputStyle}
                     onFocus={handleInputFocus}
@@ -493,19 +514,23 @@ export function AuthPage() {
               </button>
             </form>
 
-            {/* Divider between email/password sign-in and Google */}
-            <div className="flex items-center gap-3 my-5">
-              <div className="flex-1 h-px bg-[#E6E8EA]" />
-              <span className="text-[12px] text-[#848E9C] font-medium">or</span>
-              <div className="flex-1 h-px bg-[#E6E8EA]" />
-            </div>
+            {hasGoogleAuth && (
+              <>
+                {/* Divider between email/password sign-in and Google */}
+                <div className="flex items-center gap-3 my-5">
+                  <div className="flex-1 h-px bg-[#E6E8EA]" />
+                  <span className="text-[12px] text-[#848E9C] font-medium">or</span>
+                  <div className="flex-1 h-px bg-[#E6E8EA]" />
+                </div>
 
-            {/* Google Sign In */}
-            <GoogleSignInButton
-              disabled={isSubmitting}
-              onCredential={handleGoogleCredential}
-              onError={handleGoogleError}
-            />
+                {/* Google Sign In */}
+                <GoogleSignInButton
+                  disabled={isSubmitting}
+                  onCredential={handleGoogleCredential}
+                  onError={handleGoogleError}
+                />
+              </>
+            )}
 
             {/* Mode toggle */}
             <div className="text-center mt-6">

@@ -8,6 +8,7 @@ import { encodeId } from "../lib/idCodec";
 
 import { useAuth } from "../auth/AuthContext";
 import { useActiveProject } from "../context/ActiveProjectContext";
+import { useModalA11y } from "../hooks/useModalA11y";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Toast } from "../components/Toast";
 // Modal is now inline — no WorkspaceDrawer needed
@@ -63,57 +64,13 @@ function ProjectCard({ project, index, onEdit, onDelete }) {
       {/* Content */}
       <Link aria-label={project.name} to={`/projects/${encodeId(project.id)}`} className="block p-5 no-underline" style={{ minHeight: "200px" }}>
         {/* Header row */}
-        <div className="flex items-start justify-between mb-4">
+        <div className="flex items-start justify-between pr-10 mb-4">
           {/* Project icon — gold only */}
           <div
             className="w-11 h-11 flex items-center justify-center text-[14px] font-bold flex-shrink-0"
             style={{ borderRadius: "8px", background: "rgba(240, 185, 11, 0.1)", color: "#F0B90B" }}
           >
             {getInitials(project.name)}
-          </div>
-
-          {/* Action menu */}
-          <div
-            className="relative"
-            onClick={(e) => { e.preventDefault(); e.stopPropagation(); }}
-          >
-            <button
-              aria-label={`Project actions for ${project.name}`}
-              className="w-8 h-8 flex items-center justify-center bg-transparent border-none text-[#848E9C] hover:text-[#1E2026] cursor-pointer opacity-30 group-hover:opacity-100"
-              style={{ borderRadius: "6px", transition: "all 200ms ease" }}
-              onClick={() => setShowMenu(!showMenu)}
-              type="button"
-            >
-              <MoreVertical size={16} />
-            </button>
-            {showMenu && (
-              <>
-                <div className="fixed inset-0 z-40" onClick={() => setShowMenu(false)} />
-                <div
-                  className="absolute right-0 top-full mt-1 w-36 bg-white border border-[#E6E8EA] z-50 overflow-hidden py-1"
-                  style={{ borderRadius: "8px", boxShadow: "rgba(32, 32, 37, 0.05) 0px 3px 5px 0px" }}
-                >
-                  <button
-                    aria-label={`Edit project ${project.name}`}
-                    className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-[12px] text-[#32313A] font-medium hover:bg-[#F5F5F5] bg-transparent border-none cursor-pointer text-left"
-                    style={{ transition: "background 200ms ease" }}
-                    onClick={() => { setShowMenu(false); onEdit(project); }}
-                    type="button"
-                  >
-                    <Pencil size={13} /> Edit Project
-                  </button>
-                  <button
-                    aria-label={`Delete project ${project.name}`}
-                    className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-[12px] text-[#F6465D] font-medium hover:bg-[#FFF5F5] bg-transparent border-none cursor-pointer text-left"
-                    style={{ transition: "background 200ms ease" }}
-                    onClick={() => { setShowMenu(false); onDelete(project); }}
-                    type="button"
-                  >
-                    <Trash2 size={13} /> Delete
-                  </button>
-                </div>
-              </>
-            )}
           </div>
         </div>
 
@@ -147,6 +104,49 @@ function ProjectCard({ project, index, onEdit, onDelete }) {
           </div>
         </div>
       </Link>
+
+      {/* Action menu (sibling after Link for valid HTML and natural Tab order) */}
+      <div className={`absolute top-6 right-5 ${showMenu ? "z-50" : "z-10"}`}>
+        <div className="relative">
+          <button
+            aria-label={`Project actions for ${project.name}`}
+            className="w-8 h-8 flex items-center justify-center bg-transparent border-none text-[#848E9C] hover:text-[#1E2026] cursor-pointer opacity-30 group-hover:opacity-100 focus:opacity-100"
+            style={{ borderRadius: "6px", transition: "all 200ms ease" }}
+            onClick={() => setShowMenu(!showMenu)}
+            type="button"
+          >
+            <MoreVertical size={16} />
+          </button>
+          {showMenu && (
+            <>
+              <div className="fixed inset-0 z-40" onClick={() => setShowMenu(false)} />
+              <div
+                className="absolute right-0 top-full mt-1 w-36 bg-white border border-[#E6E8EA] z-50 overflow-hidden py-1"
+                style={{ borderRadius: "8px", boxShadow: "rgba(32, 32, 37, 0.05) 0px 3px 5px 0px" }}
+              >
+                <button
+                  aria-label={`Edit project ${project.name}`}
+                  className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-[12px] text-[#32313A] font-medium hover:bg-[#F5F5F5] bg-transparent border-none cursor-pointer text-left"
+                  style={{ transition: "background 200ms ease" }}
+                  onClick={() => { setShowMenu(false); onEdit(project); }}
+                  type="button"
+                >
+                  <Pencil size={13} /> Edit Project
+                </button>
+                <button
+                  aria-label={`Delete project ${project.name}`}
+                  className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-[12px] text-[#F6465D] font-medium hover:bg-[#FFF5F5] bg-transparent border-none cursor-pointer text-left"
+                  style={{ transition: "background 200ms ease" }}
+                  onClick={() => { setShowMenu(false); onDelete(project); }}
+                  type="button"
+                >
+                  <Trash2 size={13} /> Delete
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
@@ -285,6 +285,11 @@ export function ProjectListPage() {
   const [createForm, setCreateForm] = useState(EMPTY_PROJECT_FORM);
   const [inviteRows, setInviteRows] = useState([]);
   const [searchQuery, setSearchQuery] = useState("");
+  const projectModalA11y = useModalA11y({
+    open: showCreateForm,
+    onClose: resetProjectForm,
+    disabled: isSavingProject
+  });
 
   useEffect(() => {
     let isCurrent = true;
@@ -665,9 +670,7 @@ export function ProjectListPage() {
           onClick={() => { if (!isSavingProject) resetProjectForm(); }}
         >
           <div
-            aria-label={drawerTitle}
-            aria-modal="true"
-            role="dialog"
+            {...projectModalA11y.dialogProps}
             className="w-full max-w-[480px] bg-white border border-[#E6E8EA] overflow-hidden"
             onClick={(e) => e.stopPropagation()}
             style={{
@@ -679,6 +682,7 @@ export function ProjectListPage() {
             {/* Modal header — white bg, clean */}
             <div className="relative px-6 pt-6 pb-4 border-b border-[#E6E8EA] bg-[#F5F5F5]">
               <button
+                aria-label="Close"
                 className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center bg-transparent border-none text-[#848E9C] hover:text-[#1A1A1A] cursor-pointer"
                 style={{ borderRadius: "6px", transition: "color 200ms ease" }}
                 disabled={isSavingProject}
@@ -696,7 +700,7 @@ export function ProjectListPage() {
                   <FolderPlus size={20} className="text-[#F0B90B]" />
                 </div>
                 <div>
-                  <h2 className="text-[20px] font-semibold text-[#1E2026]" style={{ lineHeight: "1.25" }}>{drawerTitle}</h2>
+                  <h2 id={projectModalA11y.titleId} className="text-[20px] font-semibold text-[#1E2026]" style={{ lineHeight: "1.25" }}>{drawerTitle}</h2>
                   <p className="text-[14px] font-medium text-[#848E9C] mt-0.5">{drawerSubtitle}</p>
                 </div>
               </div>

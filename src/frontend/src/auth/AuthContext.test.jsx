@@ -908,4 +908,130 @@ describe("AuthProvider session security", () => {
     });
     expect(screen.getByTestId("notice")).toHaveTextContent("none");
   });
+
+  test("pauses invitation polling while document is hidden and resumes on visibilitychange", async () => {
+    vi.useFakeTimers();
+    const originalHidden = Object.getOwnPropertyDescriptor(document, "hidden");
+    const setDocumentHidden = (hidden) => {
+      Object.defineProperty(document, "hidden", {
+        configurable: true,
+        get: () => hidden
+      });
+    };
+    setDocumentHidden(false);
+
+    fetch.mockImplementation((input) => {
+      const url = String(input);
+      if (url.includes("/api/v1/auth/my-invitations")) {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      return Promise.resolve(jsonResponse({ data: [] }));
+    });
+
+    try {
+      render(
+        <AuthProvider initialSession={storedSession}>
+          <AuthProbe />
+        </AuthProvider>
+      );
+
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      const countInvitationCalls = () =>
+        fetch.mock.calls.filter(([url]) => String(url).includes("/api/v1/auth/my-invitations")).length;
+
+      expect(countInvitationCalls()).toBe(1);
+
+      await act(async () => {
+        vi.advanceTimersByTime(30_000);
+        await Promise.resolve();
+      });
+      expect(countInvitationCalls()).toBe(2);
+
+      // Hide tab -> polling stops
+      setDocumentHidden(true);
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+
+      await act(async () => {
+        vi.advanceTimersByTime(90_000);
+        await Promise.resolve();
+      });
+      expect(countInvitationCalls()).toBe(2);
+
+      // Show tab again -> refreshes immediately and resumes 30s interval
+      setDocumentHidden(false);
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        await Promise.resolve();
+      });
+      expect(countInvitationCalls()).toBe(3);
+
+      await act(async () => {
+        vi.advanceTimersByTime(30_000);
+        await Promise.resolve();
+      });
+      expect(countInvitationCalls()).toBe(4);
+
+      // Redundant visibilitychange while already visible does not fire an extra poll
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        await Promise.resolve();
+      });
+      expect(countInvitationCalls()).toBe(4);
+    } finally {
+      if (originalHidden) {
+        Object.defineProperty(document, "hidden", originalHidden);
+      } else {
+        delete document.hidden;
+      }
+    }
+  });
+
+  test("defers initial invitation poll when mounted while document is hidden until tab becomes visible", async () => {
+    vi.useFakeTimers();
+    const originalHidden = Object.getOwnPropertyDescriptor(document, "hidden");
+    const setDocumentHidden = (hidden) => {
+      Object.defineProperty(document, "hidden", {
+        configurable: true,
+        get: () => hidden
+      });
+    };
+    setDocumentHidden(true);
+
+    fetch.mockImplementation(() => Promise.resolve(jsonResponse({ data: [] })));
+
+    try {
+      render(
+        <AuthProvider initialSession={storedSession}>
+          <AuthProbe />
+        </AuthProvider>
+      );
+
+      await act(async () => {
+        vi.advanceTimersByTime(60_000);
+        await Promise.resolve();
+      });
+
+      const countInvitationCalls = () =>
+        fetch.mock.calls.filter(([url]) => String(url).includes("/api/v1/auth/my-invitations")).length;
+      expect(countInvitationCalls()).toBe(0);
+
+      setDocumentHidden(false);
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        await Promise.resolve();
+      });
+      expect(countInvitationCalls()).toBe(1);
+    } finally {
+      if (originalHidden) {
+        Object.defineProperty(document, "hidden", originalHidden);
+      } else {
+        delete document.hidden;
+      }
+    }
+  });
 });

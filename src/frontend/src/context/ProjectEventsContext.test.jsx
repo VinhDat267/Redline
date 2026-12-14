@@ -435,4 +435,28 @@ describe("ProjectEventsContext", () => {
 
     unmount();
   });
+
+  test("does not emit console.debug noise on SSE connect or reconnect", () => {
+    vi.useFakeTimers();
+    const debugSpy = vi.spyOn(console, "debug").mockImplementation(() => {});
+    const onEvent = vi.fn();
+
+    const { unmount } = render(
+      <AuthProvider initialSession={initialSession}>
+        <ProjectEventsProvider>
+          <ProjectSubscriber projectId={1} onEvent={onEvent} />
+        </ProjectEventsProvider>
+      </AuthProvider>
+    );
+
+    const source = SpyEventSource.instances[0];
+    act(() => {
+      source.dispatchEvent({ type: "connected" });
+      source.triggerError();
+    });
+
+    expect(debugSpy).not.toHaveBeenCalled();
+
+    unmount();
+  });
 });

@@ -6,10 +6,11 @@ import { ArrowLeft, BarChart3, CheckSquare, ClipboardList, Clock, FileText, Fold
 
 import { useAuth } from "../auth/AuthContext";
 import { useOptionalActiveProject } from "../context/ActiveProjectContext";
+import { useModalA11y } from "../hooks/useModalA11y";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { InviteLinkPanel } from "../components/InviteLinkPanel";
 import { Toast } from "../components/Toast";
-// Standalone layout â€” no ScreenFrame/WorkspaceDrawer/DataTable needed
+// Standalone layout — no ScreenFrame/WorkspaceDrawer/DataTable needed
 import {
   ApiError,
   createContract,
@@ -225,6 +226,20 @@ export function ProjectDetailPage() {
   const [activeTab, setActiveTab] = useState("documents");
   const [memberDeleteTarget, setMemberDeleteTarget] = useState(null);
   const [isDeletingMember, setIsDeletingMember] = useState(false);
+
+  const inviteModalA11y = useModalA11y({
+    open: showMemberForm,
+    onClose: () => {
+      setShowMemberForm(false);
+      setNewMemberEmail("");
+    },
+    disabled: isAddingMember
+  });
+  const documentModalA11y = useModalA11y({
+    open: showDocumentForm,
+    onClose: resetDocumentForm,
+    disabled: isSavingDocument
+  });
 
   // An invite link belongs to one project; never carry it over when navigating to another.
   useEffect(() => {
@@ -1109,7 +1124,7 @@ export function ProjectDetailPage() {
           ))}
         </div>
 
-        {/* Tabs â€” Binance spec: border-b with gold active indicator */}
+        {/* Tabs — Binance spec: border-b with gold active indicator */}
         <nav className="flex gap-6 border-b border-[#E6E8EA] mb-6 overflow-x-auto" role="tablist">
           {[
             { key: "documents", label: "Contracts", count: documents.length },
@@ -1144,7 +1159,7 @@ export function ProjectDetailPage() {
           </p>
         )}
 
-        {/* â• â• â•  CONTRACTS TAB â• â• â•  */}
+        {/* ═══ CONTRACTS TAB ═══ */}
         {activeTab === "documents" && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div className="lg:col-span-2">
@@ -1221,7 +1236,7 @@ export function ProjectDetailPage() {
           </div>
         )}
 
-        {/* â• â• â•  OBLIGATIONS TAB â• â• â•  */}
+        {/* ═══ OBLIGATIONS TAB ═══ */}
         {activeTab === "requirements" && (
           <Card
             title="Obligations Inventory"
@@ -1300,7 +1315,7 @@ export function ProjectDetailPage() {
           </Card>
         )}
 
-        {/* â• â• â•  COMPLIANCE CHECKS TAB â• â• â•  */}
+        {/* ═══ COMPLIANCE CHECKS TAB ═══ */}
         {activeTab === "testcases" && (
           <Card
             title="Compliance Checks Inventory"
@@ -1564,16 +1579,15 @@ export function ProjectDetailPage() {
             onClick={() => { if (!isAddingMember) { setShowMemberForm(false); setNewMemberEmail(""); } }}
           >
             <div
-              aria-label="Invite Member"
-              aria-modal="true"
+              {...inviteModalA11y.dialogProps}
               className="w-full max-w-[440px] bg-white border border-[#E6E8EA] overflow-hidden"
               onClick={e => e.stopPropagation()}
-              role="dialog"
               style={{ borderRadius: "12px", boxShadow: "rgba(0,0,0,0.18) 0px 8px 32px", animation: "pdModalIn 0.2s ease-out" }}
             >
               {/* Modal header */}
               <div className="relative px-6 pt-6 pb-4 border-b border-[#E6E8EA] bg-[#F5F5F5]">
                 <button
+                  aria-label="Close"
                   className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center bg-transparent border-none text-[#848E9C] hover:text-[#1E2026] cursor-pointer"
                   style={{ borderRadius: "6px", transition: "color 200ms ease" }}
                   disabled={isAddingMember}
@@ -1587,7 +1601,7 @@ export function ProjectDetailPage() {
                     <Users size={20} />
                   </div>
                   <div>
-                    <h2 className="text-[18px] font-semibold text-[#1E2026]">Invite Member</h2>
+                    <h2 id={inviteModalA11y.titleId} className="text-[18px] font-semibold text-[#1E2026]">Invite Member</h2>
                     <p className="text-[13px] text-[#848E9C] mt-0.5">Share this project with a teammate</p>
                   </div>
                 </div>
@@ -1680,16 +1694,16 @@ export function ProjectDetailPage() {
         )}
       </main>
 
-      {/* â• â• â•  CONTRACT MODAL (replaces WorkspaceDrawer) â• â• â•  */}
+      {/* ═══ CONTRACT MODAL ═══ */}
       {showDocumentForm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: "rgba(30,32,38,0.4)", backdropFilter: "blur(4px)" }} onClick={() => { if (!isSavingDocument) resetDocumentForm(); }}>
-          <div aria-label={drawerTitle} aria-modal="true" className="w-full max-w-[480px] bg-white border border-[#E6E8EA] overflow-hidden" onClick={e => e.stopPropagation()} role="dialog" style={{ borderRadius: "12px", boxShadow: "rgba(0,0,0,0.15) 0px 8px 30px", animation: "pdModalIn 0.2s ease-out" }}>
+          <div {...documentModalA11y.dialogProps} className="w-full max-w-[480px] bg-white border border-[#E6E8EA] overflow-hidden" onClick={e => e.stopPropagation()} style={{ borderRadius: "12px", boxShadow: "rgba(0,0,0,0.15) 0px 8px 30px", animation: "pdModalIn 0.2s ease-out" }}>
             <div className="relative px-6 pt-6 pb-4 border-b border-[#E6E8EA] bg-[#F5F5F5]">
-              <button className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center bg-transparent border-none text-[#848E9C] cursor-pointer" style={{ borderRadius: "6px", transition: "color 200ms ease" }} disabled={isSavingDocument} onClick={resetDocumentForm} type="button"><X size={18} /></button>
+              <button aria-label="Close" className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center bg-transparent border-none text-[#848E9C] cursor-pointer" style={{ borderRadius: "6px", transition: "color 200ms ease" }} disabled={isSavingDocument} onClick={resetDocumentForm} type="button"><X size={18} /></button>
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 flex items-center justify-center" style={{ borderRadius: "8px", background: "rgba(240,185,11,0.1)" }}><FileText size={20} className="text-[#F0B90B]" /></div>
                 <div>
-                  <h2 className="text-[20px] font-semibold text-[#1E2026]" style={{ lineHeight: "1.25" }}>{drawerTitle}</h2>
+                  <h2 id={documentModalA11y.titleId} className="text-[20px] font-semibold text-[#1E2026]" style={{ lineHeight: "1.25" }}>{drawerTitle}</h2>
                   <p className="text-[14px] font-medium text-[#848E9C] mt-0.5">{drawerSubtitle}</p>
                 </div>
               </div>
