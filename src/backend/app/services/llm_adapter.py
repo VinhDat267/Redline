@@ -402,11 +402,11 @@ class LLMAdapter:
 
     def _provider_has_credentials(self, provider_name: str) -> bool:
         if provider_name == "gemini":
-            return bool(self.settings.ai_gemini_api_key)
+            return bool((self.settings.ai_gemini_api_key or "").strip())
         if provider_name == "openai":
-            return bool(self.settings.ai_openai_api_key)
+            return bool((self.settings.ai_openai_api_key or "").strip())
         if provider_name == "openai_fallback":
-            return bool(self.settings.ai_openai_fallback_api_key)
+            return bool((self.settings.ai_openai_fallback_api_key or "").strip())
         return False
 
     def _call_provider_with_retries(
@@ -486,11 +486,16 @@ class LLMAdapter:
             raise ProviderRequestCancelled()
 
     def _build_provider_chain(self) -> list[str]:
-        providers = [self.settings.ai_primary_provider]
-        fallback_provider = self.settings.ai_fallback_provider
-        if fallback_provider and fallback_provider not in providers:
+        primary_provider = (self.settings.ai_primary_provider or "").strip()
+        providers = [primary_provider] if primary_provider else []
+        fallback_provider = (self.settings.ai_fallback_provider or "").strip()
+        if (
+            fallback_provider
+            and fallback_provider not in providers
+            and self._provider_has_credentials(fallback_provider)
+        ):
             providers.append(fallback_provider)
-        return [provider for provider in providers if provider]
+        return providers
 
     def _call_provider(self, provider_name: str, payload: Mapping[str, Any], task_type: str = "review") -> dict[str, Any]:
         if provider_name == "gemini":
@@ -502,7 +507,8 @@ class LLMAdapter:
         raise ProviderFatalError(f"Unsupported AI provider '{provider_name}'.")
 
     def _call_gemini(self, payload: Mapping[str, Any], task_type: str = "review") -> dict[str, Any]:
-        if not self.settings.ai_gemini_api_key:
+        api_key = (self.settings.ai_gemini_api_key or "").strip()
+        if not api_key:
             raise ProviderRetryableError("Gemini provider is not configured.")
 
         system_prompt = self._build_system_prompt_for_task(task_type)
@@ -529,7 +535,7 @@ class LLMAdapter:
             url,
             headers={
                 "Content-Type": "application/json",
-                "x-goog-api-key": self.settings.ai_gemini_api_key,
+                "x-goog-api-key": api_key,
             },
             json_body=request_payload,
             provider_name="gemini",
@@ -538,7 +544,8 @@ class LLMAdapter:
         return self._load_json_output(text, provider_name="gemini")
 
     def _call_openai(self, payload: Mapping[str, Any], is_fallback: bool = False, task_type: str = "review") -> dict[str, Any]:
-        api_key = self.settings.ai_openai_fallback_api_key if is_fallback else self.settings.ai_openai_api_key
+        raw_api_key = self.settings.ai_openai_fallback_api_key if is_fallback else self.settings.ai_openai_api_key
+        api_key = (raw_api_key or "").strip()
         model = self.settings.ai_openai_fallback_model if is_fallback else self.settings.ai_openai_model
         base_url = self.settings.ai_openai_fallback_base_url if is_fallback else self.settings.ai_openai_base_url
 
@@ -1103,3 +1110,13 @@ class LLMAdapter:
             fallback_used=fallback_used,
             error_message=error_message,
         )
+
+
+def create_interactive_llm_adapter(
+    settings: Settings | None = None,
+    **kwargs: Any,
+) -> LLMAdapter:
+    resolved_settings = settings or app_settings
+    kwargs.setdefault("timeout_seconds", resolved_settings.ai_interactive_timeout_seconds)
+    kwargs.setdefault("max_retries", resolved_settings.ai_interactive_max_retries)
+    return LLMAdapter(settings=resolved_settings, **kwargs)

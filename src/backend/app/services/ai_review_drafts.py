@@ -21,11 +21,15 @@ from app.models import (
 from app.models.mixins import utcnow
 from app.services import change_items as change_item_service
 from app.services import compare as compare_service
-from app.services.llm_adapter import LLMAdapter, NormalizedAIReviewDraft
+from app.services.llm_adapter import (
+    LLMAdapter,
+    NormalizedAIReviewDraft,
+    create_interactive_llm_adapter,
+)
 
 
 def get_llm_adapter() -> LLMAdapter:
-    return LLMAdapter()
+    return create_interactive_llm_adapter()
 
 
 def generate_compare_run_ai_drafts(

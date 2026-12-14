@@ -664,3 +664,122 @@ def test_batch_normalization_rejects_bool_ids_and_mismatched_change_item_id():
     assert results[1].risk_level is None
     assert results[1].confidence is None
 
+
+@pytest.mark.parametrize(
+    ("fallback_provider", "extra_settings"),
+    [
+        ("openai", {"ai_openai_api_key": None}),
+        ("openai", {"ai_openai_api_key": "   "}),
+        ("openai_fallback", {"ai_openai_fallback_api_key": None}),
+        ("openai_fallback", {"ai_openai_fallback_api_key": ""}),
+    ],
+)
+def test_adapter_skips_fallback_provider_when_fallback_api_key_is_missing(
+    fallback_provider: str,
+    extra_settings: dict[str, object],
+):
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.host or "")
+        return httpx.Response(503, json={"error": {"message": "Service Unavailable"}})
+
+    ai_settings = Settings(
+        _env_file=None,
+        ai_primary_provider="gemini",
+        ai_gemini_api_key="gemini-test-key",
+        ai_fallback_provider=fallback_provider,
+        **extra_settings,
+    )
+    adapter = LLMAdapter(
+        settings=ai_settings,
+        client_factory=_build_client_factory(handler),
+        max_retries=1,
+    )
+
+    result = adapter.generate_ai_review_draft(_sample_payload())
+
+    assert result.generation_status == "failed"
+    assert result.provider_used == "gemini"
+    assert result.fallback_used is False
+    assert result.error_message == "gemini request failed with status 503."
+    assert calls == ["generativelanguage.googleapis.com"]
+
+
+def test_interactive_services_use_interactive_limits_while_batch_keeps_defaults(monkeypatch):
+    from app.core.config import settings as app_settings
+    from app.services import (
+        ai_batch_jobs,
+        ai_review_drafts,
+        ai_summary,
+        ai_traceability,
+        contract_chat,
+        requirement_candidates,
+    )
+    from app.services.llm_adapter import DEFAULT_MAX_RETRIES, DEFAULT_TIMEOUT_SECONDS
+
+    monkeypatch.setattr(app_settings, "ai_interactive_timeout_seconds", 17.5, raising=False)
+    monkeypatch.setattr(app_settings, "ai_interactive_max_retries", 2, raising=False)
+
+    interactive_adapters = [
+        ai_review_drafts.get_llm_adapter(),
+        ai_summary.get_llm_adapter(),
+        contract_chat.get_llm_adapter(),
+        requirement_candidates.get_llm_adapter(),
+        ai_traceability.get_llm_adapter(),
+    ]
+    for adapter in interactive_adapters:
+        assert adapter.timeout_seconds == 17.5
+        assert adapter.max_retries == 2
+
+    batch_adapter = ai_batch_jobs.get_llm_adapter()
+    assert batch_adapter.timeout_seconds == DEFAULT_TIMEOUT_SECONDS
+    assert batch_adapter.max_retries == DEFAULT_MAX_RETRIES
+
+
+def test_interactive_vs_batch_adapter_apply_different_timeouts_and_retries_at_transport():
+    from app.services.llm_adapter import (
+        DEFAULT_MAX_RETRIES,
+        DEFAULT_TIMEOUT_SECONDS,
+        create_interactive_llm_adapter,
+    )
+
+    recorded_timeouts: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, json={"error": {"message": "Service Unavailable"}})
+
+    transport = httpx.MockTransport(handler)
+
+    def recording_factory(*, timeout: float) -> httpx.Client:
+        recorded_timeouts.append(timeout)
+        return httpx.Client(transport=transport, timeout=timeout)
+
+    ai_settings = Settings(
+        _env_file=None,
+        ai_primary_provider="gemini",
+        ai_gemini_api_key="gemini-test-key",
+        ai_fallback_provider="",
+        ai_interactive_timeout_seconds=12.0,
+        ai_interactive_max_retries=1,
+    )
+
+    interactive_adapter = create_interactive_llm_adapter(
+        settings=ai_settings,
+        client_factory=recording_factory,
+        retry_base_delay=0.0,
+    )
+    interactive_result = interactive_adapter.generate_ai_review_draft(_sample_payload())
+    assert interactive_result.generation_status == "failed"
+    assert recorded_timeouts == [12.0]
+
+    recorded_timeouts.clear()
+    batch_adapter = LLMAdapter(
+        settings=ai_settings,
+        client_factory=recording_factory,
+        retry_base_delay=0.0,
+    )
+    batch_result = batch_adapter.generate_ai_review_draft(_sample_payload())
+    assert batch_result.generation_status == "failed"
+    assert recorded_timeouts == [DEFAULT_TIMEOUT_SECONDS] * DEFAULT_MAX_RETRIES
+

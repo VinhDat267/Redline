@@ -14,7 +14,11 @@ from app.models import (
 )
 from app.services import compare as compare_service
 from app.services.compare import get_compare_run_detail
-from app.services.llm_adapter import LLMAdapter
+from app.services.llm_adapter import LLMAdapter, create_interactive_llm_adapter
+
+
+def get_llm_adapter() -> LLMAdapter:
+    return create_interactive_llm_adapter()
 
 
 def generate_ai_summary_draft(session: Session, compare_run_id: int) -> dict:
@@ -72,7 +76,7 @@ def generate_ai_summary_draft(session: Session, compare_run_id: int) -> dict:
         "change_items": relevant_items
     }
 
-    llm = LLMAdapter()
+    llm = get_llm_adapter()
     draft = llm.generate_ai_summary_draft(payload)
 
     return {

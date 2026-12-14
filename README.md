@@ -278,6 +278,9 @@ Backend configuration lives in `src/backend/.env`. Use
 | `REDLINE_TRUSTED_PROXY_HOPS` | Deploy only | Trusted proxies in front of the API. Set `1` on Heroku so rate limits see the real client IP. Defaults to `0`. |
 | `REDLINE_AI_GEMINI_API_KEY` | Optional | Enables provider-backed AI Review, AI Summary, AI suggestions, and LLM synthesis. |
 | `REDLINE_AI_GEMINI_MODEL` | Optional | Defaults to `gemini-3.1-flash-lite`. |
+| `REDLINE_AI_FALLBACK_PROVIDER` | Optional | Optional fallback LLM provider (`gemini`, `openai`, or `openai_fallback`). Defaults to empty (disabled); skipped if its API key is unset. |
+| `REDLINE_AI_INTERACTIVE_TIMEOUT_SECONDS` | Optional | Request timeout in seconds for interactive LLM calls (review draft, summary, chat, requirement extraction, traceability). Defaults to `30`. |
+| `REDLINE_AI_INTERACTIVE_MAX_RETRIES` | Optional | Maximum attempts for interactive LLM calls. Defaults to `1`. Batch jobs keep the adapter defaults. |
 | `REDLINE_AI_REVIEW_MAX_ITEMS_PER_JOB` | Optional | Caps one AI review batch job; compare results remain complete. Defaults to `500`. |
 | `REDLINE_AI_REVIEW_BATCH_MAX_CHARS` | Optional | Character budget per AI batch chunk. Prevents prompt overflow for long clauses. Defaults to `30000` (~8000 tokens). |
 | `REDLINE_RAG_EMBEDDING_MODEL` | Optional | Defaults to `gemini-embedding-2`. |
