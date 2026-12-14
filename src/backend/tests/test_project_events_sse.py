@@ -46,6 +46,27 @@ def _read_next_sse_frame(text_iter) -> str:
     return buffer
 
 
+def _read_next_event_frame(text_iter, max_comment_frames: int = 200) -> str:
+    """Return the next SSE frame that is not a comment-only keepalive.
+
+    The tests shrink the heartbeat to 0.05s, so on a busy machine extra keepalive
+    frames can arrive before the event the test is waiting for.
+    """
+    buffer = ""
+    skipped = 0
+    for chunk in text_iter:
+        buffer += chunk
+        while "\n\n" in buffer:
+            frame, buffer = buffer.split("\n\n", 1)
+            lines = [line for line in frame.splitlines() if line.strip()]
+            if lines and all(line.startswith(":") for line in lines):
+                skipped += 1
+                assert skipped <= max_comment_frames, "no event frame arrived after many keepalives"
+                continue
+            return frame + "\n\n"
+    return buffer
+
+
 def test_broker_delivers_event_published_from_sync_worker_thread():
     broker = ProjectEventBroker()
 
@@ -347,7 +368,7 @@ def test_sse_endpoint_streams_sync_mutation_events_survives_keepalive_and_releas
         )
         assert patch_resp.status_code == 200
 
-        update_frame = _read_next_sse_frame(text_iter)
+        update_frame = _read_next_event_frame(text_iter)
         assert "event: project_update" in update_frame
         data_line = next(line for line in update_frame.splitlines() if line.startswith("data: "))
         payload = json.loads(data_line.removeprefix("data: "))
