@@ -856,3 +856,14 @@ def test_verify_suggestion_token_rejects_bad_hmac_before_querying_database():
     assert exc_info.value.status_code == 400
     assert exc_info.value.detail == "Invalid AI suggestion token"
 
+    with pytest.raises(HTTPException) as unicode_exc:
+        ai_traceability_service.verify_suggestion_token(
+            NoQuerySession(),
+            change_item_id=123,
+            requirement_id=456,
+            suggestion_token="é" * 64,
+        )
+
+    assert unicode_exc.value.status_code == 400
+    assert unicode_exc.value.detail == "Invalid AI suggestion token"
+

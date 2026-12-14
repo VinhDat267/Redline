@@ -513,6 +513,24 @@ def test_run_ocr_for_page_passes_tessdata_dir_via_config_without_mutating_os_env
     assert "/opt/custom tessdata/share" in config_arg
 
 
+def test_build_tesseract_config_survives_pytesseract_shlex_split_for_paths_with_spaces(tmp_path: Path):
+    import shlex
+    import sys
+    from app.core.config import Settings
+
+    tessdata_dir = tmp_path / "custom tessdata dir"
+    tessdata_dir.mkdir()
+    custom_settings = Settings(_env_file=None, tessdata_prefix=str(tessdata_dir))
+
+    config_arg = document_pdf_parser._build_tesseract_config(custom_settings)
+    tokens = shlex.split(config_arg, posix=(sys.platform != "win32"))
+
+    assert len(tokens) == 2
+    assert tokens[0] == "--tessdata-dir"
+    assert not tokens[1].startswith('"') and not tokens[1].endswith('"')
+    assert Path(tokens[1]).resolve() == tessdata_dir.resolve()
+
+
 def test_encrypted_pdf_closes_document_even_if_page_count_raises(monkeypatch, tmp_path: Path):
     file_path = tmp_path / "encrypted-guard.pdf"
     _write_encrypted_pdf(file_path)

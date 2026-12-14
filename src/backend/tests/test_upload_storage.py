@@ -100,6 +100,7 @@ def test_resolve_stored_upload_path_rejects_absolute_and_traversal_paths(monkeyp
         "../outside.docx",
         "doc-1/../../outside.docx",
         "doc-1\\..\\..\\outside.docx",
+        "C:foo.txt",
     ):
         with pytest.raises(ValueError):
             upload_storage.resolve_stored_upload_path(bad_path)
@@ -273,3 +274,13 @@ def test_delete_stored_upload_logs_warning_when_local_unlink_fails(monkeypatch, 
         "locked-draft.docx" in message and "PermissionError" in message
         for message in warning_messages
     ), f"Expected warning with path and error type, got: {warning_messages}"
+
+
+def test_delete_stored_upload_handles_leading_slash_in_object_storage_without_raising(monkeypatch, caplog):
+    fake_client = _enable_fake_object_storage(monkeypatch)
+    fake_client.objects[("redline-test", "doc-1/legacy.docx")] = (b"bytes", None)
+
+    with caplog.at_level(logging.WARNING, logger="app.services.upload_storage"):
+        upload_storage.delete_stored_upload("/doc-1/legacy.docx")
+
+    assert fake_client.deleted == [("redline-test", "doc-1/legacy.docx")]

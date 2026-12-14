@@ -110,10 +110,10 @@ def delete_stored_upload(stored_path: str | None) -> None:
                 normalized_path,
                 type(exc).__name__,
             )
-    local_path = resolve_stored_upload_path(stored_path)
     try:
+        local_path = resolve_stored_upload_path(stored_path)
         local_path.unlink(missing_ok=True)
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         logger.warning(
             "Failed to delete local upload at %s (%s)",
             stored_path,
@@ -183,6 +183,7 @@ def resolve_stored_upload_path(stored_path: str) -> Path:
         or Path(stored_path).is_absolute()
         or PurePosixPath(stored_path).is_absolute()
         or PureWindowsPath(stored_path).is_absolute()
+        or bool(PureWindowsPath(stored_path).drive)
     ):
         raise ValueError("stored upload path must be relative")
 

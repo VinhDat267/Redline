@@ -426,14 +426,34 @@ def build_pdf_document_draft(
     )
 
 
+def _windows_short_path(path_str: str) -> str:
+    if sys.platform != "win32":
+        return path_str
+    try:
+        import ctypes
+
+        length = ctypes.windll.kernel32.GetShortPathNameW(path_str, None, 0)
+        if length <= 0:
+            return path_str
+        buffer = ctypes.create_unicode_buffer(length)
+        written = ctypes.windll.kernel32.GetShortPathNameW(path_str, buffer, length)
+        if 0 < written < length and buffer.value:
+            return buffer.value
+    except Exception:
+        pass
+    return path_str
+
+
 def _build_tesseract_config(parser_settings: Settings) -> str:
     tessdata_prefix = (parser_settings.tessdata_prefix or "").strip()
     if not tessdata_prefix:
         return ""
     if sys.platform == "win32":
-        escaped = tessdata_prefix.replace('"', '\\"')
-        quoted = f'"{escaped}"' if any(ch.isspace() for ch in tessdata_prefix) else escaped
-        return f"--tessdata-dir {quoted}"
+        resolved_prefix = _windows_short_path(tessdata_prefix)
+        if any(ch.isspace() for ch in resolved_prefix):
+            escaped = resolved_prefix.replace('"', '\\"')
+            return f'--tessdata-dir "{escaped}"'
+        return f"--tessdata-dir {resolved_prefix}"
     return f"--tessdata-dir {shlex.quote(tessdata_prefix)}"
 
 

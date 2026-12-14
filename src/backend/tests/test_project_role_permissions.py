@@ -443,3 +443,60 @@ def test_non_member_receives_resource_specific_404_not_project_not_found(
     item_resp = client.get(f"/api/v1/change-items/{ids['change_item_id']}", headers=outsider["headers"])
     assert item_resp.status_code == 404
     assert item_resp.json()["detail"] == "Change item not found"
+
+
+def test_requirement_candidate_accept_reject_hides_existence_from_outsider(
+    client,
+    session_factory,
+    register_user,
+    add_project_member_for_test,
+):
+    from app.models import AIRequirementCandidate, Document, DocumentParseRun, DocumentVersion, Project
+
+    outsider = register_user(email="cand-outsider@example.com", display_name="Cand Outsider")
+    viewer = register_user(email="cand-viewer@example.com", display_name="Cand Viewer")
+
+    with session_factory() as session:
+        project = Project(name="Candidate Secret Project")
+        session.add(project)
+        session.flush()
+        doc = Document(project_id=project.id, title="Secret Spec", document_type="SRS")
+        session.add(doc)
+        session.flush()
+        version = DocumentVersion(
+            document_id=doc.id,
+            version_label="v1",
+            file_name="v1.docx",
+            file_path="doc/v1.docx",
+            parse_status="parsed",
+        )
+        session.add(version)
+        session.flush()
+        parse_run = DocumentParseRun(document_version_id=version.id, parser_version="v1", status="parsed")
+        session.add(parse_run)
+        session.flush()
+        candidate = AIRequirementCandidate(
+            document_version_id=version.id,
+            parse_run_id=parse_run.id,
+            requirement_code="REQ-CAND-1",
+            source_block_key="blk-1",
+            title="Candidate requirement",
+            status="pending",
+        )
+        session.add(candidate)
+        session.commit()
+        project_id = project.id
+        candidate_id = candidate.id
+
+    add_project_member_for_test(project_id, viewer["user"]["id"], "viewer")
+
+    for path in (
+        f"/api/v1/requirement-candidates/{candidate_id}/accept",
+        f"/api/v1/requirement-candidates/{candidate_id}/reject",
+    ):
+        outsider_res = client.post(path, headers=outsider["headers"])
+        assert outsider_res.status_code == 404
+        assert outsider_res.json()["detail"] == "Requirement candidate not found"
+
+        viewer_res = client.post(path, headers=viewer["headers"])
+        assert viewer_res.status_code == 403
