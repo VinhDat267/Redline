@@ -17,6 +17,7 @@ import {
 import { encodeId } from "../lib/idCodec";
 import { useActiveProject } from "../context/ActiveProjectContext";
 import { useAuth } from "../auth/AuthContext";
+import { useModalA11y } from "../hooks/useModalA11y";
 import { listProjectContracts, listContractDrafts } from "../lib/api";
 
 // Standalone — no ScreenFrame needed
@@ -98,6 +99,10 @@ export function WorkspaceGatewayPage({ section = "contracts" }) {
   // resolveInfo = { message, contractId, parsedCount } — shown when not enough drafts
   const [resolveInfo, setResolveInfo] = useState(null);
   const [retryNonce, setRetryNonce] = useState(0);
+  const parseRequiredModalA11y = useModalA11y({
+    open: Boolean(resolveInfo),
+    onClose: () => setResolveInfo(null)
+  });
 
   /* ── Simple redirect (contracts, analytics) ── */
   useEffect(() => {
@@ -214,9 +219,7 @@ export function WorkspaceGatewayPage({ section = "contracts" }) {
       onClick={() => setResolveInfo(null)}
     >
       <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Parsed drafts required"
+        {...parseRequiredModalA11y.dialogProps}
         className="w-full max-w-[440px] bg-white border border-[#E6E8EA] overflow-hidden"
         style={{ borderRadius: "14px", boxShadow: "rgba(0,0,0,0.18) 0px 10px 36px", animation: "gwModalIn 0.2s ease-out" }}
         onClick={e => e.stopPropagation()}
@@ -228,11 +231,11 @@ export function WorkspaceGatewayPage({ section = "contracts" }) {
             style={{ borderRadius: "8px", background: "rgba(240,185,11,0.15)" }}
           >⚡</div>
           <div>
-            <p className="text-[16px] font-bold text-[#1E2026] leading-snug">
+            <h2 id={parseRequiredModalA11y.titleId} className="text-[16px] font-bold text-[#1E2026] leading-snug">
               {resolveInfo.needed === 1
                 ? "1 more parsed draft needed"
                 : `${resolveInfo.needed} more parsed drafts needed`}
-            </p>
+            </h2>
             <p className="text-[12px] font-medium text-[#848E9C] mt-0.5">
               {config.title} requires 2 parsed drafts
             </p>

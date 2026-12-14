@@ -283,4 +283,69 @@ describe("ProjectListPage", () => {
     const contractStat = screen.getByText(/total contracts/i).closest("div");
     expect(contractStat).toHaveTextContent("0");
   });
+
+  test("project modal supports Escape close, focus containment, aria-labelledby, and restores focus on close", async () => {
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+      if (url.endsWith("/api/v1/projects") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      return Promise.reject(new Error(`Unhandled: ${url} ${method}`));
+    });
+
+    renderProjectList();
+    expect(await screen.findByText(/project list/i)).toBeInTheDocument();
+
+    const newProjectBtn = screen.getByRole("button", { name: /new project/i });
+    newProjectBtn.focus();
+    fireEvent.click(newProjectBtn);
+
+    const dialog = screen.getByRole("dialog", { name: /new project/i });
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    const labelledBy = dialog.getAttribute("aria-labelledby");
+    expect(labelledBy).toBeTruthy();
+    expect(document.getElementById(labelledBy)).toHaveTextContent("New Project");
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.body.style.overflow).toBe("hidden");
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: /new project/i })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(newProjectBtn);
+    expect(document.body.style.overflow).toBe("");
+  });
+
+  test("does not nest action buttons inside project card Link elements", async () => {
+    const projects = [
+      buildProject({ id: 1, name: "Accessible Workspace", description: "Valid HTML structure" })
+    ];
+
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+      if (url.endsWith("/api/v1/projects") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: projects }));
+      }
+      return Promise.reject(new Error(`Unhandled: ${url} ${method}`));
+    });
+
+    renderProjectList();
+
+    const projectLink = await screen.findByRole("link", { name: "Accessible Workspace" });
+    const actionsBtn = screen.getByRole("button", { name: /project actions for accessible workspace/i });
+    expect(actionsBtn.closest("a")).toBeNull();
+    expect(projectLink.querySelector("button")).toBeNull();
+
+    fireEvent.click(actionsBtn);
+    const editBtn = screen.getByRole("button", { name: /edit project accessible workspace/i });
+    const deleteBtn = screen.getByRole("button", { name: /delete project accessible workspace/i });
+    expect(editBtn.closest("a")).toBeNull();
+    expect(deleteBtn.closest("a")).toBeNull();
+    expect(projectLink.querySelector("button")).toBeNull();
+
+    // Link precedes the card action menu in DOM order for natural keyboard Tab order,
+    // and opening the menu promotes its stacking context above sibling cards.
+    expect(projectLink.compareDocumentPosition(actionsBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(actionsBtn.closest(".absolute")).toHaveClass("z-50");
+  });
 });

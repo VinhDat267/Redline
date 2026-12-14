@@ -1,4 +1,6 @@
-import { useEffect, useId, useRef } from "react";
+import { useId, useRef } from "react";
+
+import { useModalA11y } from "../hooks/useModalA11y";
 
 export function ConfirmDialog({
   open,
@@ -10,32 +12,15 @@ export function ConfirmDialog({
   onCancel,
   isProcessing = false
 }) {
-  const titleId = useId();
   const descriptionId = useId();
   const cancelButtonRef = useRef(null);
-
-  useEffect(() => {
-    if (!open) {
-      return undefined;
-    }
-
-    const previousOverflow = document.body.style.overflow;
-
-    function handleKeyDown(event) {
-      if (event.key === "Escape" && !isProcessing) {
-        onCancel();
-      }
-    }
-
-    document.body.style.overflow = "hidden";
-    window.addEventListener("keydown", handleKeyDown);
-    cancelButtonRef.current?.focus();
-
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isProcessing, onCancel, open]);
+  const { titleId, dialogProps } = useModalA11y({
+    open,
+    onClose: onCancel,
+    disabled: isProcessing,
+    initialFocusRef: cancelButtonRef,
+    descriptionId
+  });
 
   if (!open) {
     return null;
@@ -52,9 +37,7 @@ export function ConfirmDialog({
       }}
     >
       <div
-        aria-describedby={descriptionId}
-        aria-labelledby={titleId}
-        aria-modal="true"
+        {...dialogProps}
         className="bg-white border border-[#E6E8EA] overflow-hidden"
         style={{
           borderRadius: "12px",
@@ -64,7 +47,6 @@ export function ConfirmDialog({
           animation: "modalFadeIn 0.2s ease-out",
         }}
         onClick={(event) => event.stopPropagation()}
-        role="dialog"
       >
         {/* Header — Heading 4: 20px/600 per spec */}
         <div className="px-6 pt-6 pb-2">
