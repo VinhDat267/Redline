@@ -8,7 +8,9 @@ import {
   FolderOpen,
   GitCompareArrows,
   MessageSquareText,
+  AlertTriangle,
   ArrowRight,
+  RefreshCw,
   Sparkles,
   Loader2,
 } from "lucide-react";
@@ -95,6 +97,7 @@ export function WorkspaceGatewayPage({ section = "contracts" }) {
   const [resolveError, setResolveError] = useState(null);
   // resolveInfo = { message, contractId, parsedCount } — shown when not enough drafts
   const [resolveInfo, setResolveInfo] = useState(null);
+  const [retryNonce, setRetryNonce] = useState(0);
 
   /* ── Simple redirect (contracts, analytics) ── */
   useEffect(() => {
@@ -107,9 +110,15 @@ export function WorkspaceGatewayPage({ section = "contracts" }) {
 
   /* ── Smart fetch redirect (parser, qa, compare, review) ── */
   useEffect(() => {
-    if (!activeProject || !token) return undefined;
+    if (!activeProject || !token) {
+      setResolveError(null);
+      return undefined;
+    }
     const SMART_SECTIONS = ["parser", "qa", "compare", "review"];
-    if (!SMART_SECTIONS.includes(section)) return undefined;
+    if (!SMART_SECTIONS.includes(section)) {
+      setResolveError(null);
+      return undefined;
+    }
 
     let isCurrent = true;
 
@@ -183,7 +192,7 @@ export function WorkspaceGatewayPage({ section = "contracts" }) {
     return () => {
       isCurrent = false;
     };
-  }, [activeProject, section, token, navigate]);
+  }, [activeProject, section, token, navigate, retryNonce]);
 
   /* Show a loading spinner while auto-resolving */
   if (isResolving) {
@@ -291,6 +300,30 @@ export function WorkspaceGatewayPage({ section = "contracts" }) {
           <h1 className="text-[28px] font-medium text-[#1E2026] mb-1" style={{ lineHeight: "1.00" }}>{config.title}</h1>
           <p className="text-[14px] font-medium text-[#848E9C] mt-2" style={{ lineHeight: "1.43" }}>{config.intro}</p>
         </div>
+
+        {resolveError && (
+          <div
+            role="alert"
+            className="mb-6 px-5 py-4 bg-[#FFF1F0] border border-[#F6465D]/30 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
+            style={{ borderRadius: "10px" }}
+          >
+            <div className="flex items-start gap-3">
+              <AlertTriangle size={18} className="text-[#F6465D] shrink-0 mt-0.5" aria-hidden="true" />
+              <p className="text-[13px] font-semibold text-[#C03050]" style={{ lineHeight: "1.5" }}>
+                {resolveError}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setRetryNonce((current) => current + 1)}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-white border border-[#F6465D]/40 text-[#C03050] font-semibold text-[13px] cursor-pointer shrink-0 hover:bg-[#FFF8F8]"
+              style={{ borderRadius: "8px", transition: "all 150ms ease" }}
+            >
+              <RefreshCw size={14} aria-hidden="true" />
+              Retry
+            </button>
+          </div>
+        )}
 
         {/* Entry point card — Binance spec: 12px radius, 5% shadow */}
         <div

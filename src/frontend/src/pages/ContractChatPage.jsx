@@ -10,6 +10,8 @@ import { Toast } from "../components/Toast";
 
 import { useAuth } from "../auth/AuthContext";
 import { useOptionalActiveProject } from "../context/ActiveProjectContext";
+import { useProjectRole } from "../hooks/useProjectRole";
+import { canReviewProject } from "../lib/projectRoles";
 import { Sidebar } from "../components/ScreenFrame";
 import {
   ApiError, cancelContractChatAttempt, createContractChatAttempt,
@@ -441,9 +443,12 @@ export function ContractChatPage() {
     }
   }
 
+  const projectRole = useProjectRole(contract?.project_id);
+  const canReview = !projectRole || canReviewProject(projectRole);
+
   async function handleAsk(e) {
     e.preventDefault();
-    if (!hasValidContractId) return;
+    if (!hasValidContractId || !canReview) return;
     const requestContractId = contractId;
     const q = query.trim();
     if (!q) { setError("Please enter a contract question."); return; }
@@ -491,7 +496,7 @@ export function ContractChatPage() {
   }
 
   async function handleRetry(msg) {
-    if (!hasValidContractId || !msg?.source_query || !msg.session_id || !msg.draft_id || !msg.attempt_id) return;
+    if (!hasValidContractId || !canReview || !msg?.source_query || !msg.session_id || !msg.draft_id || !msg.attempt_id) return;
     const requestContractId = contractId;
     const session = sessions.find(s => s.id === msg.session_id) ?? { id: msg.session_id, draft_id: msg.draft_id };
     setIsSending(true); setIsStopping(false); setError("");
@@ -599,10 +604,12 @@ export function ContractChatPage() {
             <span style={{ fontSize: "11px", fontWeight: 700, color: "#1E2026" }}>Sessions</span>
             <span style={{ fontSize: "10px", fontWeight: 700, padding: "1px 6px", borderRadius: "20px", background: "#F4F5F7", color: "#848E9C" }}>{sessions.length}</span>
           </div>
-          <button type="button" aria-label="New session" disabled={isSending || !activeDraftId} onClick={handleNewSession}
-            style={{ width: "26px", height: "26px", borderRadius: "6px", border: "1px solid #E6E8EA", background: "#F4F5F7", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", transition: "all 120ms" }}>
-            <Plus size={13} style={{ color: "#474D57" }} />
-          </button>
+          {canReview && (
+            <button type="button" aria-label="New session" disabled={isSending || !activeDraftId} onClick={handleNewSession}
+              style={{ width: "26px", height: "26px", borderRadius: "6px", border: "1px solid #E6E8EA", background: "#F4F5F7", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", transition: "all 120ms" }}>
+              <Plus size={13} style={{ color: "#474D57" }} />
+            </button>
+          )}
         </div>
 
         {/* Scope selector */}
@@ -767,13 +774,15 @@ export function ContractChatPage() {
                     : "AI searches through your contract to find verified answers with source references."}
                 </p>
               </div>
-              <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: "8px", maxWidth: "600px" }}>
-                {promptExamples.map(ex => (
-                  <button key={ex.text} type="button" className="cc-prompt-pill" onClick={() => setQuery(ex.text)}>
-                    <span>{ex.icon}</span> {ex.text}
-                  </button>
-                ))}
-              </div>
+              {canReview && (
+                <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: "8px", maxWidth: "600px" }}>
+                  {promptExamples.map(ex => (
+                    <button key={ex.text} type="button" className="cc-prompt-pill" onClick={() => setQuery(ex.text)}>
+                      <span>{ex.icon}</span> {ex.text}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           ) : displayed.map((msg, i) => {
             const isAI = msg.role === "assistant";
@@ -836,7 +845,7 @@ export function ContractChatPage() {
                         <span data-testid={msg.failed ? "bubble-failed-badge" : "bubble-stopped-badge"} style={{ fontSize: "10px", padding: "2px 7px", borderRadius: "4px", background: msg.failed ? "#FFF1F0" : "#F4F5F7", color: msg.failed ? "#C03050" : "#848E9C", fontWeight: 700 }}>
                           {msg.failed ? "Failed" : "Stopped"}
                         </span>
-                        {msg === retryable && (
+                        {canReview && msg === retryable && (
                           <button type="button" disabled={isSending}
                             style={{ display: "flex", alignItems: "center", gap: "4px", fontSize: "11px", fontWeight: 700, color: "#1EAEDB", background: "none", border: "none", cursor: "pointer", padding: "0" }}
                             onClick={() => void handleRetry(msg)}>
@@ -859,45 +868,57 @@ export function ContractChatPage() {
         <div style={{ flexShrink: 0, padding: "12px 32px 16px", borderTop: "1px solid #E6E8EA", background: "#fff" }}>
           {/* Centered constraint wrapper */}
           <div style={{ maxWidth: "760px", margin: "0 auto" }}>
-            <form onSubmit={hasStream ? (e) => { e.preventDefault(); void handleStop(); } : handleAsk}>
-              <div className="cc-input-box">
-                <textarea id="contract-chat-query" className="cc-textarea" rows={1}
-                  aria-label="Ask about this contract"
-                  placeholder={hasStream ? "AI is answering…" : "Ask about this contract…"}
-                  value={query} onChange={e => setQuery(e.target.value)}
-                  disabled={hasStream}
-                  onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !hasStream) { e.preventDefault(); handleAsk(e); } }}
-                />
-                {/* Send ↔ Stop — same Binance amber button, icon swaps */}
-                <button type="submit"
-                  className="cc-send-btn"
-                  aria-label={hasStream ? "Stop" : "Send message"}
-                  disabled={(!hasStream && (isSending || !activeDraftId)) || (hasStream && isStopping)}
-                  title={hasStream ? "Stop generating" : "Send"}
-                  onClick={hasStream ? (e) => { e.preventDefault(); void handleStop(); } : undefined}
-                  style={{ background: hasStream ? "#E8A900" : undefined }}>
-                  {hasStream
-                    ? (isStopping
-                      ? <div style={{ width: "13px", height: "13px", borderRadius: "50%", border: "2px solid rgba(30,32,38,.25)", borderTopColor: "#1E2026", animation: "ccSpin .8s linear infinite" }} />
-                      : <Square size={14} fill="#1E2026" strokeWidth={0} />)
-                    : (isSending
-                      ? <div style={{ width: "14px", height: "14px", borderRadius: "50%", border: "2px solid rgba(30,32,38,.3)", borderTopColor: "#1E2026", animation: "ccSpin .8s linear infinite" }} />
-                      : <Send size={15} />)}
-                </button>
-              </div>
-            </form>
-            {/* Regenerate + disclaimer */}
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "10px", marginTop: "6px" }}>
-              {retryable && !hasStream && (
-                <button type="button" aria-label="Regenerate answer" disabled={isSending} onClick={() => void handleRetry(retryable)}
-                  style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "10px", fontWeight: 700, color: "#848E9C", background: "none", border: "none", cursor: "pointer", padding: 0, transition: "color 150ms" }}
-                  onMouseEnter={e => e.currentTarget.style.color = "#1E2026"}
-                  onMouseLeave={e => e.currentTarget.style.color = "#848E9C"}>
-                  <RotateCcw size={10} /> Regenerate
-                </button>
-              )}
-              <p style={{ fontSize: "10px", color: "#C0C6CF", margin: 0 }}>AI responses may contain inaccuracies. Verify critical terms against cited source evidence.</p>
-            </div>
+            {canReview ? (
+              <>
+                <form onSubmit={hasStream ? (e) => { e.preventDefault(); void handleStop(); } : handleAsk}>
+                  <div className="cc-input-box">
+                    <textarea id="contract-chat-query" className="cc-textarea" rows={1}
+                      aria-label="Ask about this contract"
+                      placeholder={hasStream ? "AI is answering…" : "Ask about this contract…"}
+                      value={query} onChange={e => setQuery(e.target.value)}
+                      disabled={hasStream}
+                      onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !hasStream) { e.preventDefault(); handleAsk(e); } }}
+                    />
+                    {/* Send ↔ Stop — same Binance amber button, icon swaps */}
+                    <button type="submit"
+                      className="cc-send-btn"
+                      aria-label={hasStream ? "Stop" : "Send message"}
+                      disabled={(!hasStream && (isSending || !activeDraftId)) || (hasStream && isStopping)}
+                      title={hasStream ? "Stop generating" : "Send"}
+                      onClick={hasStream ? (e) => { e.preventDefault(); void handleStop(); } : undefined}
+                      style={{ background: hasStream ? "#E8A900" : undefined }}>
+                      {hasStream
+                        ? (isStopping
+                          ? <div style={{ width: "13px", height: "13px", borderRadius: "50%", border: "2px solid rgba(30,32,38,.25)", borderTopColor: "#1E2026", animation: "ccSpin .8s linear infinite" }} />
+                          : <Square size={14} fill="#1E2026" strokeWidth={0} />)
+                        : (isSending
+                          ? <div style={{ width: "14px", height: "14px", borderRadius: "50%", border: "2px solid rgba(30,32,38,.3)", borderTopColor: "#1E2026", animation: "ccSpin .8s linear infinite" }} />
+                          : <Send size={15} />)}
+                    </button>
+                  </div>
+                </form>
+                {/* Regenerate + disclaimer */}
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "10px", marginTop: "6px" }}>
+                  {retryable && !hasStream && (
+                    <button type="button" aria-label="Regenerate answer" disabled={isSending} onClick={() => void handleRetry(retryable)}
+                      style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "10px", fontWeight: 700, color: "#848E9C", background: "none", border: "none", cursor: "pointer", padding: 0, transition: "color 150ms" }}
+                      onMouseEnter={e => e.currentTarget.style.color = "#1E2026"}
+                      onMouseLeave={e => e.currentTarget.style.color = "#848E9C"}>
+                      <RotateCcw size={10} /> Regenerate
+                    </button>
+                  )}
+                  <p style={{ fontSize: "10px", color: "#C0C6CF", margin: 0 }}>AI responses may contain inaccuracies. Verify critical terms against cited source evidence.</p>
+                </div>
+              </>
+            ) : (
+              <p
+                role="note"
+                style={{ margin: 0, padding: "10px 14px", borderRadius: "10px", background: "#F5F5F5", border: "1px solid #E6E8EA", fontSize: "13px", color: "#474D57" }}
+              >
+                You have <strong>{projectRole || "viewer"}</strong> access to this project. Only reviewers, editors, admins, and owners can
+                start chat sessions or ask questions.
+              </p>
+            )}
           </div>
         </div>
       </main>

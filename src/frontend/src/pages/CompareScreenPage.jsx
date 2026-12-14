@@ -5,6 +5,8 @@ import { decodeId, encodeId } from "../lib/idCodec";
 import { InlineDiff } from "../components/InlineDiff";
 import { useAuth } from "../auth/AuthContext";
 import { useOptionalActiveProject } from "../context/ActiveProjectContext";
+import { useProjectRole } from "../hooks/useProjectRole";
+import { canEditProjectContent, canReviewProject } from "../lib/projectRoles";
 import { Sidebar } from "../components/ScreenFrame";
 import { Toast } from "../components/Toast";
 import {
@@ -136,6 +138,18 @@ function clampPage(value, totalPages) {
     return 1;
   }
   return Math.min(value, Math.max(totalPages, 1));
+}
+function isEditableElement(element) {
+  if (!element) return false;
+  const tag = element.tagName;
+  return (
+    tag === "INPUT" ||
+    tag === "TEXTAREA" ||
+    tag === "SELECT" ||
+    element.isContentEditable === true ||
+    element.getAttribute?.("contenteditable") === "true" ||
+    element.getAttribute?.("contenteditable") === ""
+  );
 }
 export function CompareScreenPage() {
   const { logout, token } = useAuth();
@@ -549,13 +563,16 @@ export function CompareScreenPage() {
         nextParams.delete(key);
         return;
       }
-      nextParams.set(key, String(value));
+      nextParams.set(key, key === "change" ? encodeId(value) : String(value));
     });
     if (shouldResetSelection && !Object.prototype.hasOwnProperty.call(updates, "change")) {
       nextParams.delete("change");
     }
     setSearchParams(nextParams);
   }
+  const projectRole = useProjectRole(compareRun?.document?.project_id);
+  const canEditContent = !projectRole || canEditProjectContent(projectRole);
+  const canReview = !projectRole || canReviewProject(projectRole);
   const stats = [
     {
       label: "Source Version",
@@ -602,18 +619,23 @@ export function CompareScreenPage() {
   // Keyboard J/K navigation
   useEffect(() => {
     function onKey(e) {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (isEditableElement(e.target) || isEditableElement(document.activeElement)) return;
       const idx = filteredQueue.findIndex(i => i.id === selectedChangeId);
       // J = next (down), K = prev (up) — vim convention
       if ((e.key === 'j' || e.key === 'J') && idx < filteredQueue.length - 1) {
-        const nextParams = new URLSearchParams(window.location.search);
-        nextParams.set('change', String(filteredQueue[idx + 1].id));
-        setSearchParams(nextParams);
+        setSearchParams((prev) => {
+          const nextParams = new URLSearchParams(prev);
+          nextParams.set('change', encodeId(filteredQueue[idx + 1].id));
+          return nextParams;
+        });
       }
       if ((e.key === 'k' || e.key === 'K') && idx > 0) {
-        const nextParams = new URLSearchParams(window.location.search);
-        nextParams.set('change', String(filteredQueue[idx - 1].id));
-        setSearchParams(nextParams);
+        setSearchParams((prev) => {
+          const nextParams = new URLSearchParams(prev);
+          nextParams.set('change', encodeId(filteredQueue[idx - 1].id));
+          return nextParams;
+        });
       }
     }
     window.addEventListener('keydown', onKey);
@@ -851,28 +873,44 @@ export function CompareScreenPage() {
                   ? <><div style={{ width: '11.5px', height: '11.5px', borderRadius: '50%', border: '2px solid rgba(71,77,87,0.2)', borderTopColor: '#474D57', animation: 'cwSpin 0.8s linear infinite' }} /> Exporting…</>
                   : <><Download size={12} /> Export</>}
               </button>
-              <button type="button" disabled={isRecomparing || !compareRun}
-                onClick={handleRerunCompare}
-                onMouseEnter={e => { if (!e.currentTarget.disabled) { e.currentTarget.style.transform = 'translateY(-1px)'; e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.08)'; } }}
-                onMouseLeave={e => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = 'none'; }}
-                style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '5px 12px', borderRadius: '6px', border: '1px solid #E6E8EA', color: '#474D57', fontSize: '11px', fontWeight: 600, background: '#fff', cursor: isRecomparing || !compareRun ? 'not-allowed' : 'pointer', opacity: isRecomparing || !compareRun ? 0.6 : 1, transition: 'all 150ms' }}>
-                {isRecomparing ? (
-                  <><div style={{ width: '11.5px', height: '11.5px', borderRadius: '50%', border: '2px solid rgba(71,77,87,0.2)', borderTopColor: '#474D57', animation: 'cwSpin 0.8s linear infinite' }} /> Re-running…</>
-                ) : (
-                  <><RefreshCw size={12} /> Re-run</>
-                )}
-              </button>
-              <button type="button" disabled={isGeneratingAiDrafts || !compareRun || queue.length === 0}
-                onClick={handleGenerateAiDrafts}
-                onMouseEnter={e => { if (!e.currentTarget.disabled) { e.currentTarget.style.transform = 'translateY(-1px)'; e.currentTarget.style.boxShadow = '0 4px 14px rgba(240,185,11,0.4)'; } }}
-                onMouseLeave={e => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = '0 2px 6px rgba(240,185,11,0.2)'; }}
-                style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '5px 14px', borderRadius: '6px', background: '#F0B90B', color: '#1E2026', border: 'none', fontSize: '12px', fontWeight: 700, cursor: isGeneratingAiDrafts || !compareRun || queue.length === 0 ? 'not-allowed' : 'pointer', opacity: isGeneratingAiDrafts || !compareRun || queue.length === 0 ? 0.5 : 1, boxShadow: '0 2px 6px rgba(240,185,11,0.2)', transition: 'all 150ms' }}>
-                {isGeneratingAiDrafts
-                  ? <><div style={{ width: '11px', height: '11px', borderRadius: '50%', border: '2px solid rgba(30,32,38,0.2)', borderTopColor: '#1E2026', animation: 'cwSpin 0.8s linear infinite' }} /> Generating…</>
-                  : <><Sparkles size={13} /> Generate AI</>}
-              </button>
+              {canEditContent && (
+                <button type="button" disabled={isRecomparing || !compareRun}
+                  onClick={handleRerunCompare}
+                  onMouseEnter={e => { if (!e.currentTarget.disabled) { e.currentTarget.style.transform = 'translateY(-1px)'; e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.08)'; } }}
+                  onMouseLeave={e => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = 'none'; }}
+                  style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '5px 12px', borderRadius: '6px', border: '1px solid #E6E8EA', color: '#474D57', fontSize: '11px', fontWeight: 600, background: '#fff', cursor: isRecomparing || !compareRun ? 'not-allowed' : 'pointer', opacity: isRecomparing || !compareRun ? 0.6 : 1, transition: 'all 150ms' }}>
+                  {isRecomparing ? (
+                    <><div style={{ width: '11.5px', height: '11.5px', borderRadius: '50%', border: '2px solid rgba(71,77,87,0.2)', borderTopColor: '#474D57', animation: 'cwSpin 0.8s linear infinite' }} /> Re-running…</>
+                  ) : (
+                    <><RefreshCw size={12} /> Re-run</>
+                  )}
+                </button>
+              )}
+              {canReview && (
+                <button type="button" disabled={isGeneratingAiDrafts || !compareRun || queue.length === 0}
+                  onClick={handleGenerateAiDrafts}
+                  onMouseEnter={e => { if (!e.currentTarget.disabled) { e.currentTarget.style.transform = 'translateY(-1px)'; e.currentTarget.style.boxShadow = '0 4px 14px rgba(240,185,11,0.4)'; } }}
+                  onMouseLeave={e => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = '0 2px 6px rgba(240,185,11,0.2)'; }}
+                  style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '5px 14px', borderRadius: '6px', background: '#F0B90B', color: '#1E2026', border: 'none', fontSize: '12px', fontWeight: 700, cursor: isGeneratingAiDrafts || !compareRun || queue.length === 0 ? 'not-allowed' : 'pointer', opacity: isGeneratingAiDrafts || !compareRun || queue.length === 0 ? 0.5 : 1, boxShadow: '0 2px 6px rgba(240,185,11,0.2)', transition: 'all 150ms' }}>
+                  {isGeneratingAiDrafts
+                    ? <><div style={{ width: '11px', height: '11px', borderRadius: '50%', border: '2px solid rgba(30,32,38,0.2)', borderTopColor: '#1E2026', animation: 'cwSpin 0.8s linear infinite' }} /> Generating…</>
+                    : <><Sparkles size={13} /> Generate AI</>}
+                </button>
+              )}
             </div>
           </div>
+          {!canEditContent && (
+            <p
+              role="note"
+              style={{ flexShrink: 0, margin: 0, padding: '8px 20px', fontSize: '12px', color: '#474D57', background: '#F5F5F5', borderBottom: '1px solid #E6E8EA' }}
+            >
+              {!canReview ? (
+                <>You have <strong>{projectRole || "viewer"}</strong> access to this project. Viewers have read-only access and cannot re-run comparisons or generate AI review drafts.</>
+              ) : (
+                <>You have <strong>{projectRole}</strong> access to this project. Only editors, admins, and owners can re-run comparisons.</>
+              )}
+            </p>
+          )}
           {/* Banners are now handled as transient non-blocking Toast popups */}
           {/* Main diff content */}
           <div style={{ flex: 1, overflowY: 'auto', padding: '28px 32px' }}>
@@ -1018,7 +1056,7 @@ export function CompareScreenPage() {
                     <p style={{ fontSize: '12px', color: '#848E9C' }}>
                       {selectedChange ? 'No AI draft for this change yet.' : 'Select a change to see AI analysis.'}
                     </p>
-                    {selectedChange && (
+                    {canReview && selectedChange && (
                       <button type="button" disabled={isGeneratingAiDrafts} onClick={handleGenerateAiDrafts}
                         style={{ padding: '5px 14px', borderRadius: '6px', background: '#F0B90B', color: '#1E2026', border: 'none', fontSize: '11px', fontWeight: 700, cursor: 'pointer', marginTop: '4px' }}>
                         Generate AI Draft

@@ -518,4 +518,73 @@ describe("ContractDetailPage", () => {
       expect(screen.getByTestId("active-project-probe")).toHaveTextContent("7:Deep-Link Project");
     });
   });
+
+  function mockContractRoleWorkspace(role, existingCompareRuns = []) {
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+      if (url.endsWith("/api/v1/projects/1") && method === "GET") {
+        return Promise.resolve(
+          jsonResponse({ data: { id: 1, name: "Alpha Project", current_user_role: role } })
+        );
+      }
+      if (url.endsWith("/api/v1/contracts/10") && method === "GET") {
+        return Promise.resolve(
+          jsonResponse({
+            data: {
+              id: 10, project_id: 1, project_name: "Alpha Project", title: "Vendor MSA",
+              contract_type: "MSA", description: null,
+              created_at: "2026-03-26T08:00:00Z", updated_at: "2026-03-26T09:00:00Z"
+            }
+          })
+        );
+      }
+      if (url.endsWith("/api/v1/contracts/10/drafts") && method === "GET") {
+        return Promise.resolve(
+          jsonResponse({
+            data: [
+              { id: 601, contract_id: 10, draft_label: "v1.0", file_name: "a.docx", parse_status: "parsed", notes: null, uploaded_by_display_name: "Tester", uploaded_at: "2026-03-26T08:00:00Z", active_parse_run_id: 601 },
+              { id: 602, contract_id: 10, draft_label: "v2.0", file_name: "b.docx", parse_status: "parsed", notes: null, uploaded_by_display_name: "Tester", uploaded_at: "2026-03-26T08:01:00Z", active_parse_run_id: 602 }
+            ]
+          })
+        );
+      }
+      if (url.includes("/api/v1/contracts/10/compare-runs") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: existingCompareRuns }));
+      }
+      return Promise.reject(new Error(`Unhandled: ${url} ${method}`));
+    });
+  }
+
+  test("hides edit, upload, and new compare buttons for viewers and shows a role notice", async () => {
+    mockContractRoleWorkspace("viewer");
+
+    renderContractDetail();
+
+    expect(await screen.findByText("a.docx")).toBeInTheDocument();
+    expect(await screen.findByRole("note")).toHaveTextContent(/you have viewer access to this project/i);
+    expect(screen.queryByRole("button", { name: /edit metadata/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /upload draft/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /run compare/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /contract q&a/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /open parser workspace for v1\.0/i })).toBeInTheDocument();
+  });
+
+  test("keeps edit, upload, and run compare buttons visible for editors without a role notice", async () => {
+    mockContractRoleWorkspace("editor");
+
+    renderContractDetail();
+
+    expect(await screen.findByText("a.docx")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(fetch).toHaveBeenCalledWith(
+        expect.stringContaining("/api/v1/projects/1"),
+        expect.anything()
+      );
+    });
+    expect(screen.getByRole("button", { name: /edit metadata/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /upload draft/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /run compare/i })).toBeInTheDocument();
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
 });

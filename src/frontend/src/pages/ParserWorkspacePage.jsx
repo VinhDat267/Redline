@@ -6,6 +6,8 @@ import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronDown, FileSearch, FileTe
 
 import { useAuth } from "../auth/AuthContext";
 import { useOptionalActiveProject } from "../context/ActiveProjectContext";
+import { useProjectRole } from "../hooks/useProjectRole";
+import { canEditProjectContent } from "../lib/projectRoles";
 import { ScreenFrame, SectionCard } from "../components/ScreenFrame";
 import {
   ApiError,
@@ -409,6 +411,7 @@ function ParsedPreview({ surfaceDetail, selectedInspector, onSelectBlock, onSele
 }
 
 function RequirementCandidatePanel({
+  canEditContent = true,
   candidateResult,
   isActionDisabled,
   isBatchProcessing,
@@ -536,39 +539,41 @@ function RequirementCandidatePanel({
         )}
 
         {/* Primary + rescan action row */}
-        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center", marginBottom: hasPending && candidates.length > 1 ? "8px" : "0" }}>
-          <button
-            disabled={!canExtract || allBusy || isGeneratingCandidates}
-            onClick={onGenerate}
-            type="button"
-            style={{
-              display: "inline-flex", alignItems: "center", gap: "6px",
-              padding: "9px 18px", borderRadius: "50px", border: "none",
-              background: !canExtract || allBusy || isGeneratingCandidates ? "#E6E8EA" : "#F0B90B",
-              color: !canExtract || allBusy || isGeneratingCandidates ? "#848E9C" : "#1E2026",
-              fontWeight: 700, fontSize: "13px", cursor: !canExtract || allBusy || isGeneratingCandidates ? "not-allowed" : "pointer",
-              transition: "all 180ms ease",
-              boxShadow: !canExtract || allBusy || isGeneratingCandidates ? "none" : "0 2px 8px rgba(240,185,11,0.24)",
-            }}
-          >
-            {isGeneratingCandidates ? (
-              <>
-                <span style={{
-                  width: "13px", height: "13px", borderRadius: "50%",
-                  border: "2px solid #1E2026", borderTopColor: "transparent",
-                  animation: "spin 0.7s linear infinite", display: "inline-block",
-                }} />
-                Extracting…
-              </>
-            ) : (
-              <>
-                <Sparkles size={14} />
-                Extract Obligations with AI
-              </>
-            )}
-          </button>
+        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center", marginBottom: canEditContent && hasPending && candidates.length > 1 ? "8px" : "0" }}>
+          {canEditContent && (
+            <button
+              disabled={!canExtract || allBusy || isGeneratingCandidates}
+              onClick={onGenerate}
+              type="button"
+              style={{
+                display: "inline-flex", alignItems: "center", gap: "6px",
+                padding: "9px 18px", borderRadius: "50px", border: "none",
+                background: !canExtract || allBusy || isGeneratingCandidates ? "#E6E8EA" : "#F0B90B",
+                color: !canExtract || allBusy || isGeneratingCandidates ? "#848E9C" : "#1E2026",
+                fontWeight: 700, fontSize: "13px", cursor: !canExtract || allBusy || isGeneratingCandidates ? "not-allowed" : "pointer",
+                transition: "all 180ms ease",
+                boxShadow: !canExtract || allBusy || isGeneratingCandidates ? "none" : "0 2px 8px rgba(240,185,11,0.24)",
+              }}
+            >
+              {isGeneratingCandidates ? (
+                <>
+                  <span style={{
+                    width: "13px", height: "13px", borderRadius: "50%",
+                    border: "2px solid #1E2026", borderTopColor: "transparent",
+                    animation: "spin 0.7s linear infinite", display: "inline-block",
+                  }} />
+                  Extracting…
+                </>
+              ) : (
+                <>
+                  <Sparkles size={14} />
+                  Extract Obligations with AI
+                </>
+              )}
+            </button>
+          )}
 
-          {candidates.length > 0 && (
+          {canEditContent && candidates.length > 0 && (
             <button
               disabled={!canExtract || allBusy || isGeneratingCandidates}
               onClick={onRegenerate}
@@ -595,7 +600,7 @@ function RequirementCandidatePanel({
         </div>
 
         {/* Batch actions row */}
-        {hasPending && candidates.length > 1 && (
+        {canEditContent && hasPending && candidates.length > 1 && (
           <div style={{
             display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center",
             padding: "10px 12px", borderRadius: "8px", marginTop: "4px",
@@ -781,8 +786,8 @@ function RequirementCandidatePanel({
                       </div>
                     )}
 
-                    {/* Action buttons — only shown when pending */}
-                    {isPending && (
+                    {/* Action buttons — only shown when pending and user can edit */}
+                    {canEditContent && isPending && (
                       <div style={{ display: "flex", gap: "6px", marginTop: "10px" }}>
                         <button
                           aria-label={`Confirm ${candidate.requirement_code}`}
@@ -1322,6 +1327,8 @@ export function ParserWorkspacePage() {
     }
   }
 
+  const projectRole = useProjectRole(workspace?.document?.project_id);
+  const canEditContent = !projectRole || canEditProjectContent(projectRole);
   const selectedVersion =
     workspace?.versions?.find((version) => version.id === selectedVersionId) ?? workspace?.selected_version ?? null;
   const selectedGroupEntries = workspace?.surface_groups?.[activeSurfaceGroup] ?? [];
@@ -1368,6 +1375,16 @@ export function ParserWorkspacePage() {
         {error ? (
           <div className="mx-4 mt-3 p-3 text-[13px]" style={{ background: '#FFF1F0', border: '1px solid #F6465D33', borderRadius: '8px', color: '#F6465D' }}>{error}</div>
         ) : null}
+        {!canEditContent && (
+          <p
+            className="mx-4 mt-3 mb-1 px-3 py-2.5 text-[12px] text-[#474D57] bg-[#F5F5F5] border border-[#E6E8EA]"
+            role="note"
+            style={{ borderRadius: '8px', lineHeight: '1.45' }}
+          >
+            You have <strong>{projectRole || "viewer"}</strong> access to this project. Only editors, admins, and owners can
+            parse versions or manage AI obligation candidates.
+          </p>
+        )}
 
         {/* ── ACCORDION: Versions ─────────────────────────────────────────── */}
         <div style={{ borderBottom: '1px solid #E6E8EA' }}>
@@ -1574,6 +1591,7 @@ export function ParserWorkspacePage() {
           {sidebarOpen.ai && (
             <div className="px-4 pb-3">
               <RequirementCandidatePanel
+                canEditContent={canEditContent}
                 candidateResult={candidateResult}
                 isActionDisabled={isWorkspaceLoading || isSurfaceLoading}
                 isBatchProcessing={isBatchProcessing}
@@ -1748,7 +1766,7 @@ export function ParserWorkspacePage() {
                     ? 'Review the Diagnostics Log in the sidebar for errors, then fix the source file and re-run parse.'
                     : 'Click "Re-parse" in the sidebar to extract and view intelligent document blocks.'}
               </p>
-              {selectedVersion && selectedVersion.parse_status !== 'failed' && (
+              {canEditContent && selectedVersion && selectedVersion.parse_status !== 'failed' && (
                 <button
                   className="mt-5 flex items-center gap-1.5 font-semibold text-[13px] cursor-pointer"
                   style={{ background: '#F0B90B', color: '#1E2026', padding: '8px 20px', borderRadius: '50px', border: 'none', transition: 'all 200ms ease' }}
@@ -1812,7 +1830,7 @@ export function ParserWorkspacePage() {
       </section>
 
       {/* ── Floating Action Button: Parse / Re-parse ────────────────────── */}
-      {selectedVersion && (
+      {canEditContent && selectedVersion && (
         <button
           aria-label={parseActionVersionId === selectedVersion.id ? 'Parsing in progress…' : `${getParseActionLabel(selectedVersion)} ${selectedVersion.version_label}`}
           onClick={() => handleParseVersion(selectedVersion)}

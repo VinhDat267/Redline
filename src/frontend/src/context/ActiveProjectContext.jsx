@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { normalizeProjectRole } from "../lib/projectRoles";
 
 export const ACTIVE_PROJECT_STORAGE_KEY = "redline_active_project";
 export const ACTIVE_PROJECT_CLEAR_EVENT = "redline:active-project-clear";
@@ -92,11 +93,22 @@ export function ActiveProjectProvider({ children }) {
         const prev = activeProjectRef.current;
         const rawName = typeof project.name === "string" ? project.name.trim() : "";
         const resolvedName = rawName || (prev?.id === normalizedId && prev?.name ? prev.name : `Project #${normalizedId}`);
-        if (prev && prev.id === normalizedId && prev.name === resolvedName) {
+        const incomingRole = normalizeProjectRole(project.current_user_role) || null;
+        const resolvedRole = incomingRole ?? (prev?.id === normalizedId ? (prev?.current_user_role ?? null) : null);
+        if (
+            prev &&
+            prev.id === normalizedId &&
+            prev.name === resolvedName &&
+            (prev.current_user_role ?? null) === resolvedRole
+        ) {
             return;
         }
-        const slim = { id: normalizedId, name: resolvedName };
-        localStorage.setItem(ACTIVE_PROJECT_STORAGE_KEY, JSON.stringify(slim));
+        const slim = resolvedRole
+            ? { id: normalizedId, name: resolvedName, current_user_role: resolvedRole }
+            : { id: normalizedId, name: resolvedName };
+        if (!prev || prev.id !== normalizedId || prev.name !== resolvedName) {
+            localStorage.setItem(ACTIVE_PROJECT_STORAGE_KEY, JSON.stringify({ id: normalizedId, name: resolvedName }));
+        }
         activeProjectRef.current = slim;
         setActiveProjectState(slim);
     }, []);

@@ -237,9 +237,9 @@ export function ProjectDetailPage() {
     if (location.state?.feedback) {
       setFeedback(location.state.feedback);
       // Clear the location state so it doesn't show again on manual refreshes
-      window.history.replaceState({}, document.title);
+      navigate(location.pathname + location.search, { replace: true, state: null });
     }
-  }, [location]);
+  }, [location, navigate]);
 
   useEffect(() => {
     let isCurrent = true;
@@ -361,6 +361,20 @@ export function ProjectDetailPage() {
   const canManageMembers = canManageProjectMembers(currentUserRole);
   // While the role is unknown, keep actions visible; the backend still enforces roles.
   const canEditContent = !currentUserRole || canEditProjectContent(currentUserRole);
+
+  useEffect(() => {
+    if (!hasValidProjectId || !project || !currentUserRole) {
+      return;
+    }
+    if (project.id != null && Number(project.id) !== Number(projectId)) {
+      return;
+    }
+    setActiveProject({
+      id: project.id ?? projectId,
+      name: project.name,
+      current_user_role: currentUserRole
+    });
+  }, [currentUserRole, hasValidProjectId, project, projectId, setActiveProject]);
 
   const refreshInvitationInventory = useCallback(async () => {
     if (!hasValidProjectId) return false;

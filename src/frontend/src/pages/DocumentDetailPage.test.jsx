@@ -917,4 +917,65 @@ describe("DocumentDetailPage", () => {
     expect(screen.getByLabelText(/document title/i)).toBe(titleInput);
     expect(document.activeElement).toBe(titleInput);
   });
+
+  function mockDocumentRoleWorkspace(role) {
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+      if (url.endsWith("/api/v1/projects/1") && method === "GET") {
+        return Promise.resolve(
+          jsonResponse({ data: { id: 1, name: "Alpha Project", current_user_role: role } })
+        );
+      }
+      if (url.endsWith("/api/v1/documents/10") && method === "GET") {
+        return Promise.resolve(jsonResponse(buildDocumentPayload()));
+      }
+      if (url.endsWith("/api/v1/documents/10/versions") && method === "GET") {
+        return Promise.resolve(
+          jsonResponse(
+            buildVersionListPayload([
+              buildVersion({ id: 101, version_label: "v1.0", parse_status: "parsed", active_parse_run_id: 301 }),
+              buildVersion({ id: 102, version_label: "v2.0", parse_status: "parsed", active_parse_run_id: 302 })
+            ])
+          )
+        );
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url} ${method}`));
+    });
+  }
+
+  test("hides document/version edit, upload, delete, and compare launch controls from viewers", async () => {
+    mockDocumentRoleWorkspace("viewer");
+
+    renderDocumentDetail();
+
+    expect((await screen.findAllByText("v1.0")).length).toBeGreaterThan(0);
+    expect(await screen.findByRole("note")).toHaveTextContent(/you have viewer access to this project/i);
+    expect(screen.queryByRole("button", { name: /edit metadata/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /upload version/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^edit$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^delete$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /launch compare/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /open parser workspace for v1\.0/i })).toBeInTheDocument();
+  });
+
+  test("shows document/version management and compare launch controls for editors", async () => {
+    mockDocumentRoleWorkspace("editor");
+
+    renderDocumentDetail();
+
+    expect((await screen.findAllByText("v1.0")).length).toBeGreaterThan(0);
+    await waitFor(() => {
+      expect(fetch).toHaveBeenCalledWith(
+        expect.stringContaining("/api/v1/projects/1"),
+        expect.anything()
+      );
+    });
+    expect(screen.getByRole("button", { name: /edit metadata/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /upload version/i })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /^edit$/i }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: /^delete$/i }).length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: /launch compare/i })).toBeInTheDocument();
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
 });

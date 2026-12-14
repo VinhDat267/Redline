@@ -1,9 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { AuthProvider } from "../auth/AuthContext";
 import { ActiveProjectProvider, useActiveProject } from "../context/ActiveProjectContext";
+import { encodeId } from "../lib/idCodec";
 import { CompareScreenPage } from "./CompareScreenPage";
 
 function jsonResponse(payload, status = 200) {
@@ -1285,5 +1286,194 @@ describe("CompareScreenPage", () => {
     expect(
       fetch.mock.calls.filter(([u]) => String(u).endsWith("/api/v1/compare-runs/55")).length
     ).toBe(compareRunCallsBefore);
+  });
+
+  test("encodes the ?change= query parameter with encodeId when selecting items via click or keyboard", async () => {
+    const queueItems = [
+      buildQueueItem({ id: 900, summary: "First clause change" }),
+      buildQueueItem({ id: 901, summary: "Second clause change" })
+    ];
+
+    fetch.mockImplementation((input) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/compare-runs/55")) {
+        return Promise.resolve(jsonResponse(buildCompareRunPayload({ selected_change_item_id: 900 })));
+      }
+      if (url.includes("/api/v1/compare-runs/55/change-items")) {
+        return Promise.resolve(jsonResponse(buildQueuePagePayload(queueItems)));
+      }
+      if (url.endsWith("/api/v1/change-items/900")) {
+        return Promise.resolve(jsonResponse(buildChangeItemDetailPayload(queueItems[0])));
+      }
+      if (url.endsWith("/api/v1/change-items/901")) {
+        return Promise.resolve(jsonResponse(buildChangeItemDetailPayload(queueItems[1])));
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url}`));
+    });
+
+    function SearchProbe() {
+      const location = useLocation();
+      return <span data-testid="search-probe">{location.search}</span>;
+    }
+
+    render(
+      <AuthProvider initialSession={session}>
+        <MemoryRouter initialEntries={["/compare-runs/55"]}>
+          <SearchProbe />
+          <Routes>
+            <Route element={<CompareScreenPage />} path="/compare-runs/:compareRunId" />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>
+    );
+
+    const secondBtn = await screen.findByRole("button", { name: /second clause change/i });
+    fireEvent.click(secondBtn);
+
+    await waitFor(() => {
+      const params = new URLSearchParams(screen.getByTestId("search-probe").textContent || "");
+      expect(params.get("change")).toBe(encodeId(901));
+    });
+
+    fireEvent.keyDown(window, { key: "k" });
+
+    await waitFor(() => {
+      const params = new URLSearchParams(screen.getByTestId("search-probe").textContent || "");
+      expect(params.get("change")).toBe(encodeId(900));
+    });
+  });
+
+  test("uses J for next and K for previous while ignoring modifier keys and editable elements", async () => {
+    const queueItems = [
+      buildQueueItem({ id: 900, summary: "First clause change" }),
+      buildQueueItem({ id: 901, summary: "Second clause change" })
+    ];
+
+    fetch.mockImplementation((input) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/compare-runs/55")) {
+        return Promise.resolve(jsonResponse(buildCompareRunPayload({ selected_change_item_id: 900 })));
+      }
+      if (url.includes("/api/v1/compare-runs/55/change-items")) {
+        return Promise.resolve(jsonResponse(buildQueuePagePayload(queueItems)));
+      }
+      if (url.endsWith("/api/v1/change-items/900")) {
+        return Promise.resolve(jsonResponse(buildChangeItemDetailPayload(queueItems[0])));
+      }
+      if (url.endsWith("/api/v1/change-items/901")) {
+        return Promise.resolve(jsonResponse(buildChangeItemDetailPayload(queueItems[1])));
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url}`));
+    });
+
+    function SearchProbe() {
+      const location = useLocation();
+      return <span data-testid="search-probe">{location.search}</span>;
+    }
+
+    render(
+      <AuthProvider initialSession={session}>
+        <MemoryRouter initialEntries={["/compare-runs/55"]}>
+          <SearchProbe />
+          <div data-testid="editable-div" contentEditable suppressContentEditableWarning>
+            note
+          </div>
+          <Routes>
+            <Route element={<CompareScreenPage />} path="/compare-runs/:compareRunId" />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>
+    );
+
+    expect(await screen.findByRole("heading", { name: /compare workspace/i })).toBeInTheDocument();
+
+    // Modifier keys must be ignored
+    fireEvent.keyDown(window, { key: "j", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "j", metaKey: true });
+    fireEvent.keyDown(window, { key: "j", altKey: true });
+    expect(screen.getByTestId("search-probe")).toHaveTextContent("");
+
+    // Focus inside input or contentEditable must be ignored
+    const searchInput = screen.getByRole("searchbox", { name: /search queue/i });
+    searchInput.focus();
+    fireEvent.keyDown(searchInput, { key: "j" });
+    expect(screen.getByTestId("search-probe")).toHaveTextContent("");
+    searchInput.blur();
+
+    const editable = screen.getByTestId("editable-div");
+    fireEvent.keyDown(editable, { key: "j" });
+    expect(screen.getByTestId("search-probe")).toHaveTextContent("");
+
+    // Plain J moves to next (901), plain K moves back to previous (900)
+    fireEvent.keyDown(window, { key: "j" });
+    await waitFor(() => {
+      const params = new URLSearchParams(screen.getByTestId("search-probe").textContent || "");
+      expect(params.get("change")).toBe(encodeId(901));
+    });
+
+    fireEvent.keyDown(window, { key: "k" });
+    await waitFor(() => {
+      const params = new URLSearchParams(screen.getByTestId("search-probe").textContent || "");
+      expect(params.get("change")).toBe(encodeId(900));
+    });
+  });
+
+  function mockCompareRoleWorkspace(role) {
+    fetch.mockImplementation((input) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/projects/1")) {
+        return Promise.resolve(
+          jsonResponse({ data: { id: 1, name: "Alpha Project", current_user_role: role } })
+        );
+      }
+      if (url.endsWith("/api/v1/compare-runs/55")) {
+        return Promise.resolve(jsonResponse(buildCompareRunPayload()));
+      }
+      if (url.includes("/api/v1/compare-runs/55/change-items")) {
+        return Promise.resolve(jsonResponse(buildQueuePagePayload()));
+      }
+      if (url.endsWith("/api/v1/change-items/900")) {
+        return Promise.resolve(jsonResponse(buildChangeItemDetailPayload()));
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url}`));
+    });
+  }
+
+  test("hides re-run and AI generation actions from viewers while keeping Export visible", async () => {
+    mockCompareRoleWorkspace("viewer");
+
+    renderCompareScreen();
+
+    expect(await screen.findByRole("heading", { name: /compare workspace/i })).toBeInTheDocument();
+    expect(await screen.findByRole("note")).toHaveTextContent(/you have viewer access to this project/i);
+    expect(screen.queryByRole("button", { name: /re-run/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /generate ai/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /export/i })).toBeInTheDocument();
+  });
+
+  test("hides re-run from reviewers while keeping Generate AI visible, and shows all actions for editors", async () => {
+    mockCompareRoleWorkspace("reviewer");
+
+    renderCompareScreen();
+
+    expect(await screen.findByRole("heading", { name: /compare workspace/i })).toBeInTheDocument();
+    expect(await screen.findByRole("note")).toHaveTextContent(/you have reviewer access to this project/i);
+    expect(screen.queryByRole("button", { name: /re-run/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^generate ai$/i })).toBeInTheDocument();
+
+    cleanup();
+    mockCompareRoleWorkspace("editor");
+    renderCompareScreen();
+
+    expect(await screen.findByRole("heading", { name: /compare workspace/i })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(fetch).toHaveBeenCalledWith(
+        expect.stringContaining("/api/v1/projects/1"),
+        expect.anything()
+      );
+    });
+    expect(screen.getByRole("button", { name: /re-run/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^generate ai$/i })).toBeInTheDocument();
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
   });
 });
