@@ -48,6 +48,8 @@ describe("5B.1 bundle splitting and fonts configuration", () => {
     expect(fontLinkMatches[0]).toContain("Inter");
     expect(fontLinkMatches[0]).toContain("Plus+Jakarta+Sans");
     expect(fontLinkMatches[0]).toContain("JetBrains+Mono");
+    // The app uses Inter at 510 and 590 (font-[510], font-[590]); the old styles.css @import loaded them.
+    expect(fontLinkMatches[0]).toMatch(/Inter:wght@[0-9;]*\b510\b[0-9;]*\b590\b/);
 
     const pagesDir = resolve(srcDir, "pages");
     const jsxPages = readdirSync(pagesDir).filter((name) => name.endsWith(".jsx") && !name.endsWith(".test.jsx"));
