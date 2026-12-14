@@ -567,3 +567,190 @@ def test_sse_endpoint_disconnects_on_keepalive_when_token_expired_or_revoked(
         monkeypatch.setattr(project_events_route.time, "time", lambda: future_epoch)
 
         assert "".join(text_iter) == ""
+
+
+def test_content_mutation_routes_publish_events_after_final_commit(
+    client,
+    auth_headers,
+    monkeypatch,
+):
+    from io import BytesIO
+    from docx import Document as DocxDocument
+    from sqlalchemy.orm import Session
+
+    def _docx(text: str) -> bytes:
+        doc = DocxDocument()
+        doc.add_paragraph("1. Clause", style="Heading 1")
+        doc.add_paragraph(text)
+        buf = BytesIO()
+        doc.save(buf)
+        return buf.getvalue()
+
+    timeline: list[str] = []
+    real_commit = Session.commit
+    real_publish = ProjectEventBroker.publish
+
+    def _tracked_commit(self):
+        result = real_commit(self)
+        timeline.append("commit")
+        return result
+
+    def _tracked_publish(self, event):
+        timeline.append(f"publish:{event.event_type}")
+        return real_publish(self, event)
+
+    monkeypatch.setattr(Session, "commit", _tracked_commit)
+    monkeypatch.setattr(ProjectEventBroker, "publish", _tracked_publish)
+
+    def _assert_published_after_commit(label: str) -> None:
+        publish_indices = [idx for idx, entry in enumerate(timeline) if entry.startswith("publish:")]
+        commit_indices = [idx for idx, entry in enumerate(timeline) if entry == "commit"]
+        assert publish_indices, f"{label}: expected at least one publish event, got {timeline}"
+        assert commit_indices, f"{label}: expected at least one commit, got {timeline}"
+        assert min(publish_indices) > max(commit_indices), (
+            f"{label}: publish happened before final commit: {timeline}"
+        )
+
+    project_id = client.post(
+        "/api/v1/projects",
+        json={"name": "Publish Order Project"},
+        headers=auth_headers,
+    ).json()["data"]["id"]
+
+    # Contract create, draft create, contract delete
+    timeline.clear()
+    contract_resp = client.post(
+        f"/api/v1/projects/{project_id}/contracts",
+        json={"title": "Order Contract", "contract_type": "MSA"},
+        headers=auth_headers,
+    )
+    assert contract_resp.status_code == 201
+    contract_id = contract_resp.json()["data"]["id"]
+    _assert_published_after_commit("create_contract")
+
+    timeline.clear()
+    draft_resp = client.post(
+        f"/api/v1/contracts/{contract_id}/drafts",
+        files={"file": ("v1.docx", _docx("Initial"), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+        data={"draft_label": "v1.0"},
+        headers=auth_headers,
+    )
+    assert draft_resp.status_code == 201
+    _assert_published_after_commit("create_contract_draft")
+
+    timeline.clear()
+    del_contract_resp = client.delete(f"/api/v1/contracts/{contract_id}", headers=auth_headers)
+    assert del_contract_resp.status_code == 204
+    _assert_published_after_commit("delete_contract")
+
+    # Document create, version create, compare run create, change item review & comment
+    timeline.clear()
+    doc_resp = client.post(
+        f"/api/v1/projects/{project_id}/documents",
+        json={"title": "Order Document", "document_type": "SRS"},
+        headers=auth_headers,
+    )
+    assert doc_resp.status_code == 201
+    document_id = doc_resp.json()["data"]["id"]
+    _assert_published_after_commit("create_document")
+
+    timeline.clear()
+    v1_resp = client.post(
+        f"/api/v1/documents/{document_id}/versions",
+        files={"file": ("v1.docx", _docx("Version one text."), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+        data={"version_label": "v1.0"},
+        headers=auth_headers,
+    )
+    assert v1_resp.status_code == 201
+    v1_id = v1_resp.json()["data"]["id"]
+    _assert_published_after_commit("create_document_version")
+
+    v2_id = client.post(
+        f"/api/v1/documents/{document_id}/versions",
+        files={"file": ("v2.docx", _docx("Version two text."), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+        data={"version_label": "v2.0"},
+        headers=auth_headers,
+    ).json()["data"]["id"]
+    assert client.post(f"/api/v1/document-versions/{v1_id}/parse", headers=auth_headers).status_code == 200
+    assert client.post(f"/api/v1/document-versions/{v2_id}/parse", headers=auth_headers).status_code == 200
+
+    timeline.clear()
+    compare_resp = client.post(
+        f"/api/v1/documents/{document_id}/compare-runs",
+        json={"source_version_id": v1_id, "target_version_id": v2_id},
+        headers=auth_headers,
+    )
+    assert compare_resp.status_code == 201
+    compare_run_id = compare_resp.json()["data"]["id"]
+    _assert_published_after_commit("create_compare_run")
+
+    change_items = client.get(
+        f"/api/v1/compare-runs/{compare_run_id}/change-items",
+        headers=auth_headers,
+    ).json()["data"]
+    assert change_items
+    change_item_id = change_items[0]["id"]
+
+    timeline.clear()
+    patch_ci_resp = client.patch(
+        f"/api/v1/change-items/{change_item_id}",
+        json={"review_status": "in_review"},
+        headers=auth_headers,
+    )
+    assert patch_ci_resp.status_code == 200
+    _assert_published_after_commit("update_change_item")
+
+    timeline.clear()
+    comment_resp = client.post(
+        f"/api/v1/change-items/{change_item_id}/comments",
+        json={"content": "Reviewed after commit"},
+        headers=auth_headers,
+    )
+    assert comment_resp.status_code == 201
+    _assert_published_after_commit("create_review_comment")
+
+    # Requirement create, update, delete
+    timeline.clear()
+    req_resp = client.post(
+        f"/api/v1/projects/{project_id}/requirements",
+        json={"document_id": document_id, "requirement_code": "REQ-ORD-01", "title": "Order req"},
+        headers=auth_headers,
+    )
+    assert req_resp.status_code == 201
+    req_id = req_resp.json()["data"]["id"]
+    _assert_published_after_commit("create_requirement")
+
+    timeline.clear()
+    assert client.patch(
+        f"/api/v1/requirements/{req_id}",
+        json={"title": "Order req updated"},
+        headers=auth_headers,
+    ).status_code == 200
+    _assert_published_after_commit("update_requirement")
+
+    timeline.clear()
+    assert client.delete(f"/api/v1/requirements/{req_id}", headers=auth_headers).status_code == 204
+    _assert_published_after_commit("delete_requirement")
+
+    # Test case create, update, delete
+    timeline.clear()
+    tc_resp = client.post(
+        f"/api/v1/projects/{project_id}/test-cases",
+        json={"test_case_code": "TC-ORD-01", "title": "Order tc"},
+        headers=auth_headers,
+    )
+    assert tc_resp.status_code == 201
+    tc_id = tc_resp.json()["data"]["id"]
+    _assert_published_after_commit("create_test_case")
+
+    timeline.clear()
+    assert client.patch(
+        f"/api/v1/test-cases/{tc_id}",
+        json={"title": "Order tc updated"},
+        headers=auth_headers,
+    ).status_code == 200
+    _assert_published_after_commit("update_test_case")
+
+    timeline.clear()
+    assert client.delete(f"/api/v1/test-cases/{tc_id}", headers=auth_headers).status_code == 204
+    _assert_published_after_commit("delete_test_case")

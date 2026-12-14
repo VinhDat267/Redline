@@ -39,24 +39,26 @@ def create_test_case(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    project_access_service.ensure_project_access_or_404(database, project_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
+    project = project_access_service.ensure_project_access_or_404(database, project_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
+    project_name = project.name
     test_case = test_case_service.create_test_case(database, project_id, payload)
-    get_event_broker().publish(ProjectEvent(
-        event_type=EVENT_TEST_CASE_CREATED,
-        project_id=project_id,
-        data={"test_case_code": test_case.test_case_code, "title": test_case.title},
-        actor_user_id=current_user.id,
-        actor_display_name=current_user.display_name,
-    ))
-
     notification_service.notify_project_members(
         database, project_id, current_user.id,
         notification_type=NOTIF_TEST_CASE_CREATED,
         title=f"New compliance check \"{test_case.test_case_code}\" created",
         body=f"{current_user.display_name} created check \"{test_case.title}\".",
+        project_name=project_name,
+        actor_display_name=current_user.display_name,
+    )
+    event = ProjectEvent(
+        event_type=EVENT_TEST_CASE_CREATED,
+        project_id=project_id,
+        data={"test_case_code": test_case.test_case_code, "title": test_case.title},
+        actor_user_id=current_user.id,
         actor_display_name=current_user.display_name,
     )
     database.commit()
+    get_event_broker().publish(event)
 
     return {"data": TestCaseRead.model_validate(test_case).model_dump(mode="json")}
 
@@ -79,23 +81,25 @@ def update_test_case(
     database: Session = Depends(get_db_session),
 ):
     test_case = project_access_service.ensure_test_case_access_or_404(database, test_case_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
+    project_name = test_case.project.name
     test_case = test_case_service.update_test_case(database, test_case, payload)
-    get_event_broker().publish(ProjectEvent(
-        event_type=EVENT_TEST_CASE_UPDATED,
-        project_id=test_case.project_id,
-        data={"test_case_code": test_case.test_case_code, "title": test_case.title},
-        actor_user_id=current_user.id,
-        actor_display_name=current_user.display_name,
-    ))
-
     notification_service.notify_project_members(
         database, test_case.project_id, current_user.id,
         notification_type=NOTIF_TEST_CASE_UPDATED,
         title=f"Compliance check \"{test_case.test_case_code}\" updated",
         body=f"{current_user.display_name} updated check details.",
+        project_name=project_name,
+        actor_display_name=current_user.display_name,
+    )
+    event = ProjectEvent(
+        event_type=EVENT_TEST_CASE_UPDATED,
+        project_id=test_case.project_id,
+        data={"test_case_code": test_case.test_case_code, "title": test_case.title},
+        actor_user_id=current_user.id,
         actor_display_name=current_user.display_name,
     )
     database.commit()
+    get_event_broker().publish(event)
 
     return {"data": TestCaseRead.model_validate(test_case).model_dump(mode="json")}
 
@@ -108,27 +112,29 @@ def delete_test_case(
 ):
     test_case = project_access_service.ensure_test_case_access_or_404(database, test_case_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
     project_id = test_case.project_id
+    project_name = test_case.project.name
     tc_code = test_case.test_case_code
     tc_title = test_case.title
 
     test_case_service.delete_test_case(database, test_case)
-
-    get_event_broker().publish(ProjectEvent(
-        event_type=EVENT_TEST_CASE_DELETED,
-        project_id=project_id,
-        data={"test_case_code": tc_code},
-        actor_user_id=current_user.id,
-        actor_display_name=current_user.display_name,
-    ))
 
     notification_service.notify_project_members(
         database, project_id, current_user.id,
         notification_type=NOTIF_TEST_CASE_DELETED,
         title=f"Compliance check \"{tc_code}\" removed",
         body=f"{current_user.display_name} deleted check \"{tc_title}\".",
+        project_name=project_name,
+        actor_display_name=current_user.display_name,
+    )
+    event = ProjectEvent(
+        event_type=EVENT_TEST_CASE_DELETED,
+        project_id=project_id,
+        data={"test_case_code": tc_code},
+        actor_user_id=current_user.id,
         actor_display_name=current_user.display_name,
     )
     database.commit()
+    get_event_broker().publish(event)
 
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

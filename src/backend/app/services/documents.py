@@ -3,6 +3,7 @@ from uuid import uuid4
 
 from fastapi import HTTPException, UploadFile, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.config import settings
@@ -10,6 +11,7 @@ from app.models import Document, DocumentVersion, User
 from app.schemas.document import DocumentCreate, DocumentUpdate
 from app.schemas.document_version import DocumentVersionUpdate
 from app.services import document_parser
+from app.services.db_errors import is_unique_constraint_violation
 from app.services.upload_storage import (
     delete_stored_upload,
     resolve_stored_upload_path,
@@ -202,6 +204,20 @@ def create_document_version(
     session.add(version)
     try:
         session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        delete_stored_upload(stored_path)
+        if is_unique_constraint_violation(
+            exc,
+            constraint_name="uq_document_version_label",
+            table_name="document_versions",
+            columns=("document_id", "version_label"),
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Version already exists",
+            ) from exc
+        raise
     except Exception:
         session.rollback()
         delete_stored_upload(stored_path)
@@ -237,7 +253,21 @@ def update_document_version(
     for field_name, value in updates.items():
         setattr(version, field_name, value)
     session.add(version)
-    session.commit()
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        if is_unique_constraint_violation(
+            exc,
+            constraint_name="uq_document_version_label",
+            table_name="document_versions",
+            columns=("document_id", "version_label"),
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Version already exists",
+            ) from exc
+        raise
     session.refresh(version)
     return version
 

@@ -746,3 +746,86 @@ def test_get_change_item_detail_uses_selectinload_without_cartesian_join(
         for q in queries
     )
 
+
+def test_ai_traceability_includes_manual_and_null_status_requirements_and_excludes_inactive(
+    client,
+    auth_headers,
+    session_factory,
+    monkeypatch,
+):
+    from app.services import ai_traceability as ai_traceability_service
+
+    change_item_id = _create_compare_run(client, auth_headers)
+    with session_factory() as session:
+        change_item = session.get(ChangeItem, change_item_id)
+        assert change_item is not None
+        document_id = change_item.source_version.document_id
+        project_id = change_item.source_version.document.project_id
+
+        legacy_null_req = Requirement(
+            document_id=document_id,
+            requirement_code="REQ-LEGACY-NULL-002",
+            title="Legacy obligation with NULL status",
+            status=None,
+        )
+        session.add(legacy_null_req)
+        session.commit()
+        legacy_null_req_id = legacy_null_req.id
+
+    manual_response = client.post(
+        f"/api/v1/projects/{project_id}/requirements",
+        json={
+            "document_id": document_id,
+            "requirement_code": "REQ-MANUAL-001",
+            "title": "Manually created obligation",
+        },
+        headers=auth_headers,
+    )
+    assert manual_response.status_code == 201
+    manual_req_id = manual_response.json()["data"]["id"]
+    assert manual_response.json()["data"]["status"] == "active"
+
+    inactive_response = client.post(
+        f"/api/v1/projects/{project_id}/requirements",
+        json={
+            "document_id": document_id,
+            "requirement_code": "REQ-INACTIVE-003",
+            "title": "Inactive obligation",
+            "status": "inactive",
+        },
+        headers=auth_headers,
+    )
+    assert inactive_response.status_code == 201
+
+    captured_codes: list[str] = []
+
+    class FakeTraceabilityAdapter:
+        def generate_traceability_suggestions(self, payload):
+            captured_codes.extend(item["requirement_code"] for item in payload["obligations"])
+            return NormalizedTraceabilitySuggestionResult(
+                suggestions=[
+                    NormalizedTraceabilitySuggestion(
+                        requirement_code=item["requirement_code"],
+                        title=item["title"],
+                        confidence=0.85,
+                        rationale="Related to change.",
+                        relevance_type="directly_affected",
+                    )
+                    for item in payload["obligations"]
+                ],
+                provider_used="test-provider",
+                fallback_used=False,
+                error_message=None,
+            )
+
+    monkeypatch.setattr(ai_traceability_service, "get_llm_adapter", lambda: FakeTraceabilityAdapter())
+
+    suggest_response = client.post(
+        f"/api/v1/change-items/{change_item_id}/suggest-links",
+        headers=auth_headers,
+    )
+    assert suggest_response.status_code == 200
+    assert sorted(captured_codes) == ["REQ-LEGACY-NULL-002", "REQ-MANUAL-001"]
+    returned_ids = {item["requirement_id"] for item in suggest_response.json()["data"]["suggestions"]}
+    assert returned_ids == {manual_req_id, legacy_null_req_id}
+

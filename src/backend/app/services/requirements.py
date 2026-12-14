@@ -1,9 +1,11 @@
 from fastapi import HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import Document, Requirement
 from app.schemas.requirement import RequirementCreate, RequirementUpdate
+from app.services.db_errors import is_unique_constraint_violation
 from app.services.projects import get_project_or_404
 
 
@@ -31,9 +33,26 @@ def create_requirement(session: Session, project_id: int, payload: RequirementCr
     if document is None or document.project_id != project_id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Document does not belong to project")
 
-    requirement = Requirement(**payload.model_dump())
+    data = payload.model_dump()
+    if not (data.get("status") or "").strip():
+        data["status"] = "active"
+    requirement = Requirement(**data)
     session.add(requirement)
-    session.commit()
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        if is_unique_constraint_violation(
+            exc,
+            constraint_name="uq_requirement_code",
+            table_name="requirements",
+            columns=("document_id", "requirement_code"),
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Requirement code already exists",
+            ) from exc
+        raise
     session.refresh(requirement)
     return requirement
 
@@ -48,7 +67,21 @@ def update_requirement(session: Session, requirement: Requirement, payload: Requ
     for field_name, value in updates.items():
         setattr(requirement, field_name, value)
     session.add(requirement)
-    session.commit()
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        if is_unique_constraint_violation(
+            exc,
+            constraint_name="uq_requirement_code",
+            table_name="requirements",
+            columns=("document_id", "requirement_code"),
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Requirement code already exists",
+            ) from exc
+        raise
     session.refresh(requirement)
     return requirement
 

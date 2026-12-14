@@ -90,6 +90,18 @@ describe("humanizeError business-friendly mapping", () => {
         );
     });
 
+    it("maps 'Requirement code already exists' to friendly message", () => {
+        expect(humanizeError("Requirement code already exists")).toBe(
+            "An obligation with this code already exists in this document. Please choose a different code."
+        );
+    });
+
+    it("maps 'Test case code already exists' to friendly message", () => {
+        expect(humanizeError("Test case code already exists")).toBe(
+            "A compliance check with this code already exists in this project. Please choose a different code."
+        );
+    });
+
     // --- Permission errors ---
     it("maps 'Project owner access required' to permission message", () => {
         expect(humanizeError("Project owner access required")).toBe(

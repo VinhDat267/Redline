@@ -38,6 +38,7 @@ def create_compare_run(
     database: Session = Depends(get_db_session),
 ):
     document = project_access_service.ensure_document_access_or_404(database, document_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
+    project_name = document.project.name
     compare_run = compare_service.create_compare_run(
         database,
         document_id=document_id,
@@ -54,22 +55,23 @@ def create_compare_run(
         entity_id=compare_run["id"],
         description=f'Created compare run for "{document.title}"',
     )
-    get_event_broker().publish(ProjectEvent(
-        event_type=EVENT_COMPARE_STARTED,
-        project_id=document.project_id,
-        data={"compare_run_id": compare_run["id"], "document_title": document.title},
-        actor_user_id=current_user.id,
-        actor_display_name=current_user.display_name,
-    ))
     notification_service.notify_project_members(
         database, document.project_id, current_user.id,
         notification_type=NOTIF_COMPARE_STARTED,
         title=f'Comparison started on "{document.title}"',
         body=f"{current_user.display_name} started a new comparison run.",
-        project_name=document.title,
+        project_name=project_name,
+        actor_display_name=current_user.display_name,
+    )
+    event = ProjectEvent(
+        event_type=EVENT_COMPARE_STARTED,
+        project_id=document.project_id,
+        data={"compare_run_id": compare_run["id"], "document_title": document.title},
+        actor_user_id=current_user.id,
         actor_display_name=current_user.display_name,
     )
     database.commit()
+    get_event_broker().publish(event)
     return {"data": CompareRunRead.model_validate(compare_run).model_dump(mode="json")}
 
 

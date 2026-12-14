@@ -12,7 +12,7 @@ class RequirementCreate(BaseModel):
     description: str | None = None
     source_section: str | None = Field(default=None, max_length=255)
     source_block_key: str | None = Field(default=None, max_length=255)
-    status: str | None = Field(default=None, max_length=100)
+    status: str | None = Field(default="active", max_length=100)
 
 
 class RequirementUpdate(BaseModel):
