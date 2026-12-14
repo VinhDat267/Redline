@@ -460,3 +460,101 @@ def test_phase2_fk_ondelete_migration_sqlite_and_offline_postgres(tmp_path: Path
         engine_up.dispose()
     finally:
         settings.database_url = original_database_url
+
+
+def test_project_role_migration_maps_legacy_roles_and_constrains_values(tmp_path: Path):
+    database_file = tmp_path / "alembic-roles.db"
+    database_url = f"sqlite:///{database_file.as_posix()}"
+    alembic_config = Config(str(BACKEND_ROOT / "alembic.ini"))
+    original_database_url = settings.database_url
+
+    try:
+        settings.database_url = database_url
+        command.upgrade(alembic_config, "l6m7n8o9p0q1")
+
+        engine = create_engine(database_url, connect_args={"check_same_thread": False})
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO users (id, email, display_name, password_hash, token_version, is_active, "
+                    "email_verified, created_at, updated_at) VALUES "
+                    "(1, 'a@example.com', 'A', 'hash', 0, 1, 1, '2026-01-01', '2026-01-01'), "
+                    "(2, 'b@example.com', 'B', 'hash', 0, 1, 1, '2026-01-01', '2026-01-01'), "
+                    "(3, 'c@example.com', 'C', 'hash', 0, 1, 1, '2026-01-01', '2026-01-01'), "
+                    "(4, 'd@example.com', 'D', 'hash', 0, 1, 1, '2026-01-01', '2026-01-01')"
+                )
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO projects (id, name, created_at, updated_at) "
+                    "VALUES (1, 'Legacy roles', '2026-01-01', '2026-01-01')"
+                )
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO project_members (project_id, user_id, role, joined_at) VALUES "
+                    "(1, 1, 'owner', '2026-01-01'), (1, 2, ' Admin ', '2026-01-01'), "
+                    "(1, 3, 'member', '2026-01-01'), (1, 4, NULL, '2026-01-01')"
+                )
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO project_invitations (project_id, email, role, status, created_at, updated_at) VALUES "
+                    "(1, 'legacy@example.com', 'member', 'accepted', '2026-01-01', '2026-01-01'), "
+                    "(1, 'viewer@example.com', 'VIEWER', 'pending', '2026-01-01', '2026-01-01')"
+                )
+            )
+
+        command.upgrade(alembic_config, "head")
+
+        with engine.connect() as conn:
+            member_roles = conn.execute(
+                text("SELECT user_id, role FROM project_members ORDER BY user_id")
+            ).fetchall()
+            assert member_roles == [(1, "owner"), (2, "admin"), (3, "editor"), (4, "editor")]
+            invitation_roles = conn.execute(
+                text("SELECT email, role FROM project_invitations ORDER BY email")
+            ).fetchall()
+            assert invitation_roles == [("legacy@example.com", "editor"), ("viewer@example.com", "viewer")]
+
+        inspector = inspect(engine)
+        for table in ("project_members", "project_invitations"):
+            role_column = next(c for c in inspector.get_columns(table) if c["name"] == "role")
+            assert role_column["nullable"] is False
+            assert f"ck_{table}_role" in {ck["name"] for ck in inspector.get_check_constraints(table)}
+
+        with engine.connect() as conn:
+            conn.execute(text("PRAGMA foreign_keys=ON"))
+            try:
+                conn.execute(
+                    text(
+                        "INSERT INTO project_invitations (project_id, email, role, status, created_at, updated_at) "
+                        "VALUES (1, 'bad@example.com', 'member', 'pending', '2026-01-01', '2026-01-01')"
+                    )
+                )
+            except Exception as error:  # sqlite3.IntegrityError wrapped by SQLAlchemy
+                assert "CHECK constraint failed" in str(error)
+            else:
+                raise AssertionError("role CHECK constraint did not reject an unknown role")
+
+        command.downgrade(alembic_config, "l6m7n8o9p0q1")
+        inspector = inspect(engine)
+        for table in ("project_members", "project_invitations"):
+            role_column = next(c for c in inspector.get_columns(table) if c["name"] == "role")
+            assert role_column["nullable"] is True
+            assert f"ck_{table}_role" not in {ck["name"] for ck in inspector.get_check_constraints(table)}
+
+        command.upgrade(alembic_config, "head")
+        engine.dispose()
+
+        pg_sql = StringIO()
+        pg_config = Config(str(BACKEND_ROOT / "alembic.ini"))
+        pg_config.output_buffer = pg_sql
+        settings.database_url = "postgresql+psycopg://redline:secret@127.0.0.1:5432/redline"
+        command.upgrade(pg_config, "l6m7n8o9p0q1:m7n8o9p0q1r2", sql=True)
+        upgrade_sql = pg_sql.getvalue()
+        assert "UPDATE project_members SET role = 'editor'" in upgrade_sql
+        assert "ALTER TABLE project_members ALTER COLUMN role SET NOT NULL" in upgrade_sql
+        assert "CONSTRAINT ck_project_invitations_role CHECK" in upgrade_sql
+    finally:
+        settings.database_url = original_database_url

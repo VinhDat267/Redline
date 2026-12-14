@@ -79,6 +79,7 @@ const FRIENDLY_ERRORS = {
   "Pending invitation already exists": "An invitation has already been sent to this user.",
 
   // Permission
+  "Project admin access required": "You do not have permission to perform this action. Admin or owner access is required.",
   "Project owner access required": "You do not have permission to perform this action. Owner access is required.",
   "Document does not belong to project": "This document does not belong to the current project.",
 

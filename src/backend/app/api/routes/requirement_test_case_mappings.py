@@ -37,7 +37,7 @@ def create_requirement_test_case_mapping(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    project_access_service.ensure_requirement_access_or_404(database, requirement_id, current_user.id)
+    project_access_service.ensure_requirement_access_or_404(database, requirement_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
     mapping = mapping_service.create_mapping(
         database,
         requirement_id=requirement_id,
@@ -57,6 +57,6 @@ def delete_requirement_test_case_mapping(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    project_access_service.ensure_requirement_access_or_404(database, requirement_id, current_user.id)
+    project_access_service.ensure_requirement_access_or_404(database, requirement_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
     mapping_service.delete_mapping(database, requirement_id, test_case_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

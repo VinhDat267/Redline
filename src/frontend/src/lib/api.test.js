@@ -97,6 +97,12 @@ describe("humanizeError business-friendly mapping", () => {
         );
     });
 
+    it("maps 'Project admin access required' to permission message", () => {
+        expect(humanizeError("Project admin access required")).toBe(
+            "You do not have permission to perform this action. Admin or owner access is required."
+        );
+    });
+
     // --- Passthrough: unknown messages stay unchanged ---
     it("passes through unknown error messages unchanged", () => {
         expect(humanizeError("Some brand new error")).toBe("Some brand new error");

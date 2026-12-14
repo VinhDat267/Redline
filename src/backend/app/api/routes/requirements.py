@@ -41,7 +41,7 @@ def create_requirement(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    project_access_service.ensure_project_access_or_404(database, project_id, current_user.id)
+    project_access_service.ensure_project_access_or_404(database, project_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
     requirement = requirement_service.create_requirement(database, project_id, payload)
     get_event_broker().publish(ProjectEvent(
         event_type=EVENT_REQUIREMENT_CREATED,
@@ -80,7 +80,7 @@ def update_requirement(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    requirement = project_access_service.ensure_requirement_access_or_404(database, requirement_id, current_user.id)
+    requirement = project_access_service.ensure_requirement_access_or_404(database, requirement_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
     requirement = requirement_service.update_requirement(database, requirement, payload)
     project_id = requirement.document.project_id
     get_event_broker().publish(ProjectEvent(
@@ -109,7 +109,7 @@ def delete_requirement(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    requirement = project_access_service.ensure_requirement_access_or_404(database, requirement_id, current_user.id)
+    requirement = project_access_service.ensure_requirement_access_or_404(database, requirement_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
     project_id = requirement.document.project_id
     req_code = requirement.requirement_code
     req_title = requirement.title

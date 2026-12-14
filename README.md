@@ -16,6 +16,7 @@ Project -> Contract -> Draft Upload -> Parse -> Compare
 - [Project Status](#project-status)
 - [Core Workflow](#core-workflow)
 - [Key Features](#key-features)
+- [Project Roles](#project-roles)
 - [Architecture](#architecture)
 - [Technology Stack](#technology-stack)
 - [Repository Layout](#repository-layout)
@@ -39,10 +40,10 @@ Latest verified baseline:
 
 | Area | Result | Verified |
 | --- | --- | --- |
-| Backend test suite | `428 passed` | 2026-12-13 |
-| Frontend test suite | `224 passed` across 27 files | 2026-12-13 |
-| Frontend production build | Passes, with Vite chunk-size warning only | 2026-12-13 |
-| Alembic schema check | No new upgrade operations detected (PostgreSQL + pgvector) | 2026-12-13 |
+| Backend test suite | `447 passed` | 2026-12-14 |
+| Frontend test suite | `235 passed` across 28 files | 2026-12-14 |
+| Frontend production build | Passes, with Vite chunk-size warning only | 2026-12-14 |
+| Alembic schema check | No new upgrade operations detected (PostgreSQL + pgvector) | 2026-12-14 |
 | Docker full stack | Backend, frontend, and PostgreSQL start successfully | 2026-05-26 |
 | PDF OCR health | Healthy with `eng+vie` Tesseract languages | 2026-05-26 |
 | RAG health | Healthy with PostgreSQL + pgvector, 3072 dimensions | 2026-05-26 |
@@ -90,6 +91,25 @@ Redline deliberately separates deterministic truth from AI assistance:
 
 AI never overwrites parser truth, compare truth, or human-confirmed review
 truth.
+
+## Project Roles
+
+Every project member has one role. Each role can do everything the roles above
+it in this table can do. The backend enforces the roles. Members whose role is
+too low get `403`; people who are not members get `404`.
+
+| Role | Adds these permissions |
+| --- | --- |
+| `viewer` | Read contracts, drafts, compare results, obligations, compliance checks, and activity. Export compare reports. |
+| `reviewer` | Set review status, comment on changes, generate AI review and summary drafts, and use contract chat. |
+| `editor` | Create, edit, and delete contracts, drafts, obligations, compliance checks, and their links. Parse drafts and start comparisons. |
+| `admin` | Invite, remove, and change the role of members; manage invitation links. Edit project details. |
+| `owner` | Delete the project, and grant, change, or remove the `owner` role. A project always keeps at least one owner. |
+
+New invitations default to `reviewer`. The migration
+`m7n8o9p0q1r2_enforce_project_role_values` changes legacy roles (empty or
+`member`) to `editor`. Before that migration, every member could edit content,
+so those members keep the access they had.
 
 ## Architecture
 
@@ -292,7 +312,7 @@ cd src/backend
 .\.venv\Scripts\python -m pytest tests -q
 ```
 
-Expected baseline: `428 passed`.
+Expected baseline: `447 passed`.
 
 ### Frontend tests
 
@@ -301,7 +321,7 @@ cd src/frontend
 npm run test -- --run
 ```
 
-Expected baseline: `224 passed` across 27 files.
+Expected baseline: `235 passed` across 28 files.
 
 ### Frontend production build
 

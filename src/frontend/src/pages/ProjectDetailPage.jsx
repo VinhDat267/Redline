@@ -1,6 +1,7 @@
 ﻿import { useCallback, useEffect, useState } from "react";
 import { Link, useParams, useNavigate, useLocation } from "react-router-dom";
 import { encodeId, decodeId } from "../lib/idCodec";
+import { canEditProjectContent, canManageProjectMembers, normalizeProjectRole } from "../lib/projectRoles";
 import { ArrowLeft, BarChart3, CheckSquare, ClipboardList, Clock, FileText, FolderHeart, FolderOpen, History, Link2, LogOut, MessageSquare, Pencil, Plus, Trash2, X, Users, ShieldCheck, Activity } from "lucide-react";
 
 import { useAuth } from "../auth/AuthContext";
@@ -984,7 +985,12 @@ export function ProjectDetailPage() {
   }
 
   const currentUserMembership = members.find(m => m.user_id === user?.id);
-  const isCurrentUserOwner = (currentUserMembership?.role || "").toLowerCase() === "owner";
+  // The member list reflects role changes pushed over SSE; the project payload covers the first load.
+  const currentUserRole = normalizeProjectRole(currentUserMembership?.role ?? project?.current_user_role);
+  const isCurrentUserOwner = currentUserRole === "owner";
+  const canManageMembers = canManageProjectMembers(currentUserRole);
+  // While the role is unknown, keep actions visible; the backend still enforces roles.
+  const canEditContent = !currentUserRole || canEditProjectContent(currentUserRole);
 
   const selectedDocument = documents[0] ?? null;
   const filteredRequirements = requirements.filter((requirement) => {
@@ -1098,13 +1104,24 @@ export function ProjectDetailPage() {
           ))}
         </nav>
 
+        {!canEditContent && (
+          <p
+            className="mb-5 px-4 py-3 text-[13px] text-[#474D57] bg-[#F5F5F5] border border-[#E6E8EA]"
+            role="note"
+            style={{ borderRadius: "10px" }}
+          >
+            You have <strong>{currentUserRole || "viewer"}</strong> access to this project. Only editors, admins, and owners can
+            create, edit, or delete contracts, obligations, and compliance checks.
+          </p>
+        )}
+
         {/* â• â• â•  CONTRACTS TAB â• â• â•  */}
         {activeTab === "documents" && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div className="lg:col-span-2">
               <Card
                 title="Contract Inventory"
-                aside={documents.length > 0 ? (
+                aside={documents.length > 0 && canEditContent ? (
                   <button className={pillBtnCls} disabled={!hasValidProjectId} style={pillBtnStyle} onClick={openCreateDocumentForm} type="button"><Plus size={14} /> New Contract</button>
                 ) : undefined}
               >
@@ -1124,8 +1141,12 @@ export function ProjectDetailPage() {
                       <div key={`${doc.id}-a`} className="flex items-center gap-1">
                         <Link className="p-1.5 text-[#848E9C]" style={{ borderRadius: "6px", transition: "color 200ms ease" }} to={`/contracts/${encodeId(doc.id)}`} title="Open"><FolderOpen size={15} /></Link>
                         <Link className="p-1.5 text-[#F0B90B]" style={{ borderRadius: "6px", transition: "color 200ms ease" }} to={`/contracts/${encodeId(doc.id)}/chat`} title="Q&A"><MessageSquare size={15} /></Link>
-                        <button aria-label="Edit" className="p-1.5 text-[#848E9C] bg-transparent border-none cursor-pointer" style={{ borderRadius: "6px", transition: "color 200ms ease" }} onClick={() => beginDocumentEdit(doc)} type="button" title="Edit"><Pencil size={15} /></button>
-                        <button aria-label="Delete" className="p-1.5 text-[#848E9C] bg-transparent border-none cursor-pointer" style={{ borderRadius: "6px", transition: "color 200ms ease" }} onClick={() => setDeleteTarget(doc)} type="button" title="Delete"><Trash2 size={15} /></button>
+                        {canEditContent && (
+                          <button aria-label="Edit" className="p-1.5 text-[#848E9C] bg-transparent border-none cursor-pointer" style={{ borderRadius: "6px", transition: "color 200ms ease" }} onClick={() => beginDocumentEdit(doc)} type="button" title="Edit"><Pencil size={15} /></button>
+                        )}
+                        {canEditContent && (
+                          <button aria-label="Delete" className="p-1.5 text-[#848E9C] bg-transparent border-none cursor-pointer" style={{ borderRadius: "6px", transition: "color 200ms ease" }} onClick={() => setDeleteTarget(doc)} type="button" title="Delete"><Trash2 size={15} /></button>
+                        )}
                       </div>
                     ])}
                   />
@@ -1134,7 +1155,9 @@ export function ProjectDetailPage() {
                     <FolderOpen size={32} className="mb-3 text-[#848E9C]" />
                     <h3 className="text-[16px] font-semibold text-[#1E2026] mb-1">No contracts yet</h3>
                     <p className="text-[14px] font-medium text-[#848E9C] mb-4">Create your first contract to start reviewing.</p>
-                    <button className={pillBtnCls} disabled={!hasValidProjectId} style={pillBtnStyle} onClick={openCreateDocumentForm} type="button"><Plus size={16} /> New Contract</button>
+                    {canEditContent && (
+                      <button className={pillBtnCls} disabled={!hasValidProjectId} style={pillBtnStyle} onClick={openCreateDocumentForm} type="button"><Plus size={16} /> New Contract</button>
+                    )}
                   </div>
                 )}
               </Card>
@@ -1190,7 +1213,9 @@ export function ProjectDetailPage() {
                     />
                   </div>
                 )}
-                <button className={pillBtnCls} style={{ ...pillBtnStyle, padding: "6px 14px", fontSize: "13px" }} onClick={openCreateRequirementForm} type="button" disabled={!hasValidProjectId || documents.length === 0}><Plus size={14} /> New Obligation</button>
+                {canEditContent && (
+                  <button className={pillBtnCls} style={{ ...pillBtnStyle, padding: "6px 14px", fontSize: "13px" }} onClick={openCreateRequirementForm} type="button" disabled={!hasValidProjectId || documents.length === 0}><Plus size={14} /> New Obligation</button>
+                )}
               </div>
             }
           >
@@ -1225,8 +1250,12 @@ export function ProjectDetailPage() {
                   <span key={`${r.id}-d`} className="text-[#848E9C]">{documentLookup.get(r.document_id) || `Contract ${r.document_id}`}</span>,
                   <span key={`${r.id}-de`} className="text-[#848E9C]">{r.description || "—"}</span>,
                   <div key={`${r.id}-a`} className="flex items-center gap-1">
-                    <button aria-label={`Edit obligation ${r.requirement_code}`} className="p-1.5 text-[#848E9C] bg-transparent border-none cursor-pointer" style={{ borderRadius: "6px" }} onClick={() => beginRequirementEdit(r)} type="button"><Pencil size={14} /></button>
-                    <button aria-label={`Delete obligation ${r.requirement_code}`} className="p-1.5 text-[#848E9C] bg-transparent border-none cursor-pointer" style={{ borderRadius: "6px" }} onClick={() => setRequirementDeleteTarget(r)} type="button"><Trash2 size={14} /></button>
+                    {canEditContent && (
+                      <button aria-label={`Edit obligation ${r.requirement_code}`} className="p-1.5 text-[#848E9C] bg-transparent border-none cursor-pointer" style={{ borderRadius: "6px" }} onClick={() => beginRequirementEdit(r)} type="button"><Pencil size={14} /></button>
+                    )}
+                    {canEditContent && (
+                      <button aria-label={`Delete obligation ${r.requirement_code}`} className="p-1.5 text-[#848E9C] bg-transparent border-none cursor-pointer" style={{ borderRadius: "6px" }} onClick={() => setRequirementDeleteTarget(r)} type="button"><Trash2 size={14} /></button>
+                    )}
                   </div>
                 ])}
               />
@@ -1261,7 +1290,9 @@ export function ProjectDetailPage() {
                     onBlur={e => { e.target.style.borderColor = "#E6E8EA"; }}
                   />
                 )}
-                <button className={pillBtnCls} disabled={!hasValidProjectId} style={{ ...pillBtnStyle, padding: "6px 14px", fontSize: "13px" }} onClick={openCreateTestCaseForm} type="button"><Plus size={14} /> New Compliance Check</button>
+                {canEditContent && (
+                  <button className={pillBtnCls} disabled={!hasValidProjectId} style={{ ...pillBtnStyle, padding: "6px 14px", fontSize: "13px" }} onClick={openCreateTestCaseForm} type="button"><Plus size={14} /> New Compliance Check</button>
+                )}
               </div>
             }
           >
@@ -1291,8 +1322,12 @@ export function ProjectDetailPage() {
                   <span key={`${tc.id}-p`} className={`px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider ${tc.priority === "high" ? "text-[#F6465D] bg-[#F6465D]/5 border border-[#F6465D]/20" : tc.priority === "medium" ? "text-[#F0B90B] bg-[#F0B90B]/5 border border-[#F0B90B]/20" : "text-[#848E9C] bg-[#F5F5F5] border border-[#E6E8EA]"}`} style={{ borderRadius: "6px" }}>{tc.priority || "unspecified"}</span>,
                   <span key={`${tc.id}-d`} className="text-[#848E9C]">{tc.description || "—"}</span>,
                   <div key={`${tc.id}-a`} className="flex items-center gap-1">
-                    <button aria-label={`Edit compliance check ${tc.test_case_code}`} className="p-1.5 text-[#848E9C] bg-transparent border-none cursor-pointer" style={{ borderRadius: "6px" }} onClick={() => beginTestCaseEdit(tc)} type="button"><Pencil size={14} /></button>
-                    <button aria-label={`Delete compliance check ${tc.test_case_code}`} className="p-1.5 text-[#848E9C] bg-transparent border-none cursor-pointer" style={{ borderRadius: "6px" }} onClick={() => setTestCaseDeleteTarget(tc)} type="button"><Trash2 size={14} /></button>
+                    {canEditContent && (
+                      <button aria-label={`Edit compliance check ${tc.test_case_code}`} className="p-1.5 text-[#848E9C] bg-transparent border-none cursor-pointer" style={{ borderRadius: "6px" }} onClick={() => beginTestCaseEdit(tc)} type="button"><Pencil size={14} /></button>
+                    )}
+                    {canEditContent && (
+                      <button aria-label={`Delete compliance check ${tc.test_case_code}`} className="p-1.5 text-[#848E9C] bg-transparent border-none cursor-pointer" style={{ borderRadius: "6px" }} onClick={() => setTestCaseDeleteTarget(tc)} type="button"><Trash2 size={14} /></button>
+                    )}
                   </div>
                 ])}
               />
@@ -1316,7 +1351,7 @@ export function ProjectDetailPage() {
               <Card
                 title="Active Members"
                 aside={
-                  isCurrentUserOwner && (
+                  canManageMembers && (
                     <button
                       className={pillBtnCls}
                       disabled={!hasValidProjectId}
@@ -1358,7 +1393,7 @@ export function ProjectDetailPage() {
                             <span className={`px-2.5 py-0.5 border text-[11px] font-semibold uppercase tracking-wider ${roleColor}`} style={{ borderRadius: "6px" }}>
                               {m.role || "Member"}
                             </span>
-                            {isCurrentUserOwner && m.user_id !== user?.id && (
+                            {canManageMembers && m.user_id !== user?.id && (isCurrentUserOwner || normalizeProjectRole(m.role) !== "owner") && (
                               <button
                                 aria-label={`Remove member ${m.user_email || m.user_display_name}`}
                                 className="p-1.5 text-[#848E9C] bg-transparent border-none cursor-pointer hover:text-[#F6465D]"
@@ -1380,7 +1415,7 @@ export function ProjectDetailPage() {
                     <Users size={28} className="mb-3 text-[#C0C6CF]" />
                     <p className="text-[14px] font-semibold text-[#1E2026] mb-1">No members yet</p>
                     <p className="text-[13px] text-[#848E9C] mb-4">Invite teammates to collaborate on this project.</p>
-                    {isCurrentUserOwner && (
+                    {canManageMembers && (
                       <button
                         className={pillBtnCls}
                         disabled={!hasValidProjectId}
@@ -1395,7 +1430,7 @@ export function ProjectDetailPage() {
                 )}
               </Card>
 
-              {inviteLink && isCurrentUserOwner && (
+              {inviteLink && canManageMembers && (
                 <InviteLinkPanel
                   email={inviteLink.email}
                   url={inviteLink.url}
@@ -1422,7 +1457,7 @@ export function ProjectDetailPage() {
                           <span className="px-2.5 py-0.5 bg-[#FFF8E6] border border-[#F0B90B44] text-[11px] font-semibold text-[#B07D00] uppercase tracking-wider" style={{ borderRadius: "6px" }}>
                             Pending
                           </span>
-                          {isCurrentUserOwner && (
+                          {canManageMembers && (
                             <button
                               aria-label={`Create new invite link for ${inv.email}`}
                               className="p-1.5 text-[#848E9C] bg-transparent border-none cursor-pointer hover:text-[#B07D00] disabled:opacity-50"
@@ -1435,7 +1470,7 @@ export function ProjectDetailPage() {
                               <Link2 size={14} />
                             </button>
                           )}
-                          {isCurrentUserOwner && (
+                          {canManageMembers && (
                             <button
                               aria-label={`Revoke invitation ${inv.email}`}
                               className="p-1.5 text-[#848E9C] bg-transparent border-none cursor-pointer hover:text-[#F6465D] disabled:opacity-50"

@@ -20,5 +20,7 @@ class ProjectRead(ReadModel):
     name: str
     description: str | None = None
     document_count: int = 0
+    # Role of the requesting user in this project; drives which actions the UI offers.
+    current_user_role: str | None = None
     created_at: datetime
     updated_at: datetime

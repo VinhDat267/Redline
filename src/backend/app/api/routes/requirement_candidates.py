@@ -36,7 +36,7 @@ def generate_requirement_candidates(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    version = project_access_service.ensure_document_version_access_or_404(database, version_id, current_user.id)
+    version = project_access_service.ensure_document_version_access_or_404(database, version_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
     ai_rate_limit.enforce_ai_requirement_extraction_rate_limit(database, current_user.id)
     result = candidate_service.generate_requirement_candidates(
         database,
@@ -57,6 +57,7 @@ def accept_requirement_candidate(
         database,
         candidate.document_version_id,
         current_user.id,
+        minimum_role=project_access_service.PROJECT_ROLE_EDITOR,
     )
     candidate = candidate_service.accept_requirement_candidate(database, candidate)
     return {"data": RequirementCandidateRead.model_validate(candidate).model_dump(mode="json")}
@@ -74,6 +75,7 @@ def reject_requirement_candidate(
         database,
         candidate.document_version_id,
         current_user.id,
+        minimum_role=project_access_service.PROJECT_ROLE_EDITOR,
     )
     candidate = candidate_service.reject_requirement_candidate(
         database,

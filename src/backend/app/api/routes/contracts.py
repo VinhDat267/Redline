@@ -72,7 +72,7 @@ def create_contract(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    project_access_service.ensure_project_access_or_404(database, project_id, current_user.id)
+    project_access_service.ensure_project_access_or_404(database, project_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
     contract = contract_service.create_contract(
         database,
         project_id,
@@ -125,7 +125,7 @@ def update_contract(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    contract = project_access_service.ensure_document_access_or_404(database, contract_id, current_user.id)
+    contract = project_access_service.ensure_document_access_or_404(database, contract_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
     contract = contract_service.update_contract(
         database,
         contract,
@@ -140,7 +140,7 @@ def delete_contract(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    contract = project_access_service.ensure_document_access_or_404(database, contract_id, current_user.id)
+    contract = project_access_service.ensure_document_access_or_404(database, contract_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
     project_id = contract.project_id
     contract_title = contract.title
     document_service.delete_document(database, contract)
@@ -184,7 +184,7 @@ def create_contract_draft(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    contract = project_access_service.ensure_document_access_or_404(database, contract_id, current_user.id)
+    contract = project_access_service.ensure_document_access_or_404(database, contract_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
     draft = document_service.create_document_version(
         database,
         document_id=contract_id,
@@ -243,7 +243,7 @@ def update_contract_draft(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    draft = project_access_service.ensure_document_version_access_or_404(database, draft_id, current_user.id)
+    draft = project_access_service.ensure_document_version_access_or_404(database, draft_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
     draft = document_service.update_document_version(
         database,
         draft,
@@ -258,8 +258,8 @@ def delete_contract_draft(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    draft = project_access_service.ensure_document_version_access_or_404(database, draft_id, current_user.id)
-    contract = project_access_service.ensure_document_access_or_404(database, draft.document_id, current_user.id)
+    draft = project_access_service.ensure_document_version_access_or_404(database, draft_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
+    contract = project_access_service.ensure_document_access_or_404(database, draft.document_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
     draft_label = draft.version_label
     document_service.delete_document_version(database, draft)
     activity_log_service.record(
@@ -280,8 +280,8 @@ def parse_contract_draft(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    draft = project_access_service.ensure_document_version_access_or_404(database, draft_id, current_user.id)
-    contract = project_access_service.ensure_document_access_or_404(database, draft.document_id, current_user.id)
+    draft = project_access_service.ensure_document_version_access_or_404(database, draft_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
+    contract = project_access_service.ensure_document_access_or_404(database, draft.document_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
     try:
         draft = document_service.parse_document_version(database, draft)
     except DocumentParseError as exc:
@@ -305,7 +305,7 @@ def create_contract_compare_run(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    contract = project_access_service.ensure_document_access_or_404(database, contract_id, current_user.id)
+    contract = project_access_service.ensure_document_access_or_404(database, contract_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
     compare_run = compare_service.create_compare_run(
         database,
         document_id=contract_id,
@@ -394,8 +394,8 @@ def create_chat_session(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    contract = project_access_service.ensure_document_access_or_404(database, contract_id, current_user.id)
-    draft = project_access_service.ensure_document_version_access_or_404(database, payload.draft_id, current_user.id)
+    contract = project_access_service.ensure_document_access_or_404(database, contract_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_REVIEWER)
+    draft = project_access_service.ensure_document_version_access_or_404(database, payload.draft_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_REVIEWER)
     contract_service.ensure_contract_draft_belongs_to_contract(contract, draft)
     compare_run = None
     if payload.compare_run_id is not None:
@@ -403,6 +403,7 @@ def create_chat_session(
             database,
             payload.compare_run_id,
             current_user.id,
+            minimum_role=project_access_service.PROJECT_ROLE_REVIEWER,
         )
     chat_session = contract_chat_service.create_chat_session(
         database,
@@ -455,9 +456,9 @@ def create_contract_chat_attempt(
     database: Session = Depends(get_db_session),
 ):
     _ensure_contract_chat_streaming_enabled()
-    contract = project_access_service.ensure_document_access_or_404(database, contract_id, current_user.id)
+    contract = project_access_service.ensure_document_access_or_404(database, contract_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_REVIEWER)
     chat_session = contract_chat_service.get_chat_session_or_404(database, chat_session_id)
-    draft = project_access_service.ensure_document_version_access_or_404(database, payload.draft_id, current_user.id)
+    draft = project_access_service.ensure_document_version_access_or_404(database, payload.draft_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_REVIEWER)
     ai_rate_limit.enforce_ai_chat_attempt_rate_limit(database, current_user.id)
     contract_chat_service.ensure_chat_session_compare_run_is_current(database, chat_session)
     result, created = contract_chat_attempt_service.create_attempt(
@@ -516,7 +517,7 @@ def cancel_contract_chat_attempt(
     database: Session = Depends(get_db_session),
 ):
     _ensure_contract_chat_streaming_enabled()
-    contract = project_access_service.ensure_document_access_or_404(database, contract_id, current_user.id)
+    contract = project_access_service.ensure_document_access_or_404(database, contract_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_REVIEWER)
     chat_session = contract_chat_service.get_chat_session_or_404(database, chat_session_id)
     attempt = contract_chat_attempt_service.cancel_attempt(
         database,
@@ -541,7 +542,7 @@ def stream_contract_chat_attempt(
     database: Session = Depends(get_db_session),
 ):
     _ensure_contract_chat_streaming_enabled()
-    contract = project_access_service.ensure_document_access_or_404(database, contract_id, current_user.id)
+    contract = project_access_service.ensure_document_access_or_404(database, contract_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_REVIEWER)
     chat_session = contract_chat_service.get_chat_session_or_404(database, chat_session_id)
     attempt = contract_chat_attempt_service.get_attempt_or_404(database, attempt_id)
     if chat_session.contract_id != contract.id or attempt.session_id != chat_session.id:
@@ -580,7 +581,7 @@ def create_contract_chat_message(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    contract = project_access_service.ensure_document_access_or_404(database, contract_id, current_user.id)
+    contract = project_access_service.ensure_document_access_or_404(database, contract_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_REVIEWER)
     chat_session = contract_chat_service.get_chat_session_or_404(database, chat_session_id)
     ai_rate_limit.enforce_ai_chat_rate_limit(database, current_user.id)
     exchange = contract_chat_service.create_chat_exchange(
@@ -609,7 +610,7 @@ def stream_contract_chat_message(
     database: Session = Depends(get_db_session),
 ):
     _ensure_contract_chat_streaming_enabled()
-    contract = project_access_service.ensure_document_access_or_404(database, contract_id, current_user.id)
+    contract = project_access_service.ensure_document_access_or_404(database, contract_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_REVIEWER)
     chat_session = contract_chat_service.get_chat_session_or_404(database, chat_session_id)
     ai_rate_limit.enforce_ai_chat_rate_limit(database, current_user.id)
     answer = contract_chat_service.generate_chat_answer(
