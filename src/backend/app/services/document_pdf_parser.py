@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import math
-import os
 import re
+import shlex
+import sys
 from collections import Counter
 from dataclasses import dataclass, field
 from io import BytesIO
@@ -214,10 +215,12 @@ def build_pdf_document_draft(
     extraction_modes_by_page: dict[int, str] = {}
     ocr_attempted_pages = 0
 
+    page_count = 0
     try:
         if pdf_document.is_encrypted:
             raise ValueError("PDF is password-protected and cannot be parsed.")
-        if pdf_document.page_count > parser_settings.pdf_max_pages:
+        page_count = pdf_document.page_count
+        if page_count > parser_settings.pdf_max_pages:
             raise _PdfResourceLimitError(
                 f"PDF exceeds maximum supported page count ({parser_settings.pdf_max_pages} pages)."
             )
@@ -334,7 +337,6 @@ def build_pdf_document_draft(
                 )
             )
     finally:
-        page_count = pdf_document.page_count
         pdf_document.close()
 
     table_like_pages = [page.page_number for page in pages if _has_material_table_like_text(page.text)]
@@ -424,6 +426,17 @@ def build_pdf_document_draft(
     )
 
 
+def _build_tesseract_config(parser_settings: Settings) -> str:
+    tessdata_prefix = (parser_settings.tessdata_prefix or "").strip()
+    if not tessdata_prefix:
+        return ""
+    if sys.platform == "win32":
+        escaped = tessdata_prefix.replace('"', '\\"')
+        quoted = f'"{escaped}"' if any(ch.isspace() for ch in tessdata_prefix) else escaped
+        return f"--tessdata-dir {quoted}"
+    return f"--tessdata-dir {shlex.quote(tessdata_prefix)}"
+
+
 def run_ocr_for_page(
     page,
     page_index: int,
@@ -431,8 +444,7 @@ def run_ocr_for_page(
 ) -> OcrPageResult:
     if parser_settings.tesseract_cmd:
         pytesseract.pytesseract.tesseract_cmd = parser_settings.tesseract_cmd
-    if parser_settings.tessdata_prefix:
-        os.environ["TESSDATA_PREFIX"] = parser_settings.tessdata_prefix
+    tesseract_config = _build_tesseract_config(parser_settings)
 
     dpi = parser_settings.pdf_ocr_dpi
     zoom = dpi / 72
@@ -442,6 +454,7 @@ def run_ocr_for_page(
         data = pytesseract.image_to_data(
             image,
             lang=parser_settings.pdf_ocr_languages,
+            config=tesseract_config,
             output_type=pytesseract.Output.DICT,
             timeout=parser_settings.pdf_ocr_page_timeout_seconds,
         )

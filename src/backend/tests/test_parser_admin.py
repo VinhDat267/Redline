@@ -81,3 +81,35 @@ def test_collect_pdf_ocr_health_marks_missing_language_pack_unhealthy():
     assert report["configured_languages"] == ["eng", "vie"]
     assert report["installed_languages"] == ["eng"]
     assert report["missing_languages"] == ["vie"]
+
+
+def test_collect_pdf_ocr_health_passes_timeout_and_handles_timeout_expired():
+    import subprocess
+
+    seen_timeouts = []
+
+    def fake_runner(command, **kwargs):
+        seen_timeouts.append(kwargs.get("timeout"))
+        if command[-1] == "--version":
+            return CompletedProcess(command, 0, stdout="tesseract 5.3.0\n", stderr="")
+        if command[-1] == "--list-langs":
+            return CompletedProcess(command, 0, stdout="List of available languages (2):\neng\nvie\n", stderr="")
+        raise AssertionError(f"Unexpected command: {command}")
+
+    report = collect_pdf_ocr_health(
+        command_runner=fake_runner,
+        parser_settings=Settings(_env_file=None, pdf_ocr_languages="eng+vie"),
+    )
+    assert report["healthy"] is True
+    assert len(seen_timeouts) == 2
+    assert all(isinstance(t, (int, float)) and t > 0 for t in seen_timeouts)
+
+    def hanging_runner(command, **kwargs):
+        raise subprocess.TimeoutExpired(cmd=command, timeout=kwargs.get("timeout", 10))
+
+    timed_out_report = collect_pdf_ocr_health(
+        command_runner=hanging_runner,
+        parser_settings=Settings(_env_file=None, pdf_ocr_languages="eng+vie"),
+    )
+    assert timed_out_report["healthy"] is False
+    assert timed_out_report["error"]

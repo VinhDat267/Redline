@@ -257,3 +257,86 @@ def test_export_docx_sanitizes_xml_control_characters_and_caps_summary_text(
         headers=auth_headers,
     )
     assert oversized_get.status_code == 422
+
+
+def test_export_docx_table_rows_do_not_mutate_normal_style_font_size(client, auth_headers):
+    from docx.shared import Pt
+
+    compare_run = _create_compare_run(client, auth_headers)
+    response = client.get(
+        f"/api/v1/compare-runs/{compare_run['id']}/export/docx",
+        headers=auth_headers,
+    )
+    assert response.status_code == 200
+    docx_file = DocxDocument(BytesIO(response.content))
+
+    assert docx_file.styles["Normal"].font.size == Pt(10)
+    assert len(docx_file.tables) >= 1
+    data_row = docx_file.tables[0].rows[1]
+    assert any(
+        run.font.size == Pt(9)
+        for cell in data_row.cells
+        for paragraph in cell.paragraphs
+        for run in paragraph.runs
+    )
+
+
+def test_export_docx_and_review_report_sort_change_items_and_comments_deterministically(
+    client,
+    auth_headers,
+    session_factory,
+    monkeypatch,
+):
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+    from app.services import export_docx as export_docx_service
+    from app.services import review_export as review_export_service
+
+    # 1. Verify review_export._add_change_section sorts review_comments by id even when unordered
+    doc = DocxDocument()
+    unordered_comments = [
+        SimpleNamespace(id=30, author=SimpleNamespace(display_name="Alice"), author_user_id=1, content="Third comment"),
+        SimpleNamespace(id=10, author=SimpleNamespace(display_name="Bob"), author_user_id=2, content="First comment"),
+        SimpleNamespace(id=20, author=SimpleNamespace(display_name="Cara"), author_user_id=3, content="Second comment"),
+    ]
+    fake_item = SimpleNamespace(
+        id=5,
+        section_title="Clause 1",
+        change_type="modified",
+        review_status="open",
+        summary=None,
+        old_content="Old",
+        new_content="New",
+        ai_review_draft=None,
+        review_comments=unordered_comments,
+    )
+    review_export_service._add_change_section(doc, 1, fake_item)
+    report_text = "\n".join(p.text for p in doc.paragraphs)
+    assert report_text.index("First comment") < report_text.index("Second comment") < report_text.index("Third comment")
+
+    # 2. Verify export_docx sorts review_comments by id even if DB returns them unordered
+    compare_run = _create_compare_run(client, auth_headers)
+    compare_run_id = compare_run["id"]
+
+    with session_factory() as session:
+        real_scalars = session.scalars
+
+        def scalars_with_reversed_comments(stmt, *args, **kwargs):
+            result = real_scalars(stmt, *args, **kwargs)
+            items = result.all()
+            if items and hasattr(items[0], "review_comments"):
+                now = datetime.now(UTC)
+                fake_comments = [
+                    SimpleNamespace(id=30, author=SimpleNamespace(display_name="Alice"), author_user_id=1, content="DOCX Third", created_at=now),
+                    SimpleNamespace(id=10, author=SimpleNamespace(display_name="Bob"), author_user_id=2, content="DOCX First", created_at=now),
+                    SimpleNamespace(id=20, author=SimpleNamespace(display_name="Cara"), author_user_id=3, content="DOCX Second", created_at=now),
+                ]
+                items[0].__dict__["review_comments"] = fake_comments
+            return SimpleNamespace(all=lambda: items)
+
+        monkeypatch.setattr(session, "scalars", scalars_with_reversed_comments)
+        buffer = export_docx_service.generate_compare_run_docx(session, compare_run_id)
+
+    exported_doc = DocxDocument(buffer)
+    exported_text = "\n".join(p.text for p in exported_doc.paragraphs)
+    assert exported_text.index("DOCX First") < exported_text.index("DOCX Second") < exported_text.index("DOCX Third")
