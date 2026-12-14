@@ -196,7 +196,8 @@ def change_current_user_password(session: Session, user: User, payload: UserPass
 
 
 def set_current_user_password(session: Session, user: User, payload: UserPasswordSetRequest) -> User:
-    if user.password_hash is not None:
+    # Same test as UserRead.has_password, so the Account page and this endpoint agree.
+    if user.has_password:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="A password is already set for this account",
