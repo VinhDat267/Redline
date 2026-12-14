@@ -1,243 +1,201 @@
 # Redline
 
-Redline is an AI-powered contract review platform for legal and commercial
-teams. It helps reviewers upload contract drafts, parse them into structured
-blocks, compare revisions, generate RAG-assisted review suggestions, and ask
-grounded contract questions with source citations.
+**AI-assisted contract review: compare drafts at the clause level, review every change, and ask grounded questions with cited sources.**
+
+[![CI](https://github.com/VinhDat267/Redline_SS2/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/VinhDat267/Redline_SS2/actions/workflows/ci.yml)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688)
+![React 19](https://img.shields.io/badge/React-19-61DAFB)
+![PostgreSQL + pgvector](https://img.shields.io/badge/PostgreSQL%2017-pgvector-4169E1)
+
+**Live app:** [www.redlineai.me](https://www.redlineai.me)
+
+Redline is a full-stack web application for reviewing revisions of commercial
+contracts. You upload two drafts of a contract, and Redline:
+
+1. Parses them into structured blocks.
+2. Finds every added, removed, and modified clause with a deterministic diff.
+3. Drafts AI review notes for each change, using retrieval-augmented generation (RAG).
+4. Answers questions about the contract, citing the exact source clauses.
+
+A person always makes the final review decision. AI output stays a suggestion
+and never overwrites parsed text, compare results, or decisions a reviewer has
+made.
+
+Redline is a personal project. I designed, built, and run it myself, from the
+parser and diff engine to the React client and the production deployment.
+
+## Contents
+
+- [Highlights](#highlights)
+- [How it works](#how-it-works)
+- [Architecture](#architecture)
+- [Tech stack](#tech-stack)
+- [Getting started](#getting-started)
+- [Configuration](#configuration)
+- [Testing and quality](#testing-and-quality)
+- [Deployment](#deployment)
+- [Project structure](#project-structure)
+- [Troubleshooting](#troubleshooting)
+- [Documentation](#documentation)
+- [Author](#author)
+- [License](#license)
+
+## Highlights
+
+| Area | What it does |
+| --- | --- |
+| Document parsing | Reads the body, headers, footers, footnotes, endnotes, and tables of DOCX files. Reads text from PDFs, and falls back to Tesseract OCR (English and Vietnamese) for scanned pages. |
+| Clause-level compare | Shows added, removed, and modified clauses between two parsed drafts. The diff is deterministic, so the same drafts always give the same result. |
+| AI review | Drafts review notes and risk levels for each change, one at a time or in background batches. Notes are grounded in RAG context from the contract. |
+| Contract Q&A | Streaming chat over a single draft or a compare run. Every answer cites its sources and opens an evidence panel. Answers can be cancelled and retried. |
+| Traceability | Links requirements and test cases to clauses, works out which tests a change affects, and suggests links with AI. |
+| Reports | AI summaries, plus Markdown and DOCX export of compare and review results. |
+| Collaboration | Projects with five member roles, invitation links that expire, an activity log, and live project updates over server-sent events. |
+| Analytics | Metrics for each project and charts of review status. |
+
+### Security
+
+- Sessions use HttpOnly cookies with CSRF protection.
+- Sign-in endpoints only accept JSON, and reject requests from browser origins that are not allowed.
+- Login attempts and AI calls are rate-limited. The limits are stored in the database.
+- Every project route checks the caller's role on the server. People outside a project get `404`, so the API does not reveal that the project exists.
+- Avatars are only served to signed-in users. Stored upload paths are checked so they cannot point outside the upload folder.
+- The backend container runs as a non-root user.
+- In production, the interactive API docs (`/docs` and `/redoc`) are turned off.
+
+## How it works
 
 ```text
-Project -> Contract -> Draft Upload -> Parse -> Compare
-        -> AI Review -> Human Review -> Contract Q&A
+Project -> Contract -> Upload drafts -> Parse -> Compare
+        -> AI review -> Human review -> Contract Q&A
         -> Summary / Export -> Analytics
 ```
 
-## Table of Contents
+1. Create a project, then a contract inside it.
+2. Upload two DOCX or PDF drafts of the contract.
+3. Parse each draft into structured blocks.
+4. Compare the two drafts to find added, removed, and modified clauses.
+5. Generate AI review notes for the changes.
+6. Review each change: set its status and add comments.
+7. Ask questions about one draft, or about a compare run.
+8. Export a summary report and check the project analytics.
 
-- [Project Status](#project-status)
-- [Core Workflow](#core-workflow)
-- [Key Features](#key-features)
-- [Project Roles](#project-roles)
-- [Architecture](#architecture)
-- [Technology Stack](#technology-stack)
-- [Repository Layout](#repository-layout)
-- [Quickstart with Docker](#quickstart-with-docker)
-- [Local Development](#local-development)
-- [Environment Variables](#environment-variables)
-- [Verification](#verification)
-- [Demo Data](#demo-data)
-- [Deployment Notes](#deployment-notes)
-- [Troubleshooting](#troubleshooting)
-- [Documentation Map](#documentation-map)
+### Where AI fits
 
-## Project Status
+Redline keeps facts from the documents separate from AI output:
 
-Updated: 2026-12-13
-
-The system is deployable as a full-stack web application and has been verified
-on the Docker path expected for local installation and review.
-
-Latest verified baseline:
-
-| Area | Result | Verified |
-| --- | --- | --- |
-| Backend test suite | `447 passed` | 2026-12-14 |
-| Frontend test suite | `235 passed` across 28 files | 2026-12-14 |
-| Frontend production build | Passes, with Vite chunk-size warning only | 2026-12-14 |
-| Alembic schema check | No new upgrade operations detected (PostgreSQL + pgvector) | 2026-12-14 |
-| Docker full stack | Backend, frontend, and PostgreSQL start successfully | 2026-05-26 |
-| PDF OCR health | Healthy with `eng+vie` Tesseract languages | 2026-05-26 |
-| RAG health | Healthy with PostgreSQL + pgvector, 3072 dimensions | 2026-05-26 |
-| RAG schema | pgvector `halfvec(3072)` column with an HNSW cosine index | 2026-12-13 |
-| NPM audit | Production dependencies: `0 vulnerabilities`. Dev-only advisories in `vitest`/`tinypool`; the fix needs a Vitest major upgrade | 2026-12-13 |
-
-## Core Workflow
-
-1. Create a project for a review engagement.
-2. Create a contract workspace inside the project.
-3. Upload two DOCX or PDF drafts.
-4. Parse drafts into deterministic document blocks and surfaces.
-5. Compare parsed drafts to detect added, removed, and modified clauses.
-6. Generate RAG-enhanced AI review suggestions for clause changes.
-7. Confirm human review status and comments.
-8. Ask contract questions against one parsed draft or a selected compare run,
-   with grounded citations.
-9. Export summary reports and inspect analytics.
-
-## Key Features
-
-| Area | Capabilities |
+| Source | Status |
 | --- | --- |
-| Authentication | Local email/password, Google OAuth, HttpOnly cookie sessions, CSRF protection, DB-backed rate limiting |
-| Account Management | Profile update, password change, avatar upload/remove with 256x256 WebP processing |
-| Contract Management | Project, contract, draft, member, invitation, requirement, and test case workflows |
-| Parser | DOCX body/header/footer/footnote/endnote/table parsing; PDF text-layer parsing; OCR fallback with Tesseract |
-| Compare | Deterministic clause-level diff between parsed drafts |
-| AI Review | Per-item and batched AI review draft generation with RAG context |
-| Contract Q&A | Attempt-driven streaming chat, single-draft and compare-run scopes, LLM synthesis when configured, grounded citations, source evidence panel, cancel/retry |
-| Traceability | Requirement links, test-case mappings, impacted test calculation, AI link suggestions |
-| Summary / Export | AI summary, Markdown export, DOCX report export |
-| Analytics | Project-level metrics and review status charts |
+| Parser output | Fact. Structured blocks read from the uploaded file. |
+| Compare result | Fact. A deterministic list of clause changes. |
+| AI review note | Suggestion only. |
+| Human review | Final decision. Status and comments a reviewer has confirmed. |
+| Contract Q&A answer | Generated text. It must cite parsed blocks or compare changes. |
 
-## Truth Boundaries
+AI never overwrites parser output, compare results, or a reviewer's decisions.
 
-Redline deliberately separates deterministic truth from AI assistance:
+### Project roles
 
-- Parser truth: structured blocks produced from uploaded drafts.
-- Compare truth: deterministic added, removed, and modified clause changes.
-- AI Review truth: draft suggestions only.
-- Human review truth: reviewer-confirmed status and comments.
-- Contract Q&A truth: answer text plus citations to parsed source blocks or
-  deterministic compare changes.
-
-AI never overwrites parser truth, compare truth, or human-confirmed review
-truth.
-
-## Project Roles
-
-Every project member has one role. Each role can do everything the roles above
-it in this table can do. The backend enforces the roles. Members whose role is
-too low get `403`; people who are not members get `404`.
+Each member of a project has one role. Each role in the table below can do
+everything the roles above it can do. The backend enforces these roles.
+Members whose role is too low get `403`.
 
 | Role | Adds these permissions |
 | --- | --- |
 | `viewer` | Read contracts, drafts, compare results, obligations, compliance checks, and activity. Export compare reports. |
-| `reviewer` | Set review status, comment on changes, generate AI review and summary drafts, and use contract chat. |
-| `editor` | Create, edit, and delete contracts, drafts, obligations, compliance checks, and their links. Parse drafts and start comparisons. |
-| `admin` | Invite, remove, and change the role of members; manage invitation links. Edit project details. |
+| `reviewer` | Set review status, comment on changes, generate AI review notes and summaries, and use contract chat. |
+| `editor` | Create, edit, and delete contracts, drafts, obligations, compliance checks, and their links. Parse drafts and start compares. |
+| `admin` | Invite and remove members, change their roles, and manage invitation links. Edit project details. |
 | `owner` | Delete the project, and grant, change, or remove the `owner` role. A project always keeps at least one owner. |
 
-New invitations default to `reviewer`. The migration
-`m7n8o9p0q1r2_enforce_project_role_values` changes legacy roles (empty or
-`member`) to `editor`. Before that migration, every member could edit content,
-so those members keep the access they had.
+New invitations give the `reviewer` role by default. They expire after 7 days.
+To change this, set `REDLINE_INVITATION_TTL_DAYS`.
 
 ## Architecture
 
-```text
-Browser / React Vite
-        |
-        | Cookie auth + CSRF + JSON/SSE
-        v
-FastAPI backend
-        |
-        +-- PostgreSQL + pgvector
-        |     - users, projects, contracts, drafts
-        |     - parse runs, blocks, compare runs
-        |     - review drafts, chat sessions, embeddings
-        |
-        +-- Upload storage
-        |     - local / persistent-local for development
-        |     - object storage for deploys
-        |
-        +-- Parser services
-        |     - python-docx for DOCX
-        |     - PyMuPDF + Tesseract for PDF/OCR
-        |
-        +-- AI/RAG services
-              - Gemini or OpenAI-compatible LLM provider
-              - Gemini embeddings or local hash fallback
-              - pgvector retrieval
+```mermaid
+flowchart LR
+    Browser["React + Vite client"] -- "cookie auth, CSRF, JSON / SSE" --> API["FastAPI backend"]
+    API --> DB[("PostgreSQL 17 + pgvector")]
+    API --> Storage["Upload storage<br/>local disk or S3-compatible"]
+    API --> Parser["Parsers<br/>python-docx, PyMuPDF, Tesseract"]
+    API --> AI["AI and RAG<br/>Gemini or OpenAI-compatible LLM<br/>embeddings + pgvector retrieval"]
 ```
 
-## Technology Stack
+- **PostgreSQL + pgvector** stores users, projects, contracts, drafts, parse
+  and compare runs, review notes, chat sessions, and embeddings. Embeddings use
+  a `halfvec(3072)` column with an HNSW cosine index.
+- **Upload storage** is local disk during development. In production it is an
+  S3-compatible bucket, because the hosting filesystem is wiped when the app
+  restarts.
+- **AI and RAG** call Gemini directly, or any OpenAI-compatible provider, and
+  can fall back to a second provider. When no embedding API is configured,
+  embeddings fall back to a local hash.
+
+## Tech stack
 
 | Layer | Tools |
 | --- | --- |
-| Backend | Python 3.11+, FastAPI, SQLAlchemy, Alembic, Gunicorn/Uvicorn |
+| Backend | Python 3.11+, FastAPI, SQLAlchemy 2, Alembic, Gunicorn + Uvicorn |
 | Database | PostgreSQL 17, pgvector |
-| Parser | python-docx, PyMuPDF, pytesseract, Tesseract OCR |
-| Storage | Local disk, persistent Docker volume, S3-compatible object storage |
-| Frontend | React 19, Vite 7, Tailwind CSS 4, Recharts, lucide-react |
-| Testing | Pytest, Vitest, Docker Compose smoke checks |
-| AI/RAG | Direct Gemini, OpenAI-compatible provider support, Gemini embeddings |
+| Parsing | python-docx, PyMuPDF, pytesseract, Tesseract OCR |
+| Frontend | React 19, React Router 7, Vite 7, Tailwind CSS 4, Recharts, lucide-react |
+| AI | Gemini, OpenAI-compatible providers, Gemini embeddings |
+| Storage | Local disk, Docker volume, S3-compatible object storage |
+| Quality | Pytest, Vitest, Ruff, GitHub Actions |
+| Hosting | Vercel (frontend), Heroku container stack (backend) |
 
-## Repository Layout
+## Getting started
 
-```text
-redline/
-|-- README.md
-|-- compose.yml
-|-- docs/
-|   |-- demo/full-system-demo/
-|   `-- testing/
-`-- src/
-    |-- backend/
-    |   |-- app/
-    |   |-- alembic/
-    |   |-- tests/
-    |   |-- Dockerfile
-    |   |-- pyproject.toml
-    |   `-- .env.example
-    `-- frontend/
-        |-- src/
-        |-- public/
-        |-- Dockerfile
-        |-- package.json
-        |-- package-lock.json
-        `-- .env.example
-```
+### Run with Docker
 
-## Quickstart with Docker
+This is the quickest way to run Redline. One command starts PostgreSQL, the
+backend, and the frontend.
 
-This is the recommended path for local operators and reviewers. It starts PostgreSQL,
-backend, and frontend from one command.
+**You need:**
 
-### Prerequisites
+- Docker Desktop and Git.
+- Optional: a Gemini API key, for the AI features.
+- Optional: a Google OAuth Web Client ID, for Google sign-in.
 
-- Docker Desktop
-- Git
-- Optional: a Gemini API key for real provider-backed AI features
-- Optional: a Google OAuth Web Client ID for Google login
-
-### 1. Create local env files
-
-From the repository root:
+**1. Create the env files.** Run this from the repository root:
 
 ```powershell
 Copy-Item src/backend/.env.example src/backend/.env
 Copy-Item src/frontend/.env.example src/frontend/.env
 ```
 
-The app can run locally without Google OAuth. Provider-backed AI features need
-`REDLINE_AI_GEMINI_API_KEY`; deterministic parser/compare/profile workflows do
-not.
+Parsing, compare, and review work without any API keys. The AI features need
+`REDLINE_AI_GEMINI_API_KEY`.
 
-### 2. Start the full stack
+**2. Start the stack:**
 
 ```powershell
 docker compose up --build
 ```
 
-Open:
+| Service | URL |
+| --- | --- |
+| Frontend | `http://localhost:5173` |
+| API docs (Swagger UI) | `http://localhost:8000/docs` |
+| Health check | `http://localhost:8000/health` |
 
-- Frontend: `http://localhost:5173`
-- Backend Swagger UI: `http://localhost:8000/docs`
-- Backend health: `http://localhost:8000/health`
-
-### 3. Seed demo users
-
-In a second terminal:
+**3. Add demo accounts.** Run this in a second terminal:
 
 ```powershell
 docker compose exec backend python -m app.seed
 ```
 
-Demo login:
+Sign in as `vinh@example.com` with the password `redline123`, or create a new
+account from the sign-up page. To see the other demo accounts, open
+`src/backend/app/seed.py`.
 
-| Email | Password |
-| --- | --- |
-| `vinh@example.com` | `redline123` |
-| `my@example.com` | `redline123` |
-| `ly@example.com` | `redline123` |
+### Run for development
 
-You can also create a new account from the UI.
+Run the backend and frontend on your machine, with only PostgreSQL in Docker.
 
-## Local Development
-
-Use this path when developing without running backend/frontend inside Docker.
-PostgreSQL still runs from Docker.
-
-### Backend
+**Backend:**
 
 ```powershell
 docker compose up -d postgres
@@ -250,7 +208,7 @@ Copy-Item .env.example .env
 .\.venv\Scripts\python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-### Frontend
+**Frontend:**
 
 ```powershell
 cd src/frontend
@@ -258,36 +216,44 @@ npm install
 npm run dev
 ```
 
-Frontend URL: `http://localhost:5173`
+### Sample contracts
 
-## Environment Variables
+A script builds realistic sample contracts to try Redline with: MSA and SOW
+drafts in two versions, and a security addendum PDF for testing OCR.
+
+```powershell
+.\src\backend\.venv\Scripts\python docs/demo/full-system-demo/scripts/build_full_demo_fixtures.py
+```
+
+The files are written to `output/full-system-demo/fixtures/`. Git ignores this
+folder. For a full walkthrough, see `docs/demo/full-system-demo/README.md`.
+
+## Configuration
 
 ### Backend
 
-Backend configuration lives in `src/backend/.env`. Use
-`src/backend/.env.example` as the template.
+The backend reads its settings from `src/backend/.env`. Every variable starts
+with `REDLINE_`. The full list, with comments, is in
+`src/backend/.env.example`. These are the main ones:
 
-| Variable | Required for local run | Notes |
+| Variable | When it is needed | Notes |
 | --- | --- | --- |
-| `REDLINE_DATABASE_URL` | Yes | PostgreSQL URL. Docker Compose overrides this for containers. |
-| `REDLINE_ENVIRONMENT` | Yes | `local` for development; `production` or `staging` when deployed. Local values are rejected on hosting platforms (for example when Heroku sets `DYNO`). |
-| `REDLINE_AUTH_SECRET` | Recommended | Use a unique random value outside local demos. Required (32+ characters) outside local environments. |
-| `REDLINE_CORS_ORIGINS` | Yes | Browser origins allowed to call the API with cookies. |
-| `REDLINE_UPLOAD_STORAGE_BACKEND` | Yes | `local`, `persistent-local`, `ephemeral-demo`, or `object`. |
-| `REDLINE_AUTH_COOKIE_SAMESITE` | Optional | `lax` by default. Use `none` (with `REDLINE_AUTH_COOKIE_SECURE=true`) only when the frontend and API are on different sites. |
-| `REDLINE_TRUSTED_PROXY_HOPS` | Deploy only | Trusted proxies in front of the API. Set `1` on Heroku so rate limits see the real client IP. Defaults to `0`. |
-| `REDLINE_AI_GEMINI_API_KEY` | Optional | Enables provider-backed AI Review, AI Summary, AI suggestions, and LLM synthesis. |
+| `REDLINE_DATABASE_URL` | Always | PostgreSQL URL. Docker Compose sets it for the containers. |
+| `REDLINE_ENVIRONMENT` | Always | `local` for development. `production` or `staging` when deployed. Local values are rejected on hosting platforms, for example when Heroku sets `DYNO`. |
+| `REDLINE_AUTH_SECRET` | Outside local development | A random value of 32 or more characters. |
+| `REDLINE_CORS_ORIGINS` | Always | The exact browser origins that may call the API with cookies. |
+| `REDLINE_UPLOAD_STORAGE_BACKEND` | Always | `local`, `persistent-local`, `ephemeral-demo`, or `object`. |
+| `REDLINE_OBJECT_STORAGE_*` | When storage is `object` | Endpoint, bucket, region, and access keys for the S3-compatible bucket. |
+| `REDLINE_AUTH_COOKIE_SAMESITE` | Optional | `lax` by default. Use `none`, together with `REDLINE_AUTH_COOKIE_SECURE=true`, only when the frontend and the API are on different sites. |
+| `REDLINE_TRUSTED_PROXY_HOPS` | When deployed | Set to `1` on Heroku, so rate limits see the real client IP. Defaults to `0`. |
+| `REDLINE_GOOGLE_CLIENT_ID` | Optional | Turns on Google sign-in. |
+| `REDLINE_AI_GEMINI_API_KEY` | Optional | Turns on AI review, AI summaries, AI link suggestions, and the LLM-written chat answers. |
 | `REDLINE_AI_GEMINI_MODEL` | Optional | Defaults to `gemini-3.1-flash-lite`. |
-| `REDLINE_AI_FALLBACK_PROVIDER` | Optional | Optional fallback LLM provider (`gemini`, `openai`, or `openai_fallback`). Defaults to empty (disabled); skipped if its API key is unset. |
-| `REDLINE_AI_INTERACTIVE_TIMEOUT_SECONDS` | Optional | Request timeout in seconds for interactive LLM calls (review draft, summary, chat, requirement extraction, traceability). Defaults to `30`. |
-| `REDLINE_AI_INTERACTIVE_MAX_RETRIES` | Optional | Maximum attempts for interactive LLM calls. Defaults to `1`. Batch jobs keep the adapter defaults. |
-| `REDLINE_AI_REVIEW_MAX_ITEMS_PER_JOB` | Optional | Caps one AI review batch job; compare results remain complete. Defaults to `500`. |
-| `REDLINE_AI_REVIEW_BATCH_MAX_CHARS` | Optional | Character budget per AI batch chunk. Prevents prompt overflow for long clauses. Defaults to `30000` (~8000 tokens). |
-| `REDLINE_RAG_EMBEDDING_MODEL` | Optional | Defaults to `gemini-embedding-2`. |
-| `REDLINE_GOOGLE_CLIENT_ID` | Optional | Required only for Google login. |
-| `REDLINE_OBJECT_STORAGE_*` | Deploy only | Required when `REDLINE_UPLOAD_STORAGE_BACKEND=object`. |
+| `REDLINE_AI_FALLBACK_PROVIDER` | Optional | `gemini`, `openai`, or `openai_fallback`. Empty, the default, turns the fallback off. |
+| `REDLINE_RAG_EMBEDDING_PROVIDER` | Optional | `openai_compatible` calls the embedding API (Gemini in the template). When the variable is unset, the code uses `local-hash`, which makes no network calls. |
+| `REDLINE_INVITATION_TTL_DAYS` | Optional | How many days an invitation link stays valid. Defaults to `7`. |
 
-Generate an auth secret:
+To generate an auth secret:
 
 ```powershell
 python -c "import secrets; print(secrets.token_urlsafe(48))"
@@ -295,179 +261,136 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 
 ### Frontend
 
-Frontend configuration lives in `src/frontend/.env`. Use
-`src/frontend/.env.example` as the template.
+The frontend reads its settings from `src/frontend/.env`. The template is
+`src/frontend/.env.example`.
 
-| Variable | Required | Notes |
-| --- | --- | --- |
-| `VITE_API_BASE_URL` | Yes | Backend API base URL. Local default: `http://127.0.0.1:8000`. |
-| `VITE_GOOGLE_CLIENT_ID` | Optional | Must match `REDLINE_GOOGLE_CLIENT_ID` for Google login. |
-| `VITE_CONTRACT_CHAT_STREAMING_ENABLED` | Optional | Set `false` to use JSON fallback for Contract Q&A. |
+| Variable | Notes |
+| --- | --- |
+| `VITE_API_BASE_URL` | The backend URL. For local development: `http://127.0.0.1:8000`. |
+| `VITE_GOOGLE_CLIENT_ID` | Must match `REDLINE_GOOGLE_CLIENT_ID` for Google sign-in to work. |
+| `VITE_CONTRACT_CHAT_STREAMING_ENABLED` | Set to `false` to send Contract Q&A answers as plain JSON instead of streaming them. |
 
-## Verification
+## Testing and quality
 
-Run these commands before release, deployment, or demo.
+GitHub Actions runs these checks on every push and pull request. Changes are
+merged only after all four jobs pass.
 
-### Backend tests
+| Job | What it checks |
+| --- | --- |
+| Backend tests | Ruff lint and the full Pytest suite on SQLite. |
+| Backend tests (Postgres) | The same Pytest suite on PostgreSQL 17 + pgvector. |
+| Postgres migration smoke | Runs every Alembic migration on a fresh PostgreSQL + pgvector database, then checks RAG health. |
+| Frontend tests and build | The full Vitest suite and the production build. |
+
+To run the same checks on your machine:
 
 ```powershell
+# Backend: lint and tests (SQLite)
 cd src/backend
+.\.venv\Scripts\python -m ruff check app tests
 .\.venv\Scripts\python -m pytest tests -q
-```
 
-Expected baseline: `447 passed`.
+# Backend tests on PostgreSQL. Each test uses its own temporary schema.
+$env:REDLINE_TEST_DATABASE_URL = "postgresql+psycopg://redline:redline@127.0.0.1:5432/redline"
+.\.venv\Scripts\python -m pytest tests -q
+Remove-Item Env:REDLINE_TEST_DATABASE_URL
 
-### Frontend tests
+# Check that the models and the migrations match
+.\.venv\Scripts\python -m alembic check
 
-```powershell
-cd src/frontend
+# Frontend: tests and production build
+cd ../frontend
 npm run test -- --run
-```
-
-Expected baseline: `235 passed` across 28 files.
-
-### Frontend production build
-
-```powershell
-cd src/frontend
 npm run build
-```
-
-The build passes. A Vite chunk-size warning is expected and does not block the
-demo.
-
-### Dependency audit
-
-```powershell
-cd src/frontend
 npm audit --omit=dev
 ```
 
-Expected baseline: `0 vulnerabilities` for production dependencies. A full
-`npm audit` also reports dev-only advisories in `vitest` and `tinypool`, which
-only run during tests.
-
-### Database migration check
+With the Docker stack running, these commands check its health:
 
 ```powershell
-cd src/backend
-.\.venv\Scripts\python -m alembic check
-```
-
-Expected baseline: `No new upgrade operations detected.`
-
-### Docker smoke checks
-
-```powershell
-docker compose up --build -d
 Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8000/health
-Invoke-WebRequest -UseBasicParsing http://127.0.0.1:5173
 docker compose exec backend python -m app.parser_admin pdf-ocr-health --strict
 docker compose exec backend python -m app.rag_admin health --strict
 ```
 
-## Demo Data
+## Deployment
 
-Seed simple demo users:
+The live app is deployed like this:
 
-```powershell
-docker compose exec backend python -m app.seed
-```
+| Part | Host | How it is deployed |
+| --- | --- | --- |
+| Frontend | Vercel | Built from `src/frontend` on every push to `main`. |
+| Backend | Heroku, container stack | A `git subtree split` of `src/backend` is pushed to Heroku. The release phase runs `alembic upgrade head`. |
+| Database | Heroku Postgres with pgvector | Back it up before any release that includes a migration. |
+| Uploads | S3-compatible object storage | Use `REDLINE_UPLOAD_STORAGE_BACKEND=object`. |
 
-Build realistic contract fixtures:
+`docs/deploy/heroku-backend.md` is the backend runbook: preflight checks,
+backup, release, checks after the release, and rollback.
 
-```powershell
-.\src\backend\.venv\Scripts\python docs/demo/full-system-demo/scripts/build_full_demo_fixtures.py
-```
+Production settings to check:
 
-Generated files are written to `output/full-system-demo/fixtures/` and are
-ignored by git.
+- `REDLINE_ENVIRONMENT=production`. Use a unique `REDLINE_AUTH_SECRET`.
+- `REDLINE_CORS_ORIGINS` must be the exact HTTPS origin of the frontend. Do not
+  use a wildcard origin, because the API uses cookie auth.
+- `REDLINE_TRUSTED_PROXY_HOPS=1` on Heroku.
+- Keep `REDLINE_AUTH_COOKIE_SAMESITE=lax` when the frontend and the API share
+  a registrable domain (for example `www.example.com` and `api.example.com`).
+  If they are on different sites (for example `*.vercel.app` and
+  `*.herokuapp.com`), set `REDLINE_AUTH_COOKIE_SAMESITE=none` and
+  `REDLINE_AUTH_COOKIE_SECURE=true`.
+- On Vercel, set `VITE_API_BASE_URL` to the public API URL. Set
+  `VITE_GOOGLE_CLIENT_ID` only if Google sign-in is on.
 
-Recommended demo documents:
-
-- MSA v1 and MSA v2 for legal clause compare.
-- SOW v1 and SOW v2 for delivery/commercial impact.
-- Security Addendum PDF for PDF text-layer and OCR parser checks.
-
-See `docs/demo/full-system-demo/README.md` for the full runbook.
-
-## Deployment Notes
-
-### Frontend on Vercel
-
-- Deploy from `src/frontend`.
-- Set `VITE_API_BASE_URL` to the public backend URL.
-- Set `VITE_GOOGLE_CLIENT_ID` only if Google login is enabled.
-
-### Backend on Heroku
-
-Follow the full runbook in `docs/deploy/heroku-backend.md`: preflight checks,
-backup, subtree push, release-phase migrations, verification, and rollback.
-
-- Push a `git subtree split` of `src/backend`; `heroku.yml` runs
-  `alembic upgrade head` in the release phase.
-- Set `REDLINE_ENVIRONMENT=production`.
-- Set `REDLINE_AUTH_SECRET` to a unique secure value.
-- Set `REDLINE_CORS_ORIGINS` to the exact HTTPS frontend origin.
-- Do not use wildcard CORS with cookie authentication.
-- Set `REDLINE_TRUSTED_PROXY_HOPS=1` so rate limits see client IPs instead of
-  the Heroku router.
-- Keep `REDLINE_AUTH_COOKIE_SAMESITE=lax` when the frontend and API share a
-  registrable domain (for example `www.example.com` and `api.example.com`). If
-  they are different sites (for example `*.vercel.app` and `*.herokuapp.com`),
-  set `REDLINE_AUTH_COOKIE_SAMESITE=none` and `REDLINE_AUTH_COOKIE_SECURE=true`.
-
-### Upload Storage in Deployments
-
-Local Docker uses persistent Docker volume storage. Heroku dynos use ephemeral
-filesystem, so production deployments should use object storage:
+## Project structure
 
 ```text
-REDLINE_UPLOAD_STORAGE_BACKEND=object
-REDLINE_OBJECT_STORAGE_BUCKET=...
-REDLINE_OBJECT_STORAGE_ENDPOINT=...
-REDLINE_OBJECT_STORAGE_REGION=...
-REDLINE_OBJECT_STORAGE_ACCESS_KEY_ID=...
-REDLINE_OBJECT_STORAGE_SECRET_ACCESS_KEY=...
+.
+|-- compose.yml                 # Local stack: PostgreSQL + backend + frontend
+|-- .github/workflows/ci.yml    # CI pipeline
+|-- docs/
+|   |-- deploy/                 # Backend deploy runbook and preflight SQL
+|   |-- demo/full-system-demo/  # Sample contracts and walkthrough
+|   `-- testing/                # Test plans and regression guides
+`-- src/
+    |-- backend/                # FastAPI app, Alembic migrations, tests, Dockerfile
+    `-- frontend/               # React client, Vitest tests, Dockerfile
 ```
-
-Cloudflare R2, Supabase Storage, or any S3-compatible bucket can be used.
 
 ## Troubleshooting
 
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
-| `Failed to fetch` in the frontend | Backend not running, wrong `VITE_API_BASE_URL`, or CORS mismatch | Check backend health and frontend `.env`. |
-| Google login button says unavailable | Missing frontend or backend Google client ID | Set both `VITE_GOOGLE_CLIENT_ID` and `REDLINE_GOOGLE_CLIENT_ID`. |
-| Google token rejected | OAuth origin mismatch | Add `http://localhost:5173` or your deployed frontend origin in Google Cloud Console. |
-| AI review fails or returns provider error | Missing/invalid Gemini API key or quota limit | Set `REDLINE_AI_GEMINI_API_KEY` and check provider quota. |
-| PDF OCR fails | Tesseract or language packs missing | Use Docker path, or install `eng` and `vie` language packs locally. |
-| Uploaded files disappear after deploy restart | Ephemeral filesystem | Use `REDLINE_UPLOAD_STORAGE_BACKEND=object`. |
-| Sign-in succeeds but the next request is unauthorized | `SameSite=Lax` cookie with frontend and API on different sites | Set `REDLINE_AUTH_COOKIE_SAMESITE=none` and `REDLINE_AUTH_COOKIE_SECURE=true`. |
-| Backend exits with `REDLINE_ENVIRONMENT=local is only for local development` | Deployed without setting the environment | Set `REDLINE_ENVIRONMENT=production` on the host. |
-| Alembic migration fails locally | PostgreSQL/pgvector is not running | Start `docker compose up -d postgres`, then rerun Alembic. |
-| Frontend build warns about chunk size | Large app bundle | Warning only; build still succeeds. |
+| The frontend shows `Failed to fetch` | The backend is not running, `VITE_API_BASE_URL` is wrong, or the origin is not in `REDLINE_CORS_ORIGINS` | Check `/health` and the frontend `.env`. |
+| The Google sign-in button says it is unavailable | A Google client ID is missing | Set both `VITE_GOOGLE_CLIENT_ID` and `REDLINE_GOOGLE_CLIENT_ID`. |
+| Google rejects the token | The origin is not allowed for the OAuth client | Add your frontend origin in Google Cloud Console. |
+| AI features return a provider error | The Gemini API key is missing or invalid, or its quota is used up | Check `REDLINE_AI_GEMINI_API_KEY` and the provider quota. |
+| PDF OCR fails | Tesseract or its language packs are missing | Use Docker, or install the `eng` and `vie` language packs. |
+| Uploaded files are gone after a restart | The host filesystem is wiped on restart | Use `REDLINE_UPLOAD_STORAGE_BACKEND=object`. |
+| Sign-in works, but the next request returns `401` | The frontend and the API are on different sites while the cookie uses `SameSite=Lax` | Set `REDLINE_AUTH_COOKIE_SAMESITE=none` and `REDLINE_AUTH_COOKIE_SECURE=true`. |
+| The backend exits with `REDLINE_ENVIRONMENT=local is only for local development` | The app was deployed without setting the environment | Set `REDLINE_ENVIRONMENT=production` on the host. |
+| An Alembic migration fails on your machine | PostgreSQL is not running | Run `docker compose up -d postgres`, then run the migration again. |
 
-## Documentation Map
+## Documentation
 
-| Document | Purpose |
+| Document | What it covers |
 | --- | --- |
-| `docs/deploy/heroku-backend.md` | Backend deploy runbook for Heroku, with `heroku-preflight.sql` |
-| `docs/demo/full-system-demo/README.md` | Realistic end-to-end demo kit |
-| `docs/testing/README.md` | Testing pack and regression procedures |
-| `docs/testing/tutorial-redline-e2e-full-pass.md` | Manual full-pass tutorial |
-| `docs/testing/reference-system-map.md` | Ports, commands, routes, and fixture map |
-| `docs/testing/how-to-run-full-regression.md` | Comprehensive automated and manual regression suite guide |
-| `docs/testing/explanation-testing-model-and-truth-boundaries.md` | Deep dive into data integrity and AI integration limits |
+| `docs/deploy/heroku-backend.md` | Backend deploy runbook, with `heroku-preflight.sql` |
+| `docs/demo/full-system-demo/README.md` | Sample contracts and a full walkthrough of the app |
+| `docs/testing/README.md` | Index of the testing guides |
+| `docs/testing/tutorial-redline-e2e-full-pass.md` | A manual test of the whole app, step by step |
+| `docs/testing/reference-system-map.md` | Ports, commands, routes, and test files |
+| `docs/testing/how-to-run-full-regression.md` | How to run the automated and manual regression tests |
+| `docs/testing/explanation-testing-model-and-truth-boundaries.md` | How the tests keep document facts separate from AI output |
 
-## Team
+## Author
 
-| Member | Role |
-| --- | --- |
-| Dat Vinh | Technical lead and main developer |
-| My | Business analysis, UX, and testing support |
-| Ly | Documentation, tracking, and QA support |
+Redline is built and maintained by **Nguyễn Đạt Vinh**
+([@VinhDat267](https://github.com/VinhDat267)).
+
+Bug reports and suggestions are welcome as
+[GitHub issues](https://github.com/VinhDat267/Redline_SS2/issues).
 
 ## License
 
-This repository does not currently declare an open-source license.
+This repository has no open-source license. All rights are reserved. To use
+the code beyond viewing it on GitHub, contact the author.
