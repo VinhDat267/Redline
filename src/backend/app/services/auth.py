@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 import hmac
 
 from fastapi import HTTPException, status
@@ -12,9 +13,16 @@ from app.schemas.auth import (
     AuthLoginRequest,
     AuthRegisterRequest,
     UserPasswordChangeRequest,
+    UserPasswordSetRequest,
     UserProfileUpdateRequest,
 )
 from app.services import project_invitations as project_invitation_service
+
+
+@dataclass(frozen=True)
+class GoogleAuthResult:
+    user: User
+    password_removed: bool = False
 
 
 def normalize_email(email: str) -> str:
@@ -101,7 +109,7 @@ def verify_google_credential(credential: str) -> dict[str, object]:
     return claims
 
 
-def authenticate_google_user(session: Session, payload: AuthGoogleRequest) -> User:
+def authenticate_google_user_with_result(session: Session, payload: AuthGoogleRequest) -> GoogleAuthResult:
     claims = verify_google_credential(payload.credential.strip())
     google_sub = claims.get("sub")
     email_claim = claims.get("email")
@@ -126,10 +134,12 @@ def authenticate_google_user(session: Session, payload: AuthGoogleRequest) -> Us
         if not user.is_active:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User is inactive")
         changed = False
+        password_removed = False
         if not user.email_verified:
             if user.password_hash is not None:
                 user.password_hash = None
                 user.token_version += 1
+                password_removed = True
             user.email_verified = True
             changed = True
         if not user.google_sub:
@@ -138,7 +148,7 @@ def authenticate_google_user(session: Session, payload: AuthGoogleRequest) -> Us
         if changed:
             session.commit()
             session.refresh(user)
-        return user
+        return GoogleAuthResult(user=user, password_removed=password_removed)
 
     user = User(
         email=email,
@@ -151,7 +161,11 @@ def authenticate_google_user(session: Session, payload: AuthGoogleRequest) -> Us
     session.add(user)
     session.commit()
     session.refresh(user)
-    return user
+    return GoogleAuthResult(user=user, password_removed=False)
+
+
+def authenticate_google_user(session: Session, payload: AuthGoogleRequest) -> User:
+    return authenticate_google_user_with_result(session, payload).user
 
 
 def update_current_user_profile(session: Session, user: User, payload: UserProfileUpdateRequest) -> User:
@@ -173,6 +187,26 @@ def change_current_user_password(session: Session, user: User, payload: UserPass
         )
     if not verify_password(payload.current_password, user.password_hash):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Current password is incorrect")
+
+    user.password_hash = hash_password(payload.new_password)
+    user.token_version += 1
+    session.commit()
+    session.refresh(user)
+    return user
+
+
+def set_current_user_password(session: Session, user: User, payload: UserPasswordSetRequest) -> User:
+    # Same test as UserRead.has_password, so the Account page and this endpoint agree.
+    if user.has_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A password is already set for this account",
+        )
+    if not (user.google_sub and user.google_sub.strip()):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Password setup is only available for Google-linked accounts",
+        )
 
     user.password_hash = hash_password(payload.new_password)
     user.token_version += 1

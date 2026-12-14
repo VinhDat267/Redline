@@ -68,6 +68,17 @@ class UserPasswordChangeRequest(BaseModel):
     new_password: str = Field(min_length=8, max_length=128)
 
 
+class UserPasswordSetRequest(BaseModel):
+    new_password: str = Field(min_length=8, max_length=128)
+
+    @field_validator("new_password")
+    @classmethod
+    def validate_new_password(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Password cannot be blank")
+        return value
+
+
 class UserRead(ReadModel):
     id: int
     email: str
@@ -84,6 +95,10 @@ class AuthSessionRead(BaseModel):
     csrf_token: str
     user: UserRead
     pending_project_invitations: list[ProjectInvitationRead] = Field(default_factory=list)
+
+
+class GoogleAuthSessionRead(AuthSessionRead):
+    password_removed: bool = False
 
 
 class PendingProjectInvitationAcceptanceRead(BaseModel):

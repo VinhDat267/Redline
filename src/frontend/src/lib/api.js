@@ -282,6 +282,14 @@ export function changeCurrentUserPassword(token, payload) {
   });
 }
 
+export function setCurrentUserPassword(token, payload) {
+  return apiRequest("/api/v1/auth/me/password/set", {
+    method: "POST",
+    token,
+    body: payload
+  });
+}
+
 export function uploadAvatar(token, file) {
   const formData = new FormData();
   formData.append("file", file);

@@ -775,3 +775,68 @@ def test_content_mutation_routes_publish_events_after_final_commit(
     timeline.clear()
     assert client.delete(f"/api/v1/test-cases/{tc_id}", headers=auth_headers).status_code == 204
     _assert_published_after_commit("delete_test_case")
+
+
+def test_sse_endpoint_disconnects_on_google_password_removal_and_password_set(app, monkeypatch):
+    from app.services import auth as auth_service
+
+    # 1. Google login removing an unverified local password disconnects active SSE streams
+    attacker_client, _, attacker_csrf, _ = _register_cookie_client(
+        app,
+        email="sse-google-victim@example.com",
+        display_name="Pre-Registered Attacker",
+    )
+    create_resp = attacker_client.post(
+        "/api/v1/projects",
+        json={"name": "Google Disconnect Project", "description": "SSE disconnect on Google password removal"},
+        headers={"X-CSRF-Token": attacker_csrf},
+    )
+    assert create_resp.status_code == 201
+    project_id = create_resp.json()["data"]["id"]
+
+    monkeypatch.setattr(
+        auth_service,
+        "verify_google_credential",
+        lambda credential: {
+            "sub": "google-sub-sse-victim",
+            "email": "sse-google-victim@example.com",
+            "email_verified": True,
+            "name": "Real Victim",
+        },
+        raising=False,
+    )
+
+    with attacker_client.stream("GET", f"/api/v1/projects/{project_id}/events") as stream_resp:
+        assert stream_resp.status_code == 200
+        text_iter = stream_resp.iter_text()
+        connected_frame = _read_next_sse_frame(text_iter)
+        assert "event: connected" in connected_frame
+
+        victim_client = TestClient(app)
+        google_resp = victim_client.post("/api/v1/auth/google", json={"credential": "valid-google-token"})
+        assert google_resp.status_code == 200
+        assert google_resp.json()["data"]["password_removed"] is True
+
+        assert "".join(text_iter) == ""
+
+    # 2. Setting a password on a Google-linked passwordless account disconnects active SSE streams
+    victim_csrf = google_resp.json()["data"]["csrf_token"]
+    victim_cookie = victim_client.cookies.get(AUTH_SESSION_COOKIE_NAME)
+    assert victim_cookie
+
+    with victim_client.stream("GET", f"/api/v1/projects/{project_id}/events") as stream_resp:
+        assert stream_resp.status_code == 200
+        text_iter = stream_resp.iter_text()
+        connected_frame = _read_next_sse_frame(text_iter)
+        assert "event: connected" in connected_frame
+
+        pw_set_client = TestClient(app)
+        pw_set_client.cookies.set(AUTH_SESSION_COOKIE_NAME, victim_cookie)
+        pw_set_resp = pw_set_client.post(
+            "/api/v1/auth/me/password/set",
+            json={"new_password": "new-google-password-123"},
+            headers={"X-CSRF-Token": victim_csrf},
+        )
+        assert pw_set_resp.status_code == 200
+
+        assert "".join(text_iter) == ""

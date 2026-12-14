@@ -168,16 +168,18 @@ function AuthMethodBadge({ icon: Icon, label, active }) {
 /* ─── Main AccountPage ─── */
 
 export function AccountPage() {
-  const { changePassword, updateProfile, uploadAvatar, removeAvatar, user, logout } = useAuth();
+  const { changePassword, setPassword, updateProfile, uploadAvatar, removeAvatar, user, logout } = useAuth();
   const [displayName, setDisplayName] = useState(user?.display_name ?? "");
   const [profileStatus, setProfileStatus] = useState("");
   const [profileError, setProfileError] = useState("");
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [passwordStatus, setPasswordStatus] = useState("");
   const [passwordError, setPasswordError] = useState("");
   const [isChangingPassword, setIsChangingPassword] = useState(false);
+  const [isSettingPassword, setIsSettingPassword] = useState(false);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const [avatarError, setAvatarError] = useState("");
   const [avatarSuccess, setAvatarSuccess] = useState("");
@@ -242,6 +244,45 @@ export function AccountPage() {
       handleAccountError(error, setPasswordError, "Password could not be changed.");
     } finally {
       setIsChangingPassword(false);
+    }
+  }
+
+  async function handleSetPasswordSubmit(event) {
+    event.preventDefault();
+    setPasswordError("");
+    setPasswordStatus("");
+
+    if (newPassword.length < 8) {
+      setPasswordError("New password must be at least 8 characters.");
+      return;
+    }
+
+    if (!newPassword.trim()) {
+      setPasswordError("New password cannot be blank.");
+      return;
+    }
+
+    if (newPassword.length > 128) {
+      setPasswordError("New password must be at most 128 characters.");
+      return;
+    }
+
+    if (newPassword !== confirmPassword) {
+      setPasswordError("Passwords do not match.");
+      return;
+    }
+
+    setIsSettingPassword(true);
+
+    try {
+      await setPassword({ new_password: newPassword });
+      setNewPassword("");
+      setConfirmPassword("");
+      setPasswordStatus("Password set successfully.");
+    } catch (error) {
+      handleAccountError(error, setPasswordError, "Password could not be set.");
+    } finally {
+      setIsSettingPassword(false);
     }
   }
 
@@ -646,6 +687,74 @@ export function AccountPage() {
                     </button>
                   </div>
                 </form>
+              ) : googleLinked ? (
+                <form
+                  className="flex flex-col gap-4 pt-2 border-t border-[#F0F0F0]"
+                  onSubmit={handleSetPasswordSubmit}
+                >
+                  <div>
+                    <p className="text-[12px] font-semibold text-[#848E9C] uppercase tracking-wider m-0">
+                      Set a password
+                    </p>
+                    <p className="text-[12px] text-[#848E9C] m-0 mt-1">
+                      Add a password so you can also sign in with your email and password.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <FieldLabel htmlFor="account-set-new-password">
+                      New Password
+                    </FieldLabel>
+                    <PasswordInput
+                      id="account-set-new-password"
+                      minLength={8}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="At least 8 characters"
+                      value={newPassword}
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <FieldLabel htmlFor="account-confirm-password">
+                      Confirm Password
+                    </FieldLabel>
+                    <PasswordInput
+                      id="account-confirm-password"
+                      minLength={8}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="Re-enter new password"
+                      value={confirmPassword}
+                    />
+                  </div>
+
+                  <StatusMessage type="error">{passwordError}</StatusMessage>
+                  <StatusMessage type="success">
+                    {passwordStatus}
+                  </StatusMessage>
+
+                  <div className="pt-1">
+                    <button
+                      className="inline-flex h-10 items-center gap-2 px-5 border border-[#E6E8EA] bg-white text-[13px] font-semibold text-[#1E2026] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                      disabled={isSettingPassword}
+                      style={{
+                        borderRadius: "10px",
+                        transition: "all 150ms ease",
+                      }}
+                      type="submit"
+                      onMouseEnter={(e) => {
+                        e.currentTarget.style.background = "#F5F5F5";
+                        e.currentTarget.style.borderColor = "#D0D5DD";
+                      }}
+                      onMouseLeave={(e) => {
+                        e.currentTarget.style.background = "#FFFFFF";
+                        e.currentTarget.style.borderColor = "#E6E8EA";
+                      }}
+                    >
+                      <KeyRound aria-hidden="true" size={15} />
+                      {isSettingPassword ? "Setting..." : "Set Password"}
+                    </button>
+                  </div>
+                </form>
               ) : (
                 <div
                   className="border border-[#E6E8EA] px-4 py-4"
@@ -658,8 +767,7 @@ export function AccountPage() {
                     Password sign-in is not enabled
                   </p>
                   <p className="text-[12px] text-[#848E9C] m-0 mt-1">
-                    You're using Google to sign in. Local password setup is
-                    not available for this account.
+                    Local password setup is not available for this account.
                   </p>
                 </div>
               )}

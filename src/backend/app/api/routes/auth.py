@@ -9,10 +9,12 @@ from app.schemas.auth import (
     AuthLoginRequest,
     AuthRegisterRequest,
     AuthSessionRead,
+    GoogleAuthSessionRead,
     PendingProjectInvitationAcceptanceRead,
     ProjectInvitationAcceptRequest,
     UserPasswordChangeRead,
     UserPasswordChangeRequest,
+    UserPasswordSetRequest,
     UserProfileUpdateRequest,
     UserRead,
 )
@@ -27,13 +29,37 @@ from app.services.project_events import get_event_broker
 router = APIRouter(tags=["auth"])
 
 
-def _build_auth_session_response(response: Response, session_payload: dict[str, object]) -> dict[str, object]:
+def _build_auth_session_response(
+    response: Response,
+    session_payload: dict[str, object],
+    *,
+    password_removed: bool | None = None,
+) -> dict[str, object]:
     set_auth_session_cookie(response, str(session_payload["token"]))
-    return {
-        "data": AuthSessionRead(
+    if password_removed is not None:
+        session_data = GoogleAuthSessionRead(
             csrf_token=str(session_payload["csrf_token"]),
             user=UserRead.model_validate(session_payload["user"]),
             pending_project_invitations=session_payload["pending_project_invitations"],
+            password_removed=password_removed,
+        ).model_dump(mode="json")
+    else:
+        session_data = AuthSessionRead(
+            csrf_token=str(session_payload["csrf_token"]),
+            user=UserRead.model_validate(session_payload["user"]),
+            pending_project_invitations=session_payload["pending_project_invitations"],
+        ).model_dump(mode="json")
+    return {"data": session_data}
+
+
+def _finalize_password_update(database: Session, response: Response, user: User) -> dict[str, object]:
+    get_event_broker().disconnect_user(user.id)
+    session_payload = auth_service.build_session_payload(database, user)
+    set_auth_session_cookie(response, str(session_payload["token"]))
+    return {
+        "data": UserPasswordChangeRead(
+            user=UserRead.model_validate(user),
+            csrf_token=str(session_payload["csrf_token"]),
         ).model_dump(mode="json")
     }
 
@@ -80,9 +106,15 @@ def login_with_google(
     database: Session = Depends(get_db_session),
 ):
     auth_rate_limit.enforce_google_login_rate_limit(database, auth_rate_limit.get_client_ip(request))
-    user = auth_service.authenticate_google_user(database, payload)
-    session_payload = auth_service.build_session_payload(database, user)
-    return _build_auth_session_response(response, session_payload)
+    auth_result = auth_service.authenticate_google_user_with_result(database, payload)
+    if auth_result.password_removed:
+        get_event_broker().disconnect_user(auth_result.user.id)
+    session_payload = auth_service.build_session_payload(database, auth_result.user)
+    return _build_auth_session_response(
+        response,
+        session_payload,
+        password_removed=auth_result.password_removed,
+    )
 
 
 @router.post("/auth/logout", status_code=status.HTTP_204_NO_CONTENT)
@@ -128,15 +160,24 @@ def change_current_user_password(
         current_user.id,
     )
     user = auth_service.change_current_user_password(database, current_user, payload)
-    get_event_broker().disconnect_user(user.id)
-    session_payload = auth_service.build_session_payload(database, user)
-    set_auth_session_cookie(response, str(session_payload["token"]))
-    return {
-        "data": UserPasswordChangeRead(
-            user=UserRead.model_validate(user),
-            csrf_token=str(session_payload["csrf_token"]),
-        ).model_dump(mode="json")
-    }
+    return _finalize_password_update(database, response, user)
+
+
+@router.post("/auth/me/password/set")
+def set_current_user_password(
+    payload: UserPasswordSetRequest,
+    request: Request,
+    response: Response,
+    current_user: User = Depends(get_current_user),
+    database: Session = Depends(get_db_session),
+):
+    auth_rate_limit.enforce_password_change_rate_limit(
+        database,
+        auth_rate_limit.get_client_ip(request),
+        current_user.id,
+    )
+    user = auth_service.set_current_user_password(database, current_user, payload)
+    return _finalize_password_update(database, response, user)
 
 
 @router.post("/auth/project-invitations/{invitation_id}/accept")
