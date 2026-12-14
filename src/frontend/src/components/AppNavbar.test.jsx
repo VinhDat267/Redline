@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -62,6 +62,7 @@ describe("AppNavbar active tab highlighting", () => {
 
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
@@ -107,5 +108,74 @@ describe("AppNavbar active tab highlighting", () => {
     const active = getActiveNavLabels();
     expect(active).not.toContain(forbiddenTab);
     expect(active.length).toBeLessThanOrEqual(1);
+  });
+
+  test("pauses notification polling while document is hidden and resumes on visibilitychange", async () => {
+    vi.useFakeTimers();
+    const originalHidden = Object.getOwnPropertyDescriptor(document, "hidden");
+    const setDocumentHidden = (hidden) => {
+      Object.defineProperty(document, "hidden", {
+        configurable: true,
+        get: () => hidden
+      });
+    };
+    setDocumentHidden(false);
+
+    try {
+      renderNavbar("/dashboard");
+
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      const countNotifCalls = () =>
+        fetch.mock.calls.filter(([url]) => String(url).includes("/api/v1/notifications")).length;
+
+      const initialCalls = countNotifCalls();
+      expect(initialCalls).toBeGreaterThanOrEqual(1);
+
+      await act(async () => {
+        vi.advanceTimersByTime(10_000);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(countNotifCalls()).toBe(initialCalls + 1);
+
+      // Hide tab -> polling pauses
+      setDocumentHidden(true);
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+
+      await act(async () => {
+        vi.advanceTimersByTime(30_000);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(countNotifCalls()).toBe(initialCalls + 1);
+
+      // Show tab -> refreshes and resumes 10s interval
+      setDocumentHidden(false);
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(countNotifCalls()).toBe(initialCalls + 2);
+
+      await act(async () => {
+        vi.advanceTimersByTime(10_000);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(countNotifCalls()).toBe(initialCalls + 3);
+    } finally {
+      if (originalHidden) {
+        Object.defineProperty(document, "hidden", originalHidden);
+      } else {
+        delete document.hidden;
+      }
+    }
   });
 });

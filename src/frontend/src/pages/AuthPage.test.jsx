@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { AuthProvider } from "../auth/AuthContext";
@@ -213,5 +213,137 @@ describe("AuthPage", () => {
 
     expect(screen.queryByRole("button", { name: /continue with sso/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /forgot password/i })).not.toBeInTheDocument();
+  });
+
+  test("hides the Google 'or' divider when VITE_GOOGLE_CLIENT_ID is not configured and shows it when configured", async () => {
+    vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "");
+    renderAuthPage();
+    expect(screen.queryByText(/^or$/i)).not.toBeInTheDocument();
+    cleanup();
+
+    vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "google-client-id");
+    window.google = {
+      accounts: {
+        id: {
+          initialize: vi.fn(),
+          prompt: vi.fn()
+        }
+      }
+    };
+    renderAuthPage();
+    expect(await screen.findByText(/^or$/i)).toBeInTheDocument();
+  });
+
+  test("sets appropriate autoComplete attributes on login and register fields", () => {
+    renderAuthPage();
+
+    expect(screen.getByLabelText("Email address")).toHaveAttribute("autocomplete", "email");
+    expect(screen.getByLabelText("Password")).toHaveAttribute("autocomplete", "current-password");
+
+    switchToRegisterMode();
+
+    expect(screen.getByLabelText("Email address")).toHaveAttribute("autocomplete", "email");
+    expect(screen.getByLabelText("Display Name")).toHaveAttribute("autocomplete", "name");
+    expect(screen.getByLabelText("Password")).toHaveAttribute("autocomplete", "new-password");
+  });
+
+  test.each([
+    "//evil.com",
+    "//evil.com/phish",
+    "https://evil.com",
+    "http://evil.com/login",
+    "/\\evil.com",
+    "/\t/evil.com",
+    "/login",
+    "/login?next=1",
+    "javascript:alert(1)"
+  ])("sanitizes unsafe nextPath %s to /dashboard after sign-in", async (maliciousPath) => {
+    fetch.mockResolvedValueOnce(
+      jsonResponse({
+        data: {
+          csrf_token: "csrf-safe-1",
+          user: {
+            id: 11,
+            email: "safe@example.com",
+            display_name: "Safe User",
+            has_password: true,
+            google_linked: false,
+            is_active: true
+          },
+          pending_project_invitations: []
+        }
+      })
+    );
+
+    function LocationEcho() {
+      const location = useLocation();
+      return <output data-testid="current-path">{location.pathname + location.search + location.hash}</output>;
+    }
+
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={[{ pathname: "/login", state: { from: maliciousPath } }]}>
+          <Routes>
+            <Route path="/login" element={<AuthPage />} />
+            <Route path="*" element={<LocationEcho />} />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>
+    );
+
+    fireEvent.change(screen.getByLabelText("Email address"), {
+      target: { value: "safe@example.com" }
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "redline123" }
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^sign in$/i }));
+
+    expect(await screen.findByTestId("current-path")).toHaveTextContent("/dashboard");
+  });
+
+  test("preserves safe internal nextPath with query and hash after sign-in", async () => {
+    fetch.mockResolvedValueOnce(
+      jsonResponse({
+        data: {
+          csrf_token: "csrf-safe-2",
+          user: {
+            id: 12,
+            email: "safe2@example.com",
+            display_name: "Safe User 2",
+            has_password: true,
+            google_linked: false,
+            is_active: true
+          },
+          pending_project_invitations: []
+        }
+      })
+    );
+
+    function LocationEcho() {
+      const location = useLocation();
+      return <output data-testid="current-path">{location.pathname + location.search + location.hash}</output>;
+    }
+
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={[{ pathname: "/login", state: { from: "/projects/abc?tab=team#top" } }]}>
+          <Routes>
+            <Route path="/login" element={<AuthPage />} />
+            <Route path="*" element={<LocationEcho />} />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>
+    );
+
+    fireEvent.change(screen.getByLabelText("Email address"), {
+      target: { value: "safe2@example.com" }
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "redline123" }
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^sign in$/i }));
+
+    expect(await screen.findByTestId("current-path")).toHaveTextContent("/projects/abc?tab=team#top");
   });
 });

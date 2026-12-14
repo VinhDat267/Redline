@@ -492,4 +492,19 @@ describe("AccountPage", () => {
 
     expect(await screen.findByText(/upload failed/i)).toBeInTheDocument();
   });
+
+  test("forwards autoComplete attributes on profile and password forms", () => {
+    fetch.mockResolvedValue(jsonResponse({ data: [] }));
+
+    renderAccountPage(localSession);
+    expect(screen.getByLabelText(/display name/i)).toHaveAttribute("autocomplete", "name");
+    expect(screen.getByLabelText(/email address/i)).toHaveAttribute("autocomplete", "email");
+    expect(screen.getByLabelText(/current password/i)).toHaveAttribute("autocomplete", "current-password");
+    expect(screen.getByLabelText(/new password/i)).toHaveAttribute("autocomplete", "new-password");
+    cleanup();
+
+    renderAccountPage(googleOnlySession);
+    expect(screen.getByLabelText(/^new password$/i)).toHaveAttribute("autocomplete", "new-password");
+    expect(screen.getByLabelText(/^confirm password$/i)).toHaveAttribute("autocomplete", "new-password");
+  });
 });
