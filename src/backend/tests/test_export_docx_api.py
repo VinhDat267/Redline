@@ -183,14 +183,16 @@ def test_export_docx_sanitizes_xml_control_characters_and_caps_summary_text(
         )
         assert user is not None
         assert change_item is not None
-        change_item.section_title = "Section\x00 Title\x0c"
+        # Postgres text columns reject NUL (0x00), so data written to the database uses \x01,
+        # which XML 1.0 also forbids. The request-only summary_text below still covers \x00.
+        change_item.section_title = "Section\x01 Title\x0c"
         change_item.old_content = "Old\x0b content\x1f text"
-        change_item.new_content = "New\x00 content\x0c text"
+        change_item.new_content = "New\x01 content\x0c text"
         change_item.summary = "Summary\x07 note"
         session.add(
             AIReviewDraft(
                 change_item_id=change_item.id,
-                explanation="AI\x00 explanation\x0c text",
+                explanation="AI\x01 explanation\x0c text",
                 risk_level="high",
                 draft_comment="Draft\x0b comment\x1f",
                 generation_status="generated",
@@ -201,7 +203,7 @@ def test_export_docx_sanitizes_xml_control_characters_and_caps_summary_text(
             ReviewComment(
                 change_item_id=change_item.id,
                 author_user_id=user.id,
-                content="Reviewer\x00 comment\x0c body",
+                content="Reviewer\x01 comment\x0c body",
             )
         )
         session.commit()
