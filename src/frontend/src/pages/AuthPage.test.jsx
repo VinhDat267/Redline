@@ -137,11 +137,13 @@ describe("AuthPage", () => {
     renderAuthPage();
 
     expect(await screen.findByRole("button", { name: /continue with google/i })).toBeInTheDocument();
-    expect(initialize).toHaveBeenCalledWith(
-      expect.objectContaining({
-        client_id: "google-client-id",
-        callback: expect.any(Function)
-      })
+    await waitFor(() =>
+      expect(initialize).toHaveBeenCalledWith(
+        expect.objectContaining({
+          client_id: "google-client-id",
+          callback: expect.any(Function)
+        })
+      )
     );
   });
 
@@ -182,7 +184,10 @@ describe("AuthPage", () => {
 
     renderAuthPage();
 
-    fireEvent.click(await screen.findByRole("button", { name: /continue with google/i }));
+    // The button stays disabled until the Google script is initialized; a click before that is ignored.
+    const googleButton = await screen.findByRole("button", { name: /continue with google/i });
+    await waitFor(() => expect(googleButton).toBeEnabled());
+    fireEvent.click(googleButton);
 
     expect(fetch).toHaveBeenCalledWith(
       expect.stringContaining("/api/v1/auth/google"),
