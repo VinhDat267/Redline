@@ -46,8 +46,8 @@ After seeding demo data, these accounts exist:
 | Email | Password |
 | --- | --- |
 | `vinh@example.com` | `redline123` |
-| `my@example.com` | `redline123` |
-| `ly@example.com` | `redline123` |
+| `reviewer@example.com` | `redline123` |
+| `viewer@example.com` | `redline123` |
 
 You can also register fresh accounts from `/login`.
 

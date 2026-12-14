@@ -7,13 +7,13 @@ from app.models import CompareRun, Document, DocumentParseRun, DocumentVersion, 
 def test_project_crud_flow(client, auth_headers):
     create_response = client.post(
         "/api/v1/projects",
-        json={"name": "Redline SS2 Demo", "description": "Current demo workspace"},
+        json={"name": "Contract Review Demo", "description": "Current demo workspace"},
         headers=auth_headers,
     )
 
     assert create_response.status_code == 201
     created_project = create_response.json()["data"]
-    assert created_project["name"] == "Redline SS2 Demo"
+    assert created_project["name"] == "Contract Review Demo"
     assert created_project["document_count"] == 0
     project_id = created_project["id"]
 
@@ -37,11 +37,11 @@ def test_project_crud_flow(client, auth_headers):
 
     update_response = client.patch(
         f"/api/v1/projects/{project_id}",
-        json={"name": "Redline SS2 Review Workspace", "description": "SQLite-first demo baseline"},
+        json={"name": "Contract Review Workspace", "description": "SQLite-first demo baseline"},
         headers=auth_headers,
     )
     assert update_response.status_code == 200
-    assert update_response.json()["data"]["name"] == "Redline SS2 Review Workspace"
+    assert update_response.json()["data"]["name"] == "Contract Review Workspace"
     assert update_response.json()["data"]["document_count"] == 2
 
     delete_response = client.delete(f"/api/v1/projects/{project_id}", headers=auth_headers)

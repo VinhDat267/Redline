@@ -17,6 +17,8 @@ WORKSPACE_PROJECT_NAME = "Redline Review Workspace"
 LEGACY_PROJECT_NAMES = {WORKSPACE_PROJECT_NAME, "Redline SS2 Demo"}
 WORKSPACE_PROJECT_DESCRIPTION = "Starter review workspace for live Redline project, document, parser, and compare flows."
 DEMO_SEED_REVISION = "full-contracts-word-tables-v1"
+# Roles given to the seeded demo users, by position. Extra users get the last role.
+DEMO_MEMBER_ROLES = ("editor", "reviewer", "viewer")
 DEMO_DOCX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 PARSED_STATUSES = {"parsed", "parsed_with_warnings"}
 DEMO_DOCUMENT_SPECS = [
@@ -334,7 +336,8 @@ def seed_demo_workspace(
         current_user.id: "owner",
     }
     for index, demo_user in enumerate(demo_users or []):
-        member_specs.setdefault(demo_user.id, "reviewer" if index else "editor")
+        role = DEMO_MEMBER_ROLES[min(index, len(DEMO_MEMBER_ROLES) - 1)]
+        member_specs.setdefault(demo_user.id, role)
 
     for user_id, role in member_specs.items():
         if user_id not in existing_member_user_ids:

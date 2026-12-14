@@ -137,8 +137,8 @@ Demo accounts after seeding:
 | Email | Password |
 | --- | --- |
 | `vinh@example.com` | `redline123` |
-| `my@example.com` | `redline123` |
-| `ly@example.com` | `redline123` |
+| `reviewer@example.com` | `redline123` |
+| `viewer@example.com` | `redline123` |
 
 ## 7. Primary Demo Path
 

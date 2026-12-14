@@ -10,8 +10,8 @@ from app.services.demo import seed_demo_workspace
 
 DEMO_USERS = [
     {"email": "vinh@example.com", "display_name": "Vinh"},
-    {"email": "my@example.com", "display_name": "My"},
-    {"email": "ly@example.com", "display_name": "Ly"},
+    {"email": "reviewer@example.com", "display_name": "Reviewer"},
+    {"email": "viewer@example.com", "display_name": "Viewer"},
 ]
 
 
