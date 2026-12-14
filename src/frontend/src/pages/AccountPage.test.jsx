@@ -78,13 +78,127 @@ describe("AccountPage", () => {
     expect(screen.getByLabelText(/new password/i)).toBeInTheDocument();
   });
 
-  test("hides password change controls for Google-only accounts", () => {
+  test("shows set-password form instead of change-password controls for Google-linked passwordless accounts", () => {
     renderAccountPage(googleOnlySession);
 
     expect(screen.getByText("Google")).toBeInTheDocument();
+    expect(screen.queryByText(/password sign-in is not enabled/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/current password/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/set a password/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^new password$/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/confirm password/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /set password/i })).toBeInTheDocument();
+  });
+
+  test("hides password forms when account has neither a password nor Google linked", () => {
+    const unlinkedPasswordlessSession = {
+      ...googleOnlySession,
+      user: {
+        ...googleOnlySession.user,
+        has_password: false,
+        google_linked: false
+      }
+    };
+    renderAccountPage(unlinkedPasswordlessSession);
+
     expect(screen.getByText(/password sign-in is not enabled/i)).toBeInTheDocument();
     expect(screen.queryByLabelText(/current password/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/new password/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /set password/i })).not.toBeInTheDocument();
+  });
+
+  test("validates set-password length, blank input, and confirmation before calling the API", async () => {
+    fetch.mockImplementation((input) => {
+      if (String(input).includes("/my-invitations")) {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      return Promise.resolve(jsonResponse({}));
+    });
+
+    renderAccountPage(googleOnlySession);
+
+    const newPasswordInput = screen.getByLabelText(/^new password$/i);
+    const confirmPasswordInput = screen.getByLabelText(/confirm password/i);
+    const submitButton = screen.getByRole("button", { name: /set password/i });
+
+    fireEvent.change(newPasswordInput, { target: { value: "short" } });
+    fireEvent.change(confirmPasswordInput, { target: { value: "short" } });
+    fireEvent.click(submitButton);
+    expect(await screen.findByText(/at least 8 characters/i)).toBeInTheDocument();
+
+    fireEvent.change(newPasswordInput, { target: { value: "        " } });
+    fireEvent.change(confirmPasswordInput, { target: { value: "        " } });
+    fireEvent.click(submitButton);
+    expect(await screen.findByText(/cannot be blank/i)).toBeInTheDocument();
+
+    fireEvent.change(newPasswordInput, { target: { value: "validpass123" } });
+    fireEvent.change(confirmPasswordInput, { target: { value: "different123" } });
+    fireEvent.click(submitButton);
+    expect(await screen.findByText(/passwords do not match/i)).toBeInTheDocument();
+
+    expect(fetch).not.toHaveBeenCalledWith(
+      expect.stringContaining("/api/v1/auth/me/password/set"),
+      expect.any(Object)
+    );
+  });
+
+  test("submits new password for Google-linked account and updates AuthContext has_password", async () => {
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+      if (url.includes("/my-invitations")) {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      if (url.endsWith("/api/v1/auth/me/password/set") && method === "POST") {
+        return Promise.resolve(
+          jsonResponse({
+            data: {
+              user: {
+                ...googleOnlySession.user,
+                has_password: true,
+                updated_at: "2026-05-06T02:00:00Z"
+              },
+              csrf_token: "rotated-google-csrf-token"
+            }
+          })
+        );
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url} ${method}`));
+    });
+
+    renderAccountPage(googleOnlySession);
+
+    fireEvent.change(screen.getByLabelText(/^new password$/i), {
+      target: { value: "new-google-pass-123" }
+    });
+    fireEvent.change(screen.getByLabelText(/confirm password/i), {
+      target: { value: "new-google-pass-123" }
+    });
+    fireEvent.click(screen.getByRole("button", { name: /set password/i }));
+
+    expect(await screen.findByText(/password set successfully/i)).toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringContaining("/api/v1/auth/me/password/set"),
+      expect.objectContaining({
+        method: "POST",
+        credentials: "include",
+        headers: expect.objectContaining({
+          "X-CSRF-Token": "google-csrf-token"
+        }),
+        body: JSON.stringify({ new_password: "new-google-pass-123" })
+      })
+    );
+
+    expect(await screen.findByLabelText(/current password/i)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(JSON.parse(window.sessionStorage.getItem("redline.week7.session"))).toMatchObject({
+        csrf_token: "rotated-google-csrf-token",
+        user: {
+          has_password: true,
+          google_linked: true
+        }
+      });
+    });
   });
 
   test("saves display name and updates the authenticated session", async () => {

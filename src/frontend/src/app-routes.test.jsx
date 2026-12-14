@@ -51,6 +51,8 @@ describe("Redline authenticated routes", () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    delete window.google;
   });
 
   test("redirects protected routes to login when there is no session", async () => {
@@ -621,5 +623,135 @@ describe("Redline authenticated routes", () => {
 
     expect(await screen.findByRole("heading", { name: /page not found/i })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /back to/i })).toBeInTheDocument();
+  });
+
+  test("shows a security notice after Google login when password_removed is true and links to Account page", async () => {
+    vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "google-client-id");
+    let googleCallback = null;
+    window.google = {
+      accounts: {
+        id: {
+          initialize: vi.fn((options) => {
+            googleCallback = options.callback;
+          }),
+          prompt: vi.fn(() => {
+            googleCallback({ credential: "google-id-token" });
+          })
+        }
+      }
+    };
+
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+      if (url.endsWith("/api/v1/auth/google") && method === "POST") {
+        return Promise.resolve(
+          jsonResponse({
+            data: {
+              csrf_token: "google-removed-csrf",
+              user: {
+                id: 14,
+                email: "victim@example.com",
+                display_name: "Real Owner",
+                has_password: false,
+                google_linked: true,
+                is_active: true,
+                created_at: "2026-05-06T00:00:00Z",
+                updated_at: "2026-05-06T00:00:00Z"
+              },
+              pending_project_invitations: [],
+              password_removed: true
+            }
+          })
+        );
+      }
+      if (url.endsWith("/api/v1/projects") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      if (url.endsWith("/api/v1/notifications") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: { items: [], unread_count: 0 } }));
+      }
+      if (url.endsWith("/api/v1/auth/my-invitations") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url} ${method}`));
+    });
+
+    renderRoutes("/login");
+
+    fireEvent.click(await screen.findByRole("button", { name: /continue with google/i }));
+
+    expect(
+      await screen.findByText(/for security, the password on this account was removed because its email had not been verified/i)
+    ).toBeInTheDocument();
+    const accountLink = screen.getByRole("link", { name: /account page/i });
+    expect(accountLink).toHaveAttribute("href", "/account");
+
+    fireEvent.click(screen.getByRole("button", { name: /dismiss security notice/i }));
+    expect(
+      screen.queryByText(/for security, the password on this account was removed/i)
+    ).not.toBeInTheDocument();
+  });
+
+  test("does not show the password-removed notice after Google login when password_removed is false", async () => {
+    vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "google-client-id");
+    let googleCallback = null;
+    window.google = {
+      accounts: {
+        id: {
+          initialize: vi.fn((options) => {
+            googleCallback = options.callback;
+          }),
+          prompt: vi.fn(() => {
+            googleCallback({ credential: "google-id-token" });
+          })
+        }
+      }
+    };
+
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+      if (url.endsWith("/api/v1/auth/google") && method === "POST") {
+        return Promise.resolve(
+          jsonResponse({
+            data: {
+              csrf_token: "google-normal-csrf",
+              user: {
+                id: 15,
+                email: "fresh@example.com",
+                display_name: "Fresh Google User",
+                has_password: false,
+                google_linked: true,
+                is_active: true,
+                created_at: "2026-05-06T00:00:00Z",
+                updated_at: "2026-05-06T00:00:00Z"
+              },
+              pending_project_invitations: [],
+              password_removed: false
+            }
+          })
+        );
+      }
+      if (url.endsWith("/api/v1/projects") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      if (url.endsWith("/api/v1/notifications") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: { items: [], unread_count: 0 } }));
+      }
+      if (url.endsWith("/api/v1/auth/my-invitations") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url} ${method}`));
+    });
+
+    renderRoutes("/login");
+
+    fireEvent.click(await screen.findByRole("button", { name: /continue with google/i }));
+
+    expect(await screen.findByRole("heading", { name: /no projects yet/i })).toBeInTheDocument();
+    expect(
+      screen.queryByText(/for security, the password on this account was removed/i)
+    ).not.toBeInTheDocument();
   });
 });

@@ -12,6 +12,7 @@ import {
   loginWithGoogleCredential,
   logoutUser,
   registerUser,
+  setCurrentUserPassword,
   updateCurrentUserProfile,
   uploadAvatar as uploadAvatarApi
 } from "../lib/api";
@@ -77,7 +78,7 @@ function normalizeSession(value, { allowLegacyToken = false } = {}) {
     return null;
   }
 
-  const { token: _legacyToken, ...session } = value;
+  const { token: _legacyToken, password_removed: _passwordRemoved, ...session } = value;
   const pendingInvitations = normalizeInvitations(value.pending_project_invitations);
   return {
     ...session,
@@ -174,6 +175,7 @@ export function AuthProvider({ children, initialSession = null }) {
   const [session, setSession] = useState(initialAuthState.session);
   const [isAuthReady, setIsAuthReady] = useState(initialAuthState.isAuthReady);
   const [liveInvitations, setLiveInvitations] = useState(null); // null = use session data
+  const [passwordRemovedNotice, setPasswordRemovedNotice] = useState(Boolean(initialSession?.password_removed));
   const sessionCsrfRef = useRef(getSessionCsrfToken(session));
   const sessionUserIdRef = useRef(session?.user?.id ?? null);
   const sessionPendingInvitationsRef = useRef(session?.pending_project_invitations ?? EMPTY_INVITATIONS);
@@ -244,6 +246,7 @@ export function AuthProvider({ children, initialSession = null }) {
             writeStoredSession(null);
             startTransition(() => {
               setLiveInvitations(null);
+              setPasswordRemovedNotice(false);
               setSession(null);
               setIsAuthReady(true);
             });
@@ -300,6 +303,7 @@ export function AuthProvider({ children, initialSession = null }) {
       writeStoredSession(null);
       startTransition(() => {
         setLiveInvitations(null);
+        setPasswordRemovedNotice(false);
         setSession(null);
         setIsAuthReady(true);
       });
@@ -326,6 +330,7 @@ export function AuthProvider({ children, initialSession = null }) {
     writeStoredSession(normalizedSession);
     startTransition(() => {
       setLiveInvitations(null);
+      setPasswordRemovedNotice(Boolean(nextSession?.password_removed));
       setSession(normalizedSession);
       setIsAuthReady(true);
     });
@@ -429,6 +434,24 @@ export function AuthProvider({ children, initialSession = null }) {
     return result;
   }, [commitUser]);
 
+  const setPassword = useCallback(async (payload) => {
+    const csrfToken = sessionCsrfRef.current;
+    if (!csrfToken) {
+      throw new Error("Authentication required");
+    }
+
+    const result = await setCurrentUserPassword(csrfToken, payload);
+    if (result?.user && sessionCsrfRef.current === csrfToken) {
+      commitUser(result.user, result.csrf_token);
+      setPasswordRemovedNotice(false);
+    }
+    return result;
+  }, [commitUser]);
+
+  const dismissPasswordRemovedNotice = useCallback(() => {
+    setPasswordRemovedNotice(false);
+  }, []);
+
   const mutatePendingInvitations = useCallback(async (apiRequestFn, invitationId, inviteToken) => {
     const csrfToken = sessionCsrfRef.current;
     if (!csrfToken) {
@@ -486,6 +509,7 @@ export function AuthProvider({ children, initialSession = null }) {
     broadcastLogout();
     startTransition(() => {
       setLiveInvitations(null);
+      setPasswordRemovedNotice(false);
       setSession(null);
       setIsAuthReady(true);
     });
@@ -542,6 +566,8 @@ export function AuthProvider({ children, initialSession = null }) {
       isAuthReady,
       isAuthenticated: Boolean(csrfToken && session?.user),
       pendingProjectInvitations,
+      passwordRemovedNotice,
+      dismissPasswordRemovedNotice,
       login,
       loginWithGoogle,
       register,
@@ -549,6 +575,7 @@ export function AuthProvider({ children, initialSession = null }) {
       uploadAvatar,
       removeAvatar,
       changePassword,
+      setPassword,
       acceptPendingProjectInvitation,
       declinePendingProjectInvitation,
       logout
@@ -558,14 +585,17 @@ export function AuthProvider({ children, initialSession = null }) {
       changePassword,
       csrfToken,
       declinePendingProjectInvitation,
+      dismissPasswordRemovedNotice,
       isAuthReady,
       login,
       loginWithGoogle,
       logout,
+      passwordRemovedNotice,
       pendingProjectInvitations,
       register,
       removeAvatar,
       session,
+      setPassword,
       updateProfile,
       uploadAvatar
     ]
