@@ -1,6 +1,7 @@
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import set_committed_value
 
 from app.models import AIBatchJob, ChangeItem, CompareRun, Document, DocumentVersion, Project, ProjectMember, Requirement, TestCase
 
@@ -138,7 +139,8 @@ def ensure_document_access_or_404(
     document = session.get(Document, document_id)
     if document is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
-    ensure_project_access_or_404(session, document.project_id, user_id, minimum_role=minimum_role)
+    project = ensure_project_access_or_404(session, document.project_id, user_id, minimum_role=minimum_role)
+    set_committed_value(document, "project", project)
     return document
 
 
@@ -152,7 +154,8 @@ def ensure_document_version_access_or_404(
     version = session.get(DocumentVersion, version_id)
     if version is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document version not found")
-    ensure_document_access_or_404(session, version.document_id, user_id, minimum_role=minimum_role)
+    document = ensure_document_access_or_404(session, version.document_id, user_id, minimum_role=minimum_role)
+    set_committed_value(version, "document", document)
     return version
 
 
@@ -171,7 +174,9 @@ def ensure_requirement_access_or_404(
     if document is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Requirement not found")
 
-    ensure_project_access_or_404(session, document.project_id, user_id, minimum_role=minimum_role)
+    project = ensure_project_access_or_404(session, document.project_id, user_id, minimum_role=minimum_role)
+    set_committed_value(document, "project", project)
+    set_committed_value(requirement, "document", document)
     return requirement
 
 
@@ -185,7 +190,8 @@ def ensure_test_case_access_or_404(
     test_case = session.get(TestCase, test_case_id)
     if test_case is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Test case not found")
-    ensure_project_access_or_404(session, test_case.project_id, user_id, minimum_role=minimum_role)
+    project = ensure_project_access_or_404(session, test_case.project_id, user_id, minimum_role=minimum_role)
+    set_committed_value(test_case, "project", project)
     return test_case
 
 
@@ -204,7 +210,9 @@ def ensure_compare_run_access_or_404(
     if source_version is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Compare run not found")
 
-    ensure_document_access_or_404(session, source_version.document_id, user_id, minimum_role=minimum_role)
+    document = ensure_document_access_or_404(session, source_version.document_id, user_id, minimum_role=minimum_role)
+    set_committed_value(source_version, "document", document)
+    set_committed_value(compare_run, "source_version", source_version)
     return compare_run
 
 
@@ -223,7 +231,8 @@ def ensure_change_item_access_or_404(
     if compare_run is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Change item not found")
 
-    ensure_compare_run_access_or_404(session, compare_run.id, user_id, minimum_role=minimum_role)
+    compare_run = ensure_compare_run_access_or_404(session, compare_run.id, user_id, minimum_role=minimum_role)
+    set_committed_value(change_item, "compare_run", compare_run)
     return change_item
 
 

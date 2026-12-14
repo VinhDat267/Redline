@@ -11,7 +11,7 @@ import hmac
 from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -137,7 +137,7 @@ def _load_project_requirements(session: Session, project_id: int) -> list[Requir
             select(Requirement)
             .join(Document, Document.id == Requirement.document_id)
             .where(Document.project_id == project_id)
-            .where(Requirement.status == "active")
+            .where(or_(Requirement.status == "active", Requirement.status.is_(None)))
             .order_by(Requirement.requirement_code)
         )
     )

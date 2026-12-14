@@ -37,7 +37,8 @@ def create_document(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    project_access_service.ensure_project_access_or_404(database, project_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
+    project = project_access_service.ensure_project_access_or_404(database, project_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
+    project_name = project.name
     document = document_service.create_document(database, project_id, payload)
     activity_log_service.record(
         database,
@@ -48,22 +49,23 @@ def create_document(
         entity_id=document.id,
         description=f'Created document "{document.title}"',
     )
-    get_event_broker().publish(ProjectEvent(
-        event_type=EVENT_DOCUMENT_CREATED,
-        project_id=project_id,
-        data={"document_id": document.id, "title": document.title},
-        actor_user_id=current_user.id,
-        actor_display_name=current_user.display_name,
-    ))
     notification_service.notify_project_members(
         database, project_id, current_user.id,
         notification_type=NOTIF_DOCUMENT_UPLOADED,
         title=f'New document "{document.title}"',
         body=f"{current_user.display_name} created a new document.",
-        project_name=document.title,
+        project_name=project_name,
+        actor_display_name=current_user.display_name,
+    )
+    event = ProjectEvent(
+        event_type=EVENT_DOCUMENT_CREATED,
+        project_id=project_id,
+        data={"document_id": document.id, "title": document.title},
+        actor_user_id=current_user.id,
         actor_display_name=current_user.display_name,
     )
     database.commit()
+    get_event_broker().publish(event)
     return {"data": DocumentRead.model_validate(document).model_dump(mode="json")}
 
 
@@ -152,6 +154,7 @@ def create_document_version(
     database: Session = Depends(get_db_session),
 ):
     document = project_access_service.ensure_document_access_or_404(database, document_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
+    project_name = document.project.name
     version = document_service.create_document_version(
         database,
         document_id=document_id,
@@ -169,22 +172,23 @@ def create_document_version(
         entity_id=version.id,
         description=f'Uploaded version "{version_label}" to "{document.title}"',
     )
-    get_event_broker().publish(ProjectEvent(
-        event_type=EVENT_VERSION_CREATED,
-        project_id=document.project_id,
-        data={"document_id": document.id, "version_id": version.id, "version_label": version_label, "document_title": document.title},
-        actor_user_id=current_user.id,
-        actor_display_name=current_user.display_name,
-    ))
     notification_service.notify_project_members(
         database, document.project_id, current_user.id,
         notification_type=NOTIF_VERSION_UPLOADED,
         title=f'New version "{version_label}" on "{document.title}"',
         body=f"{current_user.display_name} uploaded a new version.",
-        project_name=document.title,
+        project_name=project_name,
+        actor_display_name=current_user.display_name,
+    )
+    event = ProjectEvent(
+        event_type=EVENT_VERSION_CREATED,
+        project_id=document.project_id,
+        data={"document_id": document.id, "version_id": version.id, "version_label": version_label, "document_title": document.title},
+        actor_user_id=current_user.id,
         actor_display_name=current_user.display_name,
     )
     database.commit()
+    get_event_broker().publish(event)
     return {"data": DocumentVersionRead.model_validate(version).model_dump(mode="json")}
 
 

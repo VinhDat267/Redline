@@ -1154,3 +1154,344 @@ def test_list_document_versions_query_count_is_constant(
     assert all(item["parser_version"] == "v1" for item in serialized)
     assert len(queries) <= 6
 
+
+def test_duplicate_document_version_create_and_update_return_409_even_on_commit_race(
+    client,
+    auth_headers,
+    session_factory,
+    monkeypatch,
+):
+    from fastapi import HTTPException, UploadFile
+    from sqlalchemy.exc import IntegrityError
+
+    from app.schemas.document_version import DocumentVersionUpdate
+
+    project_id = client.post(
+        "/api/v1/projects",
+        json={"name": "Version Duplicate Race Project"},
+        headers=auth_headers,
+    ).json()["data"]["id"]
+    document_id = client.post(
+        f"/api/v1/projects/{project_id}/documents",
+        json={"title": "Version Duplicate Spec", "document_type": "SPEC"},
+        headers=auth_headers,
+    ).json()["data"]["id"]
+
+    docx_bytes = _build_docx_bytes([("Section 1", "Heading 1"), ("Body", None)])
+    v1_resp = client.post(
+        f"/api/v1/documents/{document_id}/versions",
+        files={"file": ("v1.docx", docx_bytes, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+        data={"version_label": "v1.0", "notes": "First"},
+        headers=auth_headers,
+    )
+    assert v1_resp.status_code == 201
+    v2_resp = client.post(
+        f"/api/v1/documents/{document_id}/versions",
+        files={"file": ("v2.docx", docx_bytes, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+        data={"version_label": "v2.0", "notes": "Second"},
+        headers=auth_headers,
+    )
+    assert v2_resp.status_code == 201
+    v2_id = v2_resp.json()["data"]["id"]
+
+    # Normal duplicate create and update return 409 and preserve existing rows
+    dup_create = client.post(
+        f"/api/v1/documents/{document_id}/versions",
+        files={"file": ("v1-dup.docx", docx_bytes, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+        data={"version_label": "v1.0", "notes": "Duplicate"},
+        headers=auth_headers,
+    )
+    assert dup_create.status_code == 409
+    assert dup_create.json()["detail"] == "Version already exists"
+
+    dup_update = client.patch(
+        f"/api/v1/document-versions/{v2_id}",
+        json={"version_label": "v1.0"},
+        headers=auth_headers,
+    )
+    assert dup_update.status_code == 409
+    assert dup_update.json()["detail"] == "Version already exists"
+
+    # Simulated commit-time race on create_document_version
+    deleted_paths: list[str] = []
+    real_delete = document_service.delete_stored_upload
+
+    def _track_delete(stored_path: str) -> None:
+        deleted_paths.append(stored_path)
+        real_delete(stored_path)
+
+    monkeypatch.setattr(document_service, "delete_stored_upload", _track_delete)
+
+    with session_factory() as session:
+        monkeypatch.setattr(session, "scalar", lambda *args, **kwargs: None)
+        upload = UploadFile(filename="race.docx", file=BytesIO(docx_bytes))
+        with pytest.raises(HTTPException) as exc_info:
+            document_service.create_document_version(
+                session,
+                document_id=document_id,
+                version_label="v1.0",
+                notes="Race duplicate",
+                actor_user_id=None,
+                upload_file=upload,
+            )
+        assert exc_info.value.status_code == 409
+        assert exc_info.value.detail == "Version already exists"
+    assert len(deleted_paths) == 1
+
+    # Simulated commit-time race on update_document_version
+    with session_factory() as session:
+        v2 = session.get(DocumentVersion, v2_id)
+        assert v2 is not None
+        monkeypatch.setattr(session, "scalar", lambda *args, **kwargs: None)
+        with pytest.raises(HTTPException) as exc_info:
+            document_service.update_document_version(
+                session,
+                v2,
+                DocumentVersionUpdate(version_label="v1.0"),
+            )
+        assert exc_info.value.status_code == 409
+        assert exc_info.value.detail == "Version already exists"
+
+    # Existing row preserved after rollback
+    with session_factory() as session:
+        v2_after = session.get(DocumentVersion, v2_id)
+        assert v2_after is not None
+        assert v2_after.version_label == "v2.0"
+
+    # Unrelated IntegrityError must not be swallowed
+    with session_factory() as session:
+        v2 = session.get(DocumentVersion, v2_id)
+        assert v2 is not None
+
+        def _raise_other():
+            raise IntegrityError(
+                "UPDATE document_versions",
+                {},
+                Exception("NOT NULL constraint failed: document_versions.file_name"),
+            )
+
+        monkeypatch.setattr(session, "commit", _raise_other)
+        with pytest.raises(IntegrityError):
+            document_service.update_document_version(
+                session,
+                v2,
+                DocumentVersionUpdate(notes="Trigger unrelated error"),
+            )
+
+
+def test_notifications_use_project_name_for_contracts_documents_versions_and_compares(
+    client,
+    auth_headers,
+    register_user,
+    session_factory,
+):
+    from app.models import ProjectMember
+
+    project_response = client.post(
+        "/api/v1/projects",
+        json={"name": "Project Alpha", "description": "Notification project name check"},
+        headers=auth_headers,
+    )
+    assert project_response.status_code == 201
+    project_id = project_response.json()["data"]["id"]
+
+    teammate = register_user(email="notif-member@example.com", display_name="Notif Member")
+    with session_factory() as session:
+        session.add(
+            ProjectMember(
+                project_id=project_id,
+                user_id=teammate["user"]["id"],
+                role="viewer",
+            )
+        )
+        session.commit()
+
+    docx_v1 = _build_docx_bytes([("1. Scope", "Heading 1"), ("Initial text.", None)])
+    docx_v2 = _build_docx_bytes([("1. Scope", "Heading 1"), ("Revised text.", None)])
+
+    # 1. Create contract + upload contract draft
+    contract_resp = client.post(
+        f"/api/v1/projects/{project_id}/contracts",
+        json={"title": "Master Services Agreement", "contract_type": "MSA"},
+        headers=auth_headers,
+    )
+    assert contract_resp.status_code == 201
+    contract_id = contract_resp.json()["data"]["id"]
+
+    draft_resp = client.post(
+        f"/api/v1/contracts/{contract_id}/drafts",
+        files={"file": ("msa-v1.docx", docx_v1, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+        data={"draft_label": "draft-1"},
+        headers=auth_headers,
+    )
+    assert draft_resp.status_code == 201
+
+    # 2. Create document + upload two versions + start compare run
+    doc_resp = client.post(
+        f"/api/v1/projects/{project_id}/documents",
+        json={"title": "Requirements Specification", "document_type": "SRS"},
+        headers=auth_headers,
+    )
+    assert doc_resp.status_code == 201
+    document_id = doc_resp.json()["data"]["id"]
+
+    ver1_resp = client.post(
+        f"/api/v1/documents/{document_id}/versions",
+        files={"file": ("srs-v1.docx", docx_v1, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+        data={"version_label": "v1.0"},
+        headers=auth_headers,
+    )
+    assert ver1_resp.status_code == 201
+    ver1_id = ver1_resp.json()["data"]["id"]
+
+    ver2_resp = client.post(
+        f"/api/v1/documents/{document_id}/versions",
+        files={"file": ("srs-v2.docx", docx_v2, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+        data={"version_label": "v2.0"},
+        headers=auth_headers,
+    )
+    assert ver2_resp.status_code == 201
+    ver2_id = ver2_resp.json()["data"]["id"]
+
+    assert client.post(f"/api/v1/document-versions/{ver1_id}/parse", headers=auth_headers).status_code == 200
+    assert client.post(f"/api/v1/document-versions/{ver2_id}/parse", headers=auth_headers).status_code == 200
+
+    compare_resp = client.post(
+        f"/api/v1/documents/{document_id}/compare-runs",
+        json={"source_version_id": ver1_id, "target_version_id": ver2_id},
+        headers=auth_headers,
+    )
+    assert compare_resp.status_code == 201
+
+    notif_resp = client.get("/api/v1/notifications", headers=teammate["headers"])
+    assert notif_resp.status_code == 200
+    items = notif_resp.json()["data"]["items"]
+    assert len(items) == 6
+    assert {item["notification_type"] for item in items} == {
+        "document_uploaded",
+        "version_uploaded",
+        "compare_started",
+    }
+    for item in items:
+        assert item["project_name"] == "Project Alpha", f"Expected Project Alpha, got {item!r}"
+
+
+def test_remaining_member_notifications_include_project_name_without_extra_project_query(
+    client,
+    auth_headers,
+    register_user,
+    session_factory,
+):
+    from sqlalchemy import event
+
+    from app.models import ProjectMember
+    from app.services import project_access as project_access_service
+
+    project_id = client.post(
+        "/api/v1/projects",
+        json={"name": "Project Beta", "description": "All notifications carry project name"},
+        headers=auth_headers,
+    ).json()["data"]["id"]
+
+    teammate = register_user(email="notif-beta@example.com", display_name="Notif Beta")
+    with session_factory() as session:
+        session.add(
+            ProjectMember(
+                project_id=project_id,
+                user_id=teammate["user"]["id"],
+                role="viewer",
+            )
+        )
+        session.commit()
+
+    doc_id = client.post(
+        f"/api/v1/projects/{project_id}/documents",
+        json={"title": "Beta Spec", "document_type": "SRS"},
+        headers=auth_headers,
+    ).json()["data"]["id"]
+
+    # Verify reading document.project.name after ensure_document_access_or_404 adds 0 queries
+    queries_after_access: list[str] = []
+    engine = session_factory.kw["bind"]
+
+    def _on_exec(conn, cursor, statement, parameters, context, executemany):
+        queries_after_access.append(statement)
+
+    with session_factory() as session:
+        doc = project_access_service.ensure_document_access_or_404(session, doc_id, 1)
+        event.listen(engine, "before_cursor_execute", _on_exec)
+        try:
+            resolved_project_name = doc.project.name
+        finally:
+            event.remove(engine, "before_cursor_execute", _on_exec)
+    assert resolved_project_name == "Project Beta"
+    assert queries_after_access == []
+
+    # Trigger requirement, test case, review status, and review comment notifications
+    req_id = client.post(
+        f"/api/v1/projects/{project_id}/requirements",
+        json={"document_id": doc_id, "requirement_code": "REQ-BETA-1", "title": "Beta Req"},
+        headers=auth_headers,
+    ).json()["data"]["id"]
+    assert client.patch(
+        f"/api/v1/requirements/{req_id}",
+        json={"title": "Beta Req Updated"},
+        headers=auth_headers,
+    ).status_code == 200
+    assert client.delete(f"/api/v1/requirements/{req_id}", headers=auth_headers).status_code == 204
+
+    tc_id = client.post(
+        f"/api/v1/projects/{project_id}/test-cases",
+        json={"test_case_code": "TC-BETA-1", "title": "Beta TC"},
+        headers=auth_headers,
+    ).json()["data"]["id"]
+    assert client.patch(
+        f"/api/v1/test-cases/{tc_id}",
+        json={"title": "Beta TC Updated"},
+        headers=auth_headers,
+    ).status_code == 200
+    assert client.delete(f"/api/v1/test-cases/{tc_id}", headers=auth_headers).status_code == 204
+
+    docx_v1 = _build_docx_bytes([("1. Term", "Heading 1"), ("Old term.", None)])
+    docx_v2 = _build_docx_bytes([("1. Term", "Heading 1"), ("New term.", None)])
+    v1_id = client.post(
+        f"/api/v1/documents/{doc_id}/versions",
+        files={"file": ("v1.docx", docx_v1, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+        data={"version_label": "v1.0"},
+        headers=auth_headers,
+    ).json()["data"]["id"]
+    v2_id = client.post(
+        f"/api/v1/documents/{doc_id}/versions",
+        files={"file": ("v2.docx", docx_v2, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+        data={"version_label": "v2.0"},
+        headers=auth_headers,
+    ).json()["data"]["id"]
+    assert client.post(f"/api/v1/document-versions/{v1_id}/parse", headers=auth_headers).status_code == 200
+    assert client.post(f"/api/v1/document-versions/{v2_id}/parse", headers=auth_headers).status_code == 200
+    compare_run_id = client.post(
+        f"/api/v1/documents/{doc_id}/compare-runs",
+        json={"source_version_id": v1_id, "target_version_id": v2_id},
+        headers=auth_headers,
+    ).json()["data"]["id"]
+    change_item_id = client.get(
+        f"/api/v1/compare-runs/{compare_run_id}/change-items",
+        headers=auth_headers,
+    ).json()["data"][0]["id"]
+    assert client.patch(
+        f"/api/v1/change-items/{change_item_id}",
+        json={"review_status": "in_review"},
+        headers=auth_headers,
+    ).status_code == 200
+    assert client.post(
+        f"/api/v1/change-items/{change_item_id}/comments",
+        json={"content": "Looks good"},
+        headers=auth_headers,
+    ).status_code == 201
+
+    notif_resp = client.get("/api/v1/notifications", headers=teammate["headers"])
+    assert notif_resp.status_code == 200
+    items = notif_resp.json()["data"]["items"]
+    assert len(items) == 12
+    for item in items:
+        assert item["project_name"] == "Project Beta", f"Expected Project Beta, got {item!r}"
+

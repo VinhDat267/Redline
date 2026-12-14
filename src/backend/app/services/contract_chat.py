@@ -55,17 +55,15 @@ _STOP_WORDS = {
 }
 logger = logging.getLogger(__name__)
 _NAME_DECLARATION_PATTERNS = (
-    re.compile(r"(?:my\s+name\s+is|call\s+me)\s+([^.!?\n]+)", re.IGNORECASE),
-    re.compile(r"(?:tôi|toi)\s+(?:tên|ten)\s+là\s+([^.!?\n]+)", re.IGNORECASE),
-    re.compile(r"(?:tên|ten)\s+(?:tôi|toi)\s+là\s+([^.!?\n]+)", re.IGNORECASE),
+    re.compile(r"\b(?:my\s+name\s+is|call\s+me)\s+([^.!?\n]+)", re.IGNORECASE),
+    re.compile(r"\b(?:tôi|toi)\s+(?:tên|ten)\s+là\s+([^.!?\n]+)", re.IGNORECASE),
+    re.compile(r"\b(?:tên|ten)\s+(?:tôi|toi)\s+là\s+([^.!?\n]+)", re.IGNORECASE),
 )
 _NAME_RECALL_TRIGGERS = (
     "what is my name",
-    "what's my name",
+    "what s my name",
     "who am i",
-    "tôi tên là gì",
     "toi ten la gi",
-    "tên tôi là gì",
     "ten toi la gi",
 )
 _QUERY_EXPANSIONS: tuple[tuple[tuple[str, ...], str], ...] = (
@@ -820,7 +818,7 @@ def _is_compare_overview_query(query: str) -> bool:
         "tom",
         "tat",
     }
-    return any(phrase in normalized for phrase in overview_phrases) or bool(query_tokens & overview_markers)
+    return any(_contains_whole_term(normalized, phrase) for phrase in overview_phrases) or bool(query_tokens & overview_markers)
 
 
 def _find_latest_declared_name(session: Session, chat_session_id: int, *, current_query: str) -> str | None:
@@ -861,13 +859,13 @@ def _clean_memory_value(value: str) -> str:
 
 
 def _is_name_recall_query(query: str) -> bool:
-    normalized_query = re.sub(r"\s+", " ", query.lower()).strip(" ?!.")
-    return any(trigger in normalized_query for trigger in _NAME_RECALL_TRIGGERS)
+    normalized_query = _normalize_query_for_intent(query)
+    return any(_contains_whole_term(normalized_query, trigger) for trigger in _NAME_RECALL_TRIGGERS)
 
 
 def _is_vietnamese_name_query(query: str) -> bool:
-    normalized_query = re.sub(r"\s+", " ", query.lower())
-    return any(token in normalized_query for token in ("tôi", "toi", "tên", "ten"))
+    normalized_query = _normalize_query_for_intent(query)
+    return any(_contains_whole_term(normalized_query, token) for token in ("toi", "ten"))
 
 
 def _build_contract_metadata_answer(
@@ -934,11 +932,11 @@ def _is_contract_metadata_query(normalized_query: str) -> bool:
 
 def _is_contract_title_query(normalized_query: str) -> bool:
     has_document_reference = any(
-        token in normalized_query
+        _contains_whole_term(normalized_query, token)
         for token in ("document", "contract", "tai lieu", "hop dong")
     )
     has_title_reference = any(
-        token in normalized_query
+        _contains_whole_term(normalized_query, token)
         for token in ("name", "title", "ten")
     )
     return has_document_reference and has_title_reference
@@ -961,12 +959,19 @@ def _is_contract_identity_query(normalized_query: str) -> bool:
         "loai tai lieu",
         "loai hop dong",
     )
-    return any(phrase in normalized_query for phrase in identity_phrases)
+    return any(_contains_whole_term(normalized_query, phrase) for phrase in identity_phrases)
 
 
 def _is_vietnamese_metadata_query(query: str) -> bool:
     normalized_query = _normalize_query_for_intent(query)
-    return any(token in normalized_query for token in ("tai lieu", "hop dong", "ten", "loai"))
+    return any(
+        _contains_whole_term(normalized_query, token)
+        for token in ("tai lieu", "hop dong", "ten", "loai")
+    )
+
+
+def _contains_whole_term(normalized_text: str, term: str) -> bool:
+    return bool(re.search(rf"\b{re.escape(term)}\b", normalized_text))
 
 
 def _normalize_query_for_intent(query: str) -> str:

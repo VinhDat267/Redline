@@ -41,24 +41,26 @@ def create_requirement(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    project_access_service.ensure_project_access_or_404(database, project_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
+    project = project_access_service.ensure_project_access_or_404(database, project_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
+    project_name = project.name
     requirement = requirement_service.create_requirement(database, project_id, payload)
-    get_event_broker().publish(ProjectEvent(
-        event_type=EVENT_REQUIREMENT_CREATED,
-        project_id=project_id,
-        data={"requirement_code": requirement.requirement_code, "title": requirement.title},
-        actor_user_id=current_user.id,
-        actor_display_name=current_user.display_name,
-    ))
-
     notification_service.notify_project_members(
         database, project_id, current_user.id,
         notification_type=NOTIF_REQUIREMENT_CREATED,
         title=f"New obligation \"{requirement.requirement_code}\" created",
         body=f"{current_user.display_name} added a new compliance obligation \"{requirement.title}\".",
+        project_name=project_name,
+        actor_display_name=current_user.display_name,
+    )
+    event = ProjectEvent(
+        event_type=EVENT_REQUIREMENT_CREATED,
+        project_id=project_id,
+        data={"requirement_code": requirement.requirement_code, "title": requirement.title},
+        actor_user_id=current_user.id,
         actor_display_name=current_user.display_name,
     )
     database.commit()
+    get_event_broker().publish(event)
 
     return {"data": RequirementRead.model_validate(requirement).model_dump(mode="json")}
 
@@ -81,24 +83,26 @@ def update_requirement(
     database: Session = Depends(get_db_session),
 ):
     requirement = project_access_service.ensure_requirement_access_or_404(database, requirement_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
-    requirement = requirement_service.update_requirement(database, requirement, payload)
     project_id = requirement.document.project_id
-    get_event_broker().publish(ProjectEvent(
-        event_type=EVENT_REQUIREMENT_UPDATED,
-        project_id=project_id,
-        data={"requirement_code": requirement.requirement_code, "title": requirement.title},
-        actor_user_id=current_user.id,
-        actor_display_name=current_user.display_name,
-    ))
-
+    project_name = requirement.document.project.name
+    requirement = requirement_service.update_requirement(database, requirement, payload)
     notification_service.notify_project_members(
         database, project_id, current_user.id,
         notification_type=NOTIF_REQUIREMENT_UPDATED,
         title=f"Obligation \"{requirement.requirement_code}\" updated",
         body=f"{current_user.display_name} modified the compliance obligation details.",
+        project_name=project_name,
+        actor_display_name=current_user.display_name,
+    )
+    event = ProjectEvent(
+        event_type=EVENT_REQUIREMENT_UPDATED,
+        project_id=project_id,
+        data={"requirement_code": requirement.requirement_code, "title": requirement.title},
+        actor_user_id=current_user.id,
         actor_display_name=current_user.display_name,
     )
     database.commit()
+    get_event_broker().publish(event)
 
     return {"data": RequirementRead.model_validate(requirement).model_dump(mode="json")}
 
@@ -111,27 +115,29 @@ def delete_requirement(
 ):
     requirement = project_access_service.ensure_requirement_access_or_404(database, requirement_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
     project_id = requirement.document.project_id
+    project_name = requirement.document.project.name
     req_code = requirement.requirement_code
     req_title = requirement.title
 
     requirement_service.delete_requirement(database, requirement)
-
-    get_event_broker().publish(ProjectEvent(
-        event_type=EVENT_REQUIREMENT_DELETED,
-        project_id=project_id,
-        data={"requirement_code": req_code},
-        actor_user_id=current_user.id,
-        actor_display_name=current_user.display_name,
-    ))
 
     notification_service.notify_project_members(
         database, project_id, current_user.id,
         notification_type=NOTIF_REQUIREMENT_DELETED,
         title=f"Obligation \"{req_code}\" removed",
         body=f"{current_user.display_name} deleted the obligation \"{req_title}\".",
+        project_name=project_name,
+        actor_display_name=current_user.display_name,
+    )
+    event = ProjectEvent(
+        event_type=EVENT_REQUIREMENT_DELETED,
+        project_id=project_id,
+        data={"requirement_code": req_code},
+        actor_user_id=current_user.id,
         actor_display_name=current_user.display_name,
     )
     database.commit()
+    get_event_broker().publish(event)
 
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

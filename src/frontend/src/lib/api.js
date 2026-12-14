@@ -75,6 +75,8 @@ const FRIENDLY_ERRORS = {
   // Conflict
   "Mapping already exists": "This mapping already exists.",
   "Version already exists": "A version with this label already exists. Please choose a different name.",
+  "Requirement code already exists": "An obligation with this code already exists in this document. Please choose a different code.",
+  "Test case code already exists": "A compliance check with this code already exists in this project. Please choose a different code.",
   "Member already exists": "This user is already a member of the project.",
   "Pending invitation already exists": "An invitation has already been sent to this user.",
 

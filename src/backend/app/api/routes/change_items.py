@@ -77,6 +77,7 @@ def update_change_item(
     project_name = change_item.compare_run.source_version.document.project.name
     section_title = change_item.section_title or "Change Item"
     updates_dict = payload.model_dump(exclude_unset=True)
+    pending_events: list[ProjectEvent] = []
 
     # 1. Handle Assignee Updates
     if "assignee_user_id" in updates_dict:
@@ -119,8 +120,8 @@ def update_change_item(
                     actor_display_name=current_user.display_name,
                 )
 
-            # Publish SSE event for live dashboard update
-            get_event_broker().publish(ProjectEvent(
+            # Queue SSE event to publish after commit
+            pending_events.append(ProjectEvent(
                 event_type=EVENT_CHANGE_ITEM_REVIEWED, # reuse reviewed event type to refresh activity
                 project_id=project_id,
                 data={"change_item_id": change_item_id, "assignee_user_id": new_assignee_id},
@@ -139,7 +140,7 @@ def update_change_item(
             entity_id=change_item_id,
             description=f'Updated review status of "{section_title}" to "{payload.review_status}"',
         )
-        get_event_broker().publish(ProjectEvent(
+        pending_events.append(ProjectEvent(
             event_type=EVENT_CHANGE_ITEM_REVIEWED,
             project_id=project_id,
             data={"change_item_id": change_item_id, "review_status": payload.review_status},
@@ -167,6 +168,7 @@ def update_change_item(
             notification_type=NOTIF_CHANGE_REVIEWED,
             title=f'Change item review status updated',
             body=f"{current_user.display_name} updated the status of \"{section_title}\" to \"{payload.review_status}\".",
+            project_name=project_name,
             actor_display_name=current_user.display_name,
             exclude_user_ids=[assignee_id] if assignee_id is not None else None,
         )
@@ -188,6 +190,9 @@ def update_change_item(
             )
 
     database.commit()
+    broker = get_event_broker()
+    for event in pending_events:
+        broker.publish(event)
     return {"data": ChangeItemDetailRead.model_validate(detail).model_dump(mode="json")}
 
 
@@ -200,28 +205,31 @@ def create_review_comment(
 ):
     change_item = project_access_service.ensure_change_item_access_or_404(database, change_item_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_REVIEWER)
     _ensure_change_item_can_be_mutated(database, change_item)
+    project_id = change_item.compare_run.source_version.document.project_id
+    project_name = change_item.compare_run.source_version.document.project.name
     comment = change_item_service.create_review_comment(
         database,
         change_item_id=change_item_id,
         author_user_id=current_user.id,
         content=payload.content,
     )
-    project_id = change_item.compare_run.source_version.document.project_id
-    get_event_broker().publish(ProjectEvent(
-        event_type=EVENT_CHANGE_ITEM_COMMENTED,
-        project_id=project_id,
-        data={"change_item_id": change_item_id},
-        actor_user_id=current_user.id,
-        actor_display_name=current_user.display_name,
-    ))
     notification_service.notify_project_members(
         database, project_id, current_user.id,
         notification_type=NOTIF_REVIEW_COMMENT,
         title="New review comment",
         body=f"{current_user.display_name} commented on a change item.",
+        project_name=project_name,
+        actor_display_name=current_user.display_name,
+    )
+    event = ProjectEvent(
+        event_type=EVENT_CHANGE_ITEM_COMMENTED,
+        project_id=project_id,
+        data={"change_item_id": change_item_id},
+        actor_user_id=current_user.id,
         actor_display_name=current_user.display_name,
     )
     database.commit()
+    get_event_broker().publish(event)
     return {"data": ReviewCommentRead.model_validate(comment).model_dump(mode="json")}
 
 

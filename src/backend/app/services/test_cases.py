@@ -1,9 +1,11 @@
 from fastapi import HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import TestCase
 from app.schemas.test_case import TestCaseCreate, TestCaseUpdate
+from app.services.db_errors import is_unique_constraint_violation
 from app.services.projects import get_project_or_404
 
 
@@ -26,7 +28,21 @@ def create_test_case(session: Session, project_id: int, payload: TestCaseCreate)
     get_project_or_404(session, project_id)
     test_case = TestCase(project_id=project_id, **payload.model_dump())
     session.add(test_case)
-    session.commit()
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        if is_unique_constraint_violation(
+            exc,
+            constraint_name="uq_test_case_code",
+            table_name="test_cases",
+            columns=("project_id", "test_case_code"),
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Test case code already exists",
+            ) from exc
+        raise
     session.refresh(test_case)
     return test_case
 
@@ -41,7 +57,21 @@ def update_test_case(session: Session, test_case: TestCase, payload: TestCaseUpd
     for field_name, value in updates.items():
         setattr(test_case, field_name, value)
     session.add(test_case)
-    session.commit()
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        if is_unique_constraint_violation(
+            exc,
+            constraint_name="uq_test_case_code",
+            table_name="test_cases",
+            columns=("project_id", "test_case_code"),
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Test case code already exists",
+            ) from exc
+        raise
     session.refresh(test_case)
     return test_case
 
