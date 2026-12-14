@@ -209,4 +209,48 @@ describe("ActiveProjectContext", () => {
     });
     expect(screen.getByTestId("active-project")).toHaveTextContent("none");
   });
+
+  test("retains current_user_role in memory across same-project updates without persisting role to localStorage", () => {
+    function RoleConsumer() {
+      const { activeProject, setActiveProject } = useActiveProject();
+      return (
+        <div>
+          <span data-testid="role-value">{activeProject?.current_user_role ?? "none"}</span>
+          <button
+            type="button"
+            onClick={() => setActiveProject({ id: 5, name: "Alpha", current_user_role: "viewer" })}
+          >
+            Set With Role
+          </button>
+          <button type="button" onClick={() => setActiveProject({ id: 5, name: "Alpha" })}>
+            Update Same Project Without Role
+          </button>
+          <button type="button" onClick={() => setActiveProject({ id: 6, name: "Beta" })}>
+            Switch Project Without Role
+          </button>
+        </div>
+      );
+    }
+
+    render(
+      <ActiveProjectProvider>
+        <RoleConsumer />
+      </ActiveProjectProvider>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /set with role/i }));
+    expect(screen.getByTestId("role-value")).toHaveTextContent("viewer");
+    expect(JSON.parse(window.localStorage.getItem(ACTIVE_PROJECT_STORAGE_KEY))).toEqual({
+      id: 5,
+      name: "Alpha"
+    });
+
+    // Updating the same project without current_user_role preserves the in-memory role
+    fireEvent.click(screen.getByRole("button", { name: /update same project without role/i }));
+    expect(screen.getByTestId("role-value")).toHaveTextContent("viewer");
+
+    // Switching to another project clears the previous project's role
+    fireEvent.click(screen.getByRole("button", { name: /switch project without role/i }));
+    expect(screen.getByTestId("role-value")).toHaveTextContent("none");
+  });
 });

@@ -1,9 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { AuthProvider, useAuth } from "../auth/AuthContext";
-import { ACTIVE_PROJECT_STORAGE_KEY, ActiveProjectProvider } from "../context/ActiveProjectContext";
+import { ACTIVE_PROJECT_STORAGE_KEY, ActiveProjectProvider, useActiveProject } from "../context/ActiveProjectContext";
 import { ProjectDetailPage } from "./ProjectDetailPage";
 
 class SpyEventSource {
@@ -1359,5 +1359,108 @@ describe("ProjectDetailPage", () => {
     renderProjectDetail();
 
     expect(await screen.findByText("Invitations service unavailable")).toBeInTheDocument();
+  });
+
+  test("clears location.state.feedback through react-router navigate instead of window.history.replaceState", async () => {
+    const replaceStateSpy = vi.spyOn(window.history, "replaceState");
+    mockRoleWorkspace([buildMember(1, "owner", "reviewer@example.com")]);
+
+    function LocationStateProbe() {
+      const location = useLocation();
+      return (
+        <div>
+          <span data-testid="probe-path">{`${location.pathname}${location.search}`}</span>
+          <span data-testid="probe-state">{JSON.stringify(location.state)}</span>
+        </div>
+      );
+    }
+
+    render(
+      <AuthProvider initialSession={session}>
+        <ActiveProjectProvider>
+          <MemoryRouter
+            initialEntries={[
+              {
+                pathname: "/projects/1",
+                search: "?source=invite",
+                state: { feedback: "Joined project successfully." }
+              }
+            ]}
+          >
+            <LocationStateProbe />
+            <Routes>
+              <Route element={<ProjectDetailPage />} path="/projects/:projectId" />
+            </Routes>
+          </MemoryRouter>
+        </ActiveProjectProvider>
+      </AuthProvider>
+    );
+
+    expect(await screen.findByText("Joined project successfully.")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByTestId("probe-state")).toHaveTextContent("null");
+    });
+    expect(screen.getByTestId("probe-path")).toHaveTextContent("/projects/1?source=invite");
+    expect(replaceStateSpy).not.toHaveBeenCalled();
+    replaceStateSpy.mockRestore();
+  });
+
+  test("syncs updated current_user_role into ActiveProjectContext when SSE member_added refreshes member role", async () => {
+    globalThis.EventSource = SpyEventSource;
+    let currentMembers = [buildMember(1, "editor", "reviewer@example.com")];
+
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+      if (url.endsWith("/api/v1/projects/1") && method === "GET") {
+        return Promise.resolve(jsonResponse(buildProjectPayload({ current_user_role: "editor" })));
+      }
+      if (url.endsWith("/api/v1/projects/1/members") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: currentMembers }));
+      }
+      if (url.includes("/api/v1/projects/1/") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      if (url.includes("/api/v1/auth/my-invitations")) {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url} ${method}`));
+    });
+
+    function ActiveRoleProbe() {
+      const { activeProject } = useActiveProject();
+      return <span data-testid="active-role-probe">{activeProject?.current_user_role ?? "none"}</span>;
+    }
+
+    render(
+      <AuthProvider initialSession={session}>
+        <ActiveProjectProvider>
+          <ActiveRoleProbe />
+          <MemoryRouter initialEntries={["/projects/1"]}>
+            <Routes>
+              <Route element={<ProjectDetailPage />} path="/projects/:projectId" />
+            </Routes>
+          </MemoryRouter>
+        </ActiveProjectProvider>
+      </AuthProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("active-role-probe")).toHaveTextContent("editor");
+    });
+
+    currentMembers = [buildMember(1, "viewer", "reviewer@example.com")];
+    act(() => {
+      SpyEventSource.instances[0]?.emitProjectUpdate({
+        type: "member_added",
+        project_id: 1,
+        actor_display_name: "Owner",
+        data: { updated: true }
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("active-role-probe")).toHaveTextContent("viewer");
+    });
   });
 });
