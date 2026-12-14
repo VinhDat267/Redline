@@ -679,7 +679,10 @@ describe("Redline authenticated routes", () => {
 
     renderRoutes("/login");
 
-    fireEvent.click(await screen.findByRole("button", { name: /continue with google/i }));
+    // The button stays disabled until the Google script is initialized; a click before that is ignored.
+    const googleButton = await screen.findByRole("button", { name: /continue with google/i });
+    await waitFor(() => expect(googleButton).toBeEnabled());
+    fireEvent.click(googleButton);
 
     expect(
       await screen.findByText(/for security, the password on this account was removed because its email had not been verified/i)
@@ -747,7 +750,10 @@ describe("Redline authenticated routes", () => {
 
     renderRoutes("/login");
 
-    fireEvent.click(await screen.findByRole("button", { name: /continue with google/i }));
+    // The button stays disabled until the Google script is initialized; a click before that is ignored.
+    const googleButton = await screen.findByRole("button", { name: /continue with google/i });
+    await waitFor(() => expect(googleButton).toBeEnabled());
+    fireEvent.click(googleButton);
 
     expect(await screen.findByRole("heading", { name: /no projects yet/i })).toBeInTheDocument();
     expect(
