@@ -558,14 +558,15 @@ def _build_change_item_filters(
 
     normalized_search = _normalize_optional_text(search)
     if normalized_search:
-        search_pattern = f"%{normalized_search}%"
+        escaped_search = _escape_like_pattern(normalized_search)
+        search_pattern = f"%{escaped_search}%"
         filters.append(
             or_(
-                func.lower(func.coalesce(ChangeItem.section_title, "")).like(search_pattern),
-                func.lower(func.coalesce(ChangeItem.surface_key, "")).like(search_pattern),
-                func.lower(func.coalesce(ChangeItem.summary, "")).like(search_pattern),
-                func.lower(func.coalesce(ChangeItem.old_content, "")).like(search_pattern),
-                func.lower(func.coalesce(ChangeItem.new_content, "")).like(search_pattern),
+                func.lower(func.coalesce(ChangeItem.section_title, "")).like(search_pattern, escape="\\"),
+                func.lower(func.coalesce(ChangeItem.surface_key, "")).like(search_pattern, escape="\\"),
+                func.lower(func.coalesce(ChangeItem.summary, "")).like(search_pattern, escape="\\"),
+                func.lower(func.coalesce(ChangeItem.old_content, "")).like(search_pattern, escape="\\"),
+                func.lower(func.coalesce(ChangeItem.new_content, "")).like(search_pattern, escape="\\"),
             )
         )
 
@@ -1470,6 +1471,10 @@ def _build_sort_key(change_item: ChangeItem) -> str:
 
 def _normalize_optional_text(value: str | None) -> str:
     return " ".join((value or "").split()).strip().lower()
+
+
+def _escape_like_pattern(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def _sorted_partition_keys(partition_keys: set[tuple[str, str]]) -> list[tuple[str, str]]:

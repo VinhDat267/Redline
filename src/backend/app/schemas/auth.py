@@ -29,6 +29,21 @@ class AuthRegisterRequest(BaseModel):
     def validate_email_address(cls, value: str) -> str:
         return validate_email(value)
 
+    @field_validator("display_name")
+    @classmethod
+    def validate_display_name(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Display name cannot be blank")
+        return normalized
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Password cannot be blank or whitespace only")
+        return value
+
 
 class AuthLoginRequest(BaseModel):
     email: str = Field(min_length=3, max_length=EMAIL_MAX_LENGTH)

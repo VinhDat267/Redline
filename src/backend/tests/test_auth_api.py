@@ -1358,3 +1358,38 @@ def test_auth_routes_reject_shared_hosting_platform_cors_preflight(client):
 
         assert response.status_code == 400
         assert "access-control-allow-origin" not in response.headers
+
+
+def test_register_rejects_whitespace_only_display_name_and_password(client):
+    for bad_display_name in ("   ", "\t\n  "):
+        resp = client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "blank-name@example.com",
+                "display_name": bad_display_name,
+                "password": "validpassword123",
+            },
+        )
+        assert resp.status_code == 422
+
+    for bad_password in ("        ", " \t\n\r    "):
+        resp = client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "blank-pass@example.com",
+                "display_name": "Valid User",
+                "password": bad_password,
+            },
+        )
+        assert resp.status_code == 422
+
+    valid_resp = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "blank-name@example.com",
+            "display_name": "  Trimmed Name  ",
+            "password": "validpassword123",
+        },
+    )
+    assert valid_resp.status_code == 201
+    assert valid_resp.json()["data"]["user"]["display_name"] == "Trimmed Name"

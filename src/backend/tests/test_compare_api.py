@@ -784,3 +784,96 @@ def test_list_document_compare_run_details_query_count_is_constant(
         ]
     assert details == expected
 
+
+def test_compare_change_items_search_escapes_like_wildcards(client, auth_headers):
+    document_id = _create_project_and_document(
+        client,
+        auth_headers,
+        project_name="Search Wildcard Escape Project",
+        document_title="Wildcard Escape Contract",
+    )
+
+    v1_bytes = _build_compare_docx(
+        body_paragraphs=[
+            ("1. SLA", "Heading 1"),
+            ("Uptime target 99 percent.", None),
+            ("2. Quota", "Heading 1"),
+            ("Quota 500 units.", None),
+            ("3. Token", "Heading 1"),
+            ("Legacy token format.", None),
+            ("4. Code", "Heading 1"),
+            ("Legacy code format.", None),
+            ("5. Path", "Heading 1"),
+            ("Legacy path format.", None),
+            ("6. Plain", "Heading 1"),
+            ("Legacy plain format.", None),
+        ]
+    )
+    v2_bytes = _build_compare_docx(
+        body_paragraphs=[
+            ("1. SLA", "Heading 1"),
+            ("Uptime target 100% guaranteed.", None),
+            ("2. Quota", "Heading 1"),
+            ("Quota 1000 units per month.", None),
+            ("3. Token", "Heading 1"),
+            ("Identifier a_b required.", None),
+            ("4. Code", "Heading 1"),
+            ("Identifier axb required.", None),
+            ("5. Path", "Heading 1"),
+            ("Path c\\d configured.", None),
+            ("6. Plain", "Heading 1"),
+            ("Plain cd configured.", None),
+        ]
+    )
+
+    v1_id = _upload_version(
+        client,
+        auth_headers,
+        document_id=document_id,
+        version_label="v1.0",
+        file_name="v1.docx",
+        payload=v1_bytes,
+    )
+    v2_id = _upload_version(
+        client,
+        auth_headers,
+        document_id=document_id,
+        version_label="v2.0",
+        file_name="v2.docx",
+        payload=v2_bytes,
+    )
+    _parse_version(client, auth_headers, v1_id)
+    _parse_version(client, auth_headers, v2_id)
+
+    compare_resp = client.post(
+        f"/api/v1/documents/{document_id}/compare-runs",
+        json={"source_version_id": v1_id, "target_version_id": v2_id},
+        headers=auth_headers,
+    )
+    assert compare_resp.status_code == 201
+    compare_run_id = compare_resp.json()["data"]["id"]
+
+    percent_resp = client.get(
+        f"/api/v1/compare-runs/{compare_run_id}/change-items",
+        params={"search": "100%"},
+        headers=auth_headers,
+    )
+    assert percent_resp.status_code == 200
+    assert [item["section_title"] for item in percent_resp.json()["data"]["items"]] == ["1. SLA"]
+
+    underscore_resp = client.get(
+        f"/api/v1/compare-runs/{compare_run_id}/change-items",
+        params={"search": "a_b"},
+        headers=auth_headers,
+    )
+    assert underscore_resp.status_code == 200
+    assert [item["section_title"] for item in underscore_resp.json()["data"]["items"]] == ["3. Token"]
+
+    backslash_resp = client.get(
+        f"/api/v1/compare-runs/{compare_run_id}/change-items",
+        params={"search": "c\\d"},
+        headers=auth_headers,
+    )
+    assert backslash_resp.status_code == 200
+    assert [item["section_title"] for item in backslash_resp.json()["data"]["items"]] == ["5. Path"]
+
