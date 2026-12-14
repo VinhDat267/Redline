@@ -8,7 +8,7 @@ from docx.shared import Inches, Pt, RGBColor
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
+from app.core.config import settings as settings
 from app.models import Document, DocumentVersion, Project, ProjectMember, User
 from app.services.upload_storage import store_bytes
 

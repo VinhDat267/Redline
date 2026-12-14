@@ -1888,3 +1888,183 @@ def test_failed_google_login_logs_warning_without_raw_email_or_credential(client
     assert raw_email not in caplog.text
     assert normalized_email not in caplog.text
     assert google_credential not in caplog.text
+
+
+def test_auth_entry_endpoints_reject_non_json_content_type(client, monkeypatch):
+    import json
+    from app.services import auth as auth_service
+
+    monkeypatch.setattr(
+        auth_service,
+        "verify_google_credential",
+        lambda credential: {
+            "sub": "google-sub-csrf-ct",
+            "email": "csrf-ct@example.com",
+            "email_verified": True,
+            "name": "CSRF CT User",
+        },
+        raising=False,
+    )
+
+    # Register a user normally so login would otherwise succeed if text/plain were accepted.
+    reg = client.post(
+        "/api/v1/auth/register",
+        json={"email": "csrf-ct@example.com", "display_name": "CSRF CT", "password": "Password123"},
+    )
+    assert reg.status_code == 201
+    client.cookies.clear()
+
+    cases = [
+        ("/api/v1/auth/login", {"email": "csrf-ct@example.com", "password": "Password123"}),
+        ("/api/v1/auth/register", {"email": "csrf-ct-new@example.com", "display_name": "New", "password": "Password123"}),
+        ("/api/v1/auth/google", {"credential": "token-123"}),
+    ]
+    for path, body in cases:
+        response = client.post(
+            path,
+            content=json.dumps(body),
+            headers={"Content-Type": "text/plain"},
+        )
+        assert response.status_code == 415, f"{path} returned {response.status_code}"
+        assert response.json()["detail"] == "Content-Type must be application/json"
+
+
+def test_auth_entry_endpoints_enforce_origin_and_allow_json_charset(client, monkeypatch):
+    import json
+    from app.core.config import settings
+    from app.services import auth as auth_service
+
+    monkeypatch.setattr(
+        auth_service,
+        "verify_google_credential",
+        lambda credential: {
+            "sub": "google-sub-csrf-origin",
+            "email": "csrf-google@example.com",
+            "email_verified": True,
+            "name": "CSRF Origin User",
+        },
+        raising=False,
+    )
+
+    # 1. Valid Origin + application/json; charset=utf-8 succeeds for register
+    register_res = client.post(
+        "/api/v1/auth/register",
+        content=json.dumps({"email": "csrf-origin@example.com", "display_name": "Origin User", "password": "Password123"}),
+        headers={
+            "Content-Type": "application/json; charset=utf-8",
+            "Origin": "http://localhost:5173",
+        },
+    )
+    assert register_res.status_code == 201
+    client.cookies.clear()
+
+    # 2. Disallowed Origin rejected with 403 across login, register, google
+    for bad_origin in ("https://evil.example.com", "null"):
+        for path, body in (
+            ("/api/v1/auth/login", {"email": "csrf-origin@example.com", "password": "Password123"}),
+            ("/api/v1/auth/register", {"email": "other@example.com", "display_name": "Other", "password": "Password123"}),
+            ("/api/v1/auth/google", {"credential": "token-origin"}),
+        ):
+            res = client.post(
+                path,
+                json=body,
+                headers={"Origin": bad_origin},
+            )
+            assert res.status_code == 403, f"{path} with Origin={bad_origin} returned {res.status_code}"
+            assert res.json()["detail"] == "Origin not allowed"
+
+    # 3. Allowed Origin succeeds for login and google
+    login_ok = client.post(
+        "/api/v1/auth/login",
+        content=json.dumps({"email": "csrf-origin@example.com", "password": "Password123"}),
+        headers={
+            "Content-Type": "application/json; charset=utf-8",
+            "Origin": "http://localhost:5173",
+        },
+    )
+    assert login_ok.status_code == 200
+    client.cookies.clear()
+
+    google_ok = client.post(
+        "/api/v1/auth/google",
+        json={"credential": "token-origin"},
+        headers={"Origin": "http://127.0.0.1:5173"},
+    )
+    assert google_ok.status_code == 200
+    client.cookies.clear()
+
+    # 4. Missing Origin (non-browser client) succeeds
+    no_origin_res = client.post(
+        "/api/v1/auth/login",
+        json={"email": "csrf-origin@example.com", "password": "Password123"},
+    )
+    assert no_origin_res.status_code == 200
+    client.cookies.clear()
+
+    # 5. Production-like strict origin list (no regex) rejects unlisted origin
+    monkeypatch.setattr(settings, "cors_origins", ("https://www.redlineai.me",), raising=False)
+    monkeypatch.setattr(settings, "cors_origin_regex", None, raising=False)
+    strict_blocked = client.post(
+        "/api/v1/auth/login",
+        json={"email": "csrf-origin@example.com", "password": "Password123"},
+        headers={"Origin": "http://localhost:5173"},
+    )
+    assert strict_blocked.status_code == 403
+    assert strict_blocked.json()["detail"] == "Origin not allowed"
+    strict_ok = client.post(
+        "/api/v1/auth/login",
+        json={"email": "csrf-origin@example.com", "password": "Password123"},
+        headers={"Origin": "https://www.redlineai.me"},
+    )
+    assert strict_ok.status_code == 200
+
+
+def test_authenticate_user_runs_verify_password_for_unknown_email_and_passwordless_user(
+    client,
+    session_factory,
+    monkeypatch,
+):
+    from app.models import User
+    from app.services import auth as auth_service
+
+    verify_calls: list[tuple[str, str]] = []
+    real_verify = auth_service.verify_password
+
+    def spy_verify(password: str, password_hash: str) -> bool:
+        verify_calls.append((password, password_hash))
+        return real_verify(password, password_hash)
+
+    monkeypatch.setattr(auth_service, "verify_password", spy_verify)
+
+    unknown_res = client.post(
+        "/api/v1/auth/login",
+        json={"email": "never-registered@example.com", "password": "SomePassword123"},
+    )
+    assert unknown_res.status_code == 401
+    assert unknown_res.json()["detail"] == "Invalid email or password"
+    assert len(verify_calls) == 1
+    assert verify_calls[0][0] == "SomePassword123"
+    assert verify_calls[0][1].startswith("pbkdf2_sha256$")
+
+    with session_factory() as session:
+        session.add(
+            User(
+                email="google-only-timing@example.com",
+                display_name="Google Only",
+                password_hash=None,
+                google_sub="google-sub-timing-only",
+                email_verified=True,
+                is_active=True,
+            )
+        )
+        session.commit()
+
+    verify_calls.clear()
+    passwordless_res = client.post(
+        "/api/v1/auth/login",
+        json={"email": "google-only-timing@example.com", "password": "SomePassword123"},
+    )
+    assert passwordless_res.status_code == 401
+    assert passwordless_res.json()["detail"] == "Invalid email or password"
+    assert len(verify_calls) == 1
+    assert verify_calls[0][1].startswith("pbkdf2_sha256$")

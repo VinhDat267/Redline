@@ -8,14 +8,13 @@ from datetime import datetime, timezone
 from docx import Document
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.shared import Inches, Pt, RGBColor
+from docx.shared import Pt, RGBColor
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models import (
     ChangeItem,
     ChangeItemRequirementLink,
-    CompareRun,
     Requirement,
     RequirementTestCaseMapping,
     ReviewComment,
@@ -61,7 +60,8 @@ def _add_table_row(table, cells: list[str]):
     for i, value in enumerate(cells):
         row.cells[i].text = sanitize_xml_text(str(value)) if value else ""
         for paragraph in row.cells[i].paragraphs:
-            paragraph.style.font.size = Pt(9)
+            for run in paragraph.runs:
+                run.font.size = Pt(9)
     return row
 
 
@@ -85,7 +85,7 @@ def generate_compare_run_docx(
     # Load data.
     compare_detail = get_compare_run_detail(session, compare_run_id)
 
-    change_items = (
+    change_items = sorted(
         session.scalars(
             select(ChangeItem)
             .where(ChangeItem.compare_run_id == compare_run_id)
@@ -100,7 +100,8 @@ def generate_compare_run_docx(
             )
             .order_by(ChangeItem.id)
         )
-        .all()
+        .all(),
+        key=lambda item: item.id,
     )
 
     summary = compare_detail["summary"]
@@ -264,11 +265,11 @@ def generate_compare_run_docx(
     # 5. Traceability Matrix.
     all_links = []
     for item in change_items:
-        for req_link in item.requirement_links:
+        for req_link in sorted(item.requirement_links, key=lambda link: link.id):
             req = req_link.requirement
             tests = [
                 f"{m.test_case.test_case_code}: {m.test_case.title}"
-                for m in req.test_case_mappings
+                for m in sorted(req.test_case_mappings, key=lambda mapping: mapping.id)
             ]
             all_links.append({
                 "section": item.section_title or item.surface_key or "-",
@@ -313,7 +314,7 @@ def generate_compare_run_docx(
         for item in items_with_comments:
             section = sanitize_xml_text(item.section_title or item.surface_key) or f"Change #{item.id}"
             doc.add_heading(section, level=3)
-            for comment in item.review_comments:
+            for comment in sorted(item.review_comments, key=lambda review_comment: review_comment.id):
                 author = sanitize_xml_text(
                     comment.author.display_name if comment.author else f"User {comment.author_user_id}"
                 )

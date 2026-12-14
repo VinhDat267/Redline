@@ -102,3 +102,16 @@ def test_compose_backend_service_runs_alembic_before_gunicorn():
     assert "alembic upgrade head" in backend_section
     assert "gunicorn" in backend_section
     assert backend_section.index("alembic upgrade head") < backend_section.index("gunicorn")
+
+
+def test_backend_dockerfile_runs_as_non_root_and_does_not_reinstall_gunicorn():
+    dockerfile = (BACKEND_ROOT / "Dockerfile").read_text(encoding="utf-8")
+
+    assert "useradd" in dockerfile
+    assert "--uid 10001" in dockerfile
+    assert "chown" in dockerfile
+    assert "/app" in dockerfile
+    user_lines = [line.strip() for line in dockerfile.splitlines() if line.strip().startswith("USER ")]
+    assert len(user_lines) == 1
+    assert user_lines[0] != "USER root"
+    assert "pip install --no-cache-dir gunicorn" not in dockerfile

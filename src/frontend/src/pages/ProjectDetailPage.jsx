@@ -1498,8 +1498,15 @@ export function ProjectDetailPage() {
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
-                          <span className="px-2.5 py-0.5 bg-[#FFF8E6] border border-[#F0B90B44] text-[11px] font-semibold text-[#B07D00] uppercase tracking-wider" style={{ borderRadius: "6px" }}>
-                            Pending
+                          <span
+                            className={
+                              inv.is_expired
+                                ? "px-2.5 py-0.5 bg-[#FDECEC] border border-[#F6465D33] text-[11px] font-semibold text-[#C62828] uppercase tracking-wider"
+                                : "px-2.5 py-0.5 bg-[#FFF8E6] border border-[#F0B90B44] text-[11px] font-semibold text-[#B07D00] uppercase tracking-wider"
+                            }
+                            style={{ borderRadius: "6px" }}
+                          >
+                            {inv.is_expired ? "Expired" : "Pending"}
                           </span>
                           {canManageMembers && (
                             <button

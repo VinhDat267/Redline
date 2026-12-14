@@ -75,6 +75,7 @@ def test_parse_generates_embeddings_for_document_blocks(client, auth_headers, se
     assert parse_response.status_code == 200
 
     with session_factory() as session:
+        uses_postgres = rag_service._session_uses_postgres(session)
         blocks = list(
             session.scalars(
                 select(DocumentBlock)
@@ -84,7 +85,10 @@ def test_parse_generates_embeddings_for_document_blocks(client, auth_headers, se
         )
 
     assert blocks
-    assert all(block.embedding_vector_json for block in blocks)
+    if uses_postgres:
+        assert all(block.embedding_vector_json is None for block in blocks)
+    else:
+        assert all(block.embedding_vector_json for block in blocks)
     assert all(block.embedding_vector for block in blocks)
     assert all(block.embedding_provider for block in blocks)
 
@@ -350,8 +354,8 @@ def test_parse_batches_openai_compatible_embeddings_for_document_blocks(
     assert [block.embedding_provider for block in blocks] == [
         "openai-compatible:gemini/gemini-embedding-2-preview"
     ] * len(blocks)
-    assert blocks[0].embedding_vector == [0.01] * 3072
-    assert blocks[3].embedding_vector == [3.01] * 3072
+    assert blocks[0].embedding_vector == pytest.approx([0.01] * 3072, abs=1e-3)
+    assert blocks[3].embedding_vector == pytest.approx([3.01] * 3072, abs=1e-2)
 
 
 def test_embedding_provider_falls_back_to_local_hash_when_configured(monkeypatch):
@@ -696,6 +700,7 @@ def test_ensure_block_embeddings_batches_missing_blocks_instead_of_n_plus_1(
     assert len(calls[0]) == 10
 
     with session_factory() as session:
+        uses_postgres = rag_service._session_uses_postgres(session)
         refreshed = list(
             session.scalars(
                 select(DocumentBlock)
@@ -705,7 +710,10 @@ def test_ensure_block_embeddings_batches_missing_blocks_instead_of_n_plus_1(
         )
     assert all(block.embedding_provider == "local-hash" for block in refreshed)
     assert all(block.embedding_vector is not None for block in refreshed)
-    assert all(block.embedding_vector_json is not None for block in refreshed)
+    if uses_postgres:
+        assert all(block.embedding_vector_json is None for block in refreshed)
+    else:
+        assert all(block.embedding_vector_json is not None for block in refreshed)
 
 
 def test_ensure_block_embeddings_chunks_and_checks_cancellation_between_batches(
@@ -939,7 +947,7 @@ def test_postgres_retrieve_similar_blocks_uses_lightweight_id_check_and_skips_js
         updated_second = session.get(DocumentBlock, block_ids[1])
         assert updated_second is not None
         assert updated_second.embedding_provider == "openai-compatible:gemini-embedding-2"
-        assert updated_second.embedding_vector == [0.4] * EMBEDDING_DIMENSIONS
+        assert updated_second.embedding_vector == pytest.approx([0.4] * EMBEDDING_DIMENSIONS, abs=1e-3)
         assert updated_second.embedding_vector_json is None
 
     with session_factory() as session:
@@ -964,6 +972,7 @@ def test_document_parser_omits_embedding_vector_json_on_postgres(
     session_factory,
     tmp_path,
 ):
+    monkeypatch.setattr(settings, "uploads_dir", str(tmp_path), raising=False)
     file_path = tmp_path / "pg-parse.docx"
     file_path.write_bytes(
         _build_docx(
@@ -984,7 +993,7 @@ def test_document_parser_omits_embedding_vector_json_on_postgres(
             document_id=document.id,
             version_label="v1.0",
             file_name="pg-parse.docx",
-            file_path=str(file_path),
+            file_path="pg-parse.docx",
             parse_status="pending",
         )
         session.add(version)

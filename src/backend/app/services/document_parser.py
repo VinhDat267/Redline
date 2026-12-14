@@ -33,7 +33,7 @@ from app.models.mixins import utcnow
 from app.services.document_parser_quality import (
     DocumentParseError,
     DocxArchiveSnapshot,
-    SAFE_XML_PARSER,
+    SAFE_XML_PARSER as SAFE_XML_PARSER,
     _analyze_docx_parser_quality_snapshot,
     _inspect_docx_archive,
     _validate_docx_archive,

@@ -66,6 +66,7 @@ const FRIENDLY_ERRORS = {
   "Project member not found": "The requested team member could not be found.",
   "User not found": "The specified user could not be found.",
   "Project invitation not found": "This invitation could not be found or has expired.",
+  "Invitation has expired": "This invitation has expired. Ask a project admin to send a new invite link.",
   "Mapping not found": "This mapping could not be found. It may have already been removed.",
   "AI batch job not found": "The requested AI job could not be found.",
   "Assignee user not found": "The specified assignee could not be found.",

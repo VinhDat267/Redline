@@ -21,6 +21,11 @@ from app.services import document_parser
 from app.services import document_pdf_parser
 
 
+@pytest.fixture(autouse=True)
+def _use_tmp_uploads_dir(monkeypatch, tmp_path: Path):
+    monkeypatch.setattr(settings, "uploads_dir", str(tmp_path), raising=False)
+
+
 def _save_docx(path: Path, paragraphs: list[tuple[str, str | None]]) -> None:
     document = DocxDocument()
     for text, style in paragraphs:
@@ -64,7 +69,7 @@ def _create_document_version(session_factory, file_path: Path) -> int:
             document=document,
             version_label="v1.0",
             file_name=file_path.name,
-            file_path=str(file_path),
+            file_path=file_path.relative_to(Path(settings.uploads_dir)).as_posix(),
             parse_status="pending",
         )
         session.add_all([project, document, version])
@@ -385,7 +390,7 @@ def test_pdf_quality_failure_keeps_previous_active_parse_run(
         first_active_parse_run_id = parsed_version.active_parse_run_id
         assert first_active_parse_run_id is not None
 
-        version.file_path = str(failure_file_path)
+        version.file_path = failure_file_path.relative_to(Path(settings.uploads_dir)).as_posix()
         version.file_name = failure_file_path.name
         session.add(version)
         session.commit()
@@ -470,7 +475,7 @@ def test_failed_reparse_keeps_previous_active_parse_run(session_factory, tmp_pat
         first_active_parse_run_id = parsed_version.active_parse_run_id
         assert first_active_parse_run_id is not None
 
-        version.file_path = str(failure_file_path)
+        version.file_path = failure_file_path.relative_to(Path(settings.uploads_dir)).as_posix()
         session.add(version)
         session.commit()
         session.refresh(version)
@@ -640,7 +645,7 @@ def test_quality_policy_failure_does_not_replace_active_parse_run(
         first_active_parse_run_id = parsed_version.active_parse_run_id
         assert first_active_parse_run_id is not None
 
-        version.file_path = str(failure_file_path)
+        version.file_path = failure_file_path.relative_to(Path(settings.uploads_dir)).as_posix()
         session.add(version)
         session.commit()
         session.refresh(version)

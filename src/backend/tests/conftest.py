@@ -1,5 +1,7 @@
+import os
 import time
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -13,6 +15,46 @@ from app.core.vector_config import EMBEDDING_DIMENSIONS
 from app.core.security import build_demo_password_hash, create_access_token
 from app.main import create_app
 from app.models import Base, ProjectMember, User
+
+
+TEST_DATABASE_URL_ENV = "REDLINE_TEST_DATABASE_URL"
+
+_SQLITE_ONLY_MODULES: dict[str, str] = {
+    "test_alembic_parser_migration.py": (
+        "Skipped on Postgres: tests SQLite Alembic upgrade/downgrade and offline SQL snapshots directly"
+    ),
+    "test_database_settings.py": (
+        "Skipped on Postgres: tests local default Settings and SQLite/Postgres configuration parsing directly"
+    ),
+    "test_schema_baseline.py": (
+        "Skipped on Postgres: tests SQLite PRAGMA foreign_keys and SQLite schema baseline behavior"
+    ),
+    "test_rag_maintenance.py": (
+        "Skipped on Postgres: tests SQLite JSON embedding fallback maintenance behavior"
+    ),
+}
+
+_SQLITE_ONLY_TESTS: dict[tuple[str, str], str] = {
+    (
+        "test_requirements_api.py",
+        "test_is_unique_constraint_violation_supports_postgres_and_sqlite_errors",
+    ): "Skipped on Postgres: unit test targets SQLite IntegrityError string matching",
+}
+
+
+def get_test_database_url() -> str | None:
+    raw = os.environ.get(TEST_DATABASE_URL_ENV, "").strip()
+    return raw or None
+
+
+def pytest_collection_modifyitems(config, items):
+    if not get_test_database_url():
+        return
+    for item in items:
+        filename = Path(str(item.path)).name
+        reason = _SQLITE_ONLY_MODULES.get(filename) or _SQLITE_ONLY_TESTS.get((filename, item.originalname))
+        if reason is not None:
+            item.add_marker(pytest.mark.skip(reason=reason))
 
 
 class _PinnedRateLimitClock:
@@ -56,8 +98,63 @@ def default_test_rag_embeddings(monkeypatch):
     monkeypatch.setattr(settings, "contract_chat_llm_enabled", False)
 
 
+@pytest.fixture(scope="session")
+def _postgres_admin_engine():
+    test_db_url = get_test_database_url()
+    if not test_db_url:
+        yield None
+        return
+
+    admin_engine = create_engine(test_db_url, pool_pre_ping=True)
+    with admin_engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+        conn.exec_driver_sql("CREATE EXTENSION IF NOT EXISTS vector")
+    try:
+        yield admin_engine
+    finally:
+        admin_engine.dispose()
+
+
+def _create_postgres_test_session_factory(test_db_url: str, admin_engine):
+    schema_name = f"test_{uuid4().hex}"
+    with admin_engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+        conn.exec_driver_sql(f'CREATE SCHEMA "{schema_name}"')
+
+    engine = create_engine(
+        test_db_url,
+        connect_args={"options": f"-c search_path={schema_name},public"},
+        pool_pre_ping=True,
+    )
+    TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    try:
+        Base.metadata.create_all(bind=engine)
+    except Exception:
+        engine.dispose()
+        with admin_engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+            conn.exec_driver_sql(f'DROP SCHEMA IF EXISTS "{schema_name}" CASCADE')
+        raise
+
+    def cleanup() -> None:
+        engine.dispose()
+        with admin_engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+            conn.exec_driver_sql(f'DROP SCHEMA IF EXISTS "{schema_name}" CASCADE')
+
+    return TestingSessionLocal, cleanup
+
+
 @pytest.fixture()
-def session_factory(tmp_path: Path):
+def session_factory(tmp_path: Path, _postgres_admin_engine):
+    test_db_url = get_test_database_url()
+    if test_db_url:
+        TestingSessionLocal, cleanup = _create_postgres_test_session_factory(
+            test_db_url,
+            _postgres_admin_engine,
+        )
+        try:
+            yield TestingSessionLocal
+        finally:
+            cleanup()
+        return
+
     database_file = tmp_path / "redline-test.db"
     engine = enable_sqlite_foreign_keys(
         create_engine(

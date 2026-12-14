@@ -1,5 +1,3 @@
-import json
-
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
@@ -9,8 +7,6 @@ from app.models import (
     ChangeItemRequirementLink,
     Requirement,
     RequirementTestCaseMapping,
-    User,
-    ReviewComment,
 )
 from app.services import compare as compare_service
 from app.services.compare import get_compare_run_detail

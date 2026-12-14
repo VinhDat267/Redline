@@ -686,8 +686,6 @@ def test_list_document_compare_run_details_query_count_is_constant(
     from app.models import (
         AIBatchJob,
         ChangeItemRequirementLink,
-        Document,
-        DocumentVersion,
         Requirement,
     )
 

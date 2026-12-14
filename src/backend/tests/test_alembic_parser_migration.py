@@ -505,7 +505,7 @@ def test_project_role_migration_maps_legacy_roles_and_constrains_values(tmp_path
                 )
             )
 
-        command.upgrade(alembic_config, "head")
+        command.upgrade(alembic_config, "m7n8o9p0q1r2")
 
         with engine.connect() as conn:
             member_roles = conn.execute(
@@ -556,5 +556,84 @@ def test_project_role_migration_maps_legacy_roles_and_constrains_values(tmp_path
         assert "UPDATE project_members SET role = 'editor'" in upgrade_sql
         assert "ALTER TABLE project_members ALTER COLUMN role SET NOT NULL" in upgrade_sql
         assert "CONSTRAINT ck_project_invitations_role CHECK" in upgrade_sql
+    finally:
+        settings.database_url = original_database_url
+
+
+def test_project_invitation_expires_at_migration_backfills_and_enforces_not_null(tmp_path: Path):
+    from datetime import UTC, datetime, timedelta
+
+    database_file = tmp_path / "alembic-inv-expiry.db"
+    database_url = f"sqlite:///{database_file.as_posix()}"
+    alembic_config = Config(str(BACKEND_ROOT / "alembic.ini"))
+    original_database_url = settings.database_url
+
+    try:
+        settings.database_url = database_url
+        command.upgrade(alembic_config, "m7n8o9p0q1r2")
+
+        engine = create_engine(database_url, connect_args={"check_same_thread": False})
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO projects (id, name, created_at, updated_at) "
+                    "VALUES (1, 'Expiry Migration', '2026-01-01 00:00:00', '2026-01-01 00:00:00')"
+                )
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO project_invitations (project_id, email, role, status, created_at, updated_at) VALUES "
+                    "(1, 'pending@example.com', 'viewer', 'pending', '2026-01-01 00:00:00', '2026-01-01 00:00:00'), "
+                    "(1, 'accepted@example.com', 'editor', 'accepted', '2026-01-01 00:00:00', '2026-01-01 00:00:00')"
+                )
+            )
+
+        before_upgrade = datetime.now(UTC)
+        command.upgrade(alembic_config, "head")
+        after_upgrade = datetime.now(UTC)
+
+        inspector = inspect(engine)
+        expires_col = next(c for c in inspector.get_columns("project_invitations") if c["name"] == "expires_at")
+        assert expires_col["nullable"] is False
+
+        with engine.connect() as conn:
+            rows = dict(
+                conn.execute(
+                    text("SELECT email, expires_at FROM project_invitations")
+                ).fetchall()
+            )
+            pending_exp = datetime.fromisoformat(rows["pending@example.com"]).replace(tzinfo=UTC)
+            accepted_exp = datetime.fromisoformat(rows["accepted@example.com"]).replace(tzinfo=UTC)
+            assert before_upgrade + timedelta(days=7) - timedelta(minutes=1) <= pending_exp <= after_upgrade + timedelta(days=7) + timedelta(minutes=1)
+            assert accepted_exp == datetime(2026, 1, 8, 0, 0, 0, tzinfo=UTC)
+
+            try:
+                conn.execute(
+                    text(
+                        "INSERT INTO project_invitations (project_id, email, role, status, created_at, updated_at, expires_at) "
+                        "VALUES (1, 'null-exp@example.com', 'viewer', 'pending', '2026-01-01', '2026-01-01', NULL)"
+                    )
+                )
+            except Exception as error:
+                assert "NOT NULL constraint failed" in str(error)
+            else:
+                raise AssertionError("expires_at NOT NULL constraint did not reject NULL")
+
+        command.downgrade(alembic_config, "m7n8o9p0q1r2")
+        inspector = inspect(engine)
+        assert "expires_at" not in {c["name"] for c in inspector.get_columns("project_invitations")}
+
+        command.upgrade(alembic_config, "head")
+        engine.dispose()
+
+        pg_sql = StringIO()
+        pg_config = Config(str(BACKEND_ROOT / "alembic.ini"))
+        pg_config.output_buffer = pg_sql
+        settings.database_url = "postgresql+psycopg://redline:secret@127.0.0.1:5432/redline"
+        command.upgrade(pg_config, "m7n8o9p0q1r2:head", sql=True)
+        upgrade_sql = pg_sql.getvalue()
+        assert "ADD COLUMN expires_at TIMESTAMP WITH TIME ZONE" in upgrade_sql
+        assert "INTERVAL '7 days'" in upgrade_sql
+        assert "ALTER TABLE project_invitations ALTER COLUMN expires_at SET NOT NULL" in upgrade_sql
     finally:
         settings.database_url = original_database_url

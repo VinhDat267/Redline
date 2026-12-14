@@ -11,6 +11,8 @@ const NOT_FOUND_MESSAGE =
   "This invitation is no longer valid. It may have been accepted, declined or revoked, the link may have been " +
   "replaced by a newer one, or it was sent to a different email address than the one you are signed in with. " +
   "Ask a project admin for a new invite link.";
+const EXPIRED_MESSAGE =
+  "This invitation has expired. Ask a project admin to send a new invite link.";
 
 const primaryBtnCls =
   "inline-flex items-center justify-center rounded-md bg-[#F0B90B] hover:bg-[#FFD000] text-[#1E2026] font-medium " +
@@ -34,6 +36,9 @@ export function InvitationAcceptPage() {
   function describeError(requestError) {
     if (requestError instanceof ApiError && requestError.status === 404) {
       return NOT_FOUND_MESSAGE;
+    }
+    if (requestError instanceof ApiError && requestError.status === 410) {
+      return requestError.message || EXPIRED_MESSAGE;
     }
     return requestError instanceof Error && requestError.message
       ? requestError.message

@@ -479,3 +479,78 @@ def test_pdf_parser_truncates_section_title_to_255_chars(monkeypatch, tmp_path: 
     assert len(blocks[0].normalized_content) > 255
     assert blocks[0].section_title == blocks[0].normalized_content[:255]
     assert blocks[1].section_title == blocks[0].normalized_content[:255]
+
+
+def test_run_ocr_for_page_passes_tessdata_dir_via_config_without_mutating_os_environ(
+    monkeypatch,
+    tmp_path: Path,
+):
+    import os
+    from app.core.config import Settings
+
+    file_path = tmp_path / "tessdata-config.pdf"
+    _write_blank_pdf(file_path)
+
+    captured_kwargs: dict[str, object] = {}
+
+    def fake_image_to_data(image, **kwargs):
+        captured_kwargs.update(kwargs)
+        return {"text": ["Agreement"], "conf": ["95"]}
+
+    monkeypatch.setattr(document_pdf_parser.pytesseract, "image_to_data", fake_image_to_data)
+    monkeypatch.delenv("TESSDATA_PREFIX", raising=False)
+
+    custom_settings = Settings(_env_file=None, tessdata_prefix="/opt/custom tessdata/share")
+    doc = fitz.open(file_path)
+    try:
+        document_pdf_parser.run_ocr_for_page(doc[0], 0, custom_settings)
+    finally:
+        doc.close()
+
+    assert "TESSDATA_PREFIX" not in os.environ
+    config_arg = str(captured_kwargs.get("config") or "")
+    assert "--tessdata-dir" in config_arg
+    assert "/opt/custom tessdata/share" in config_arg
+
+
+def test_build_tesseract_config_survives_pytesseract_shlex_split_for_paths_with_spaces(tmp_path: Path):
+    import shlex
+    import sys
+    from app.core.config import Settings
+
+    tessdata_dir = tmp_path / "custom tessdata dir"
+    tessdata_dir.mkdir()
+    custom_settings = Settings(_env_file=None, tessdata_prefix=str(tessdata_dir))
+
+    config_arg = document_pdf_parser._build_tesseract_config(custom_settings)
+    tokens = shlex.split(config_arg, posix=(sys.platform != "win32"))
+
+    assert len(tokens) == 2
+    assert tokens[0] == "--tessdata-dir"
+    assert not tokens[1].startswith('"') and not tokens[1].endswith('"')
+    assert Path(tokens[1]).resolve() == tessdata_dir.resolve()
+
+
+def test_encrypted_pdf_closes_document_even_if_page_count_raises(monkeypatch, tmp_path: Path):
+    file_path = tmp_path / "encrypted-guard.pdf"
+    _write_encrypted_pdf(file_path)
+
+    closed = False
+
+    class FakeEncryptedDoc:
+        is_encrypted = True
+
+        @property
+        def page_count(self):
+            raise RuntimeError("page_count unavailable on encrypted document")
+
+        def close(self):
+            nonlocal closed
+            closed = True
+
+    monkeypatch.setattr(document_pdf_parser.fitz, "open", lambda _path: FakeEncryptedDoc())
+
+    with pytest.raises(ValueError, match="password-protected"):
+        document_pdf_parser.build_pdf_document_draft(file_path)
+
+    assert closed is True

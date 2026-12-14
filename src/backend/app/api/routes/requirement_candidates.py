@@ -58,6 +58,7 @@ def accept_requirement_candidate(
         candidate.document_version_id,
         current_user.id,
         minimum_role=project_access_service.PROJECT_ROLE_EDITOR,
+        not_found_detail="Requirement candidate not found",
     )
     candidate = candidate_service.accept_requirement_candidate(database, candidate)
     return {"data": RequirementCandidateRead.model_validate(candidate).model_dump(mode="json")}
@@ -76,6 +77,7 @@ def reject_requirement_candidate(
         candidate.document_version_id,
         current_user.id,
         minimum_role=project_access_service.PROJECT_ROLE_EDITOR,
+        not_found_detail="Requirement candidate not found",
     )
     candidate = candidate_service.reject_requirement_candidate(
         database,

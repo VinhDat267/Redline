@@ -8,7 +8,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.security import create_access_token, generate_csrf_token, hash_password, verify_password
+from app.core.security import (
+    PBKDF2_ITERATIONS,
+    create_access_token,
+    generate_csrf_token,
+    hash_password,
+    verify_password,
+)
 from app.models import ProjectInvitation, User
 from app.schemas.auth import (
     AuthGoogleRequest,
@@ -22,6 +28,12 @@ from app.services import project_invitations as project_invitation_service
 
 
 logger = logging.getLogger(__name__)
+# Fixed dummy PBKDF2-SHA256 hash using the same iteration count as real hashes,
+# so unknown-email and passwordless logins spend comparable CPU time.
+_DUMMY_PASSWORD_HASH = (
+    f"pbkdf2_sha256${PBKDF2_ITERATIONS}$00000000000000000000000000000000$"
+    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+)
 
 
 @dataclass(frozen=True)
@@ -67,7 +79,10 @@ def register_user(session: Session, payload: AuthRegisterRequest) -> User:
 
 def authenticate_user(session: Session, payload: AuthLoginRequest) -> User:
     user = get_user_by_email(session, payload.email)
-    if user is None or not user.password_hash or not verify_password(payload.password, user.password_hash):
+    has_stored_password = bool(user is not None and user.password_hash)
+    password_hash = user.password_hash if has_stored_password else _DUMMY_PASSWORD_HASH
+    password_valid = verify_password(payload.password, password_hash)
+    if not has_stored_password or not password_valid:
         logger.warning(
             "Auth event: login_failed method=password email_hash=%s reason=invalid_credentials",
             _email_log_hash(payload.email),
@@ -318,6 +333,9 @@ def _get_actionable_invitation_for_user_or_404(
         provided_hash = project_invitation_service.hash_invite_token(normalized_token)
         if not hmac.compare_digest(provided_hash, invitation.invite_token_hash):
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project invitation not found")
+
+    if invitation.is_expired:
+        raise HTTPException(status_code=status.HTTP_410_GONE, detail="Invitation has expired")
 
     return invitation
 

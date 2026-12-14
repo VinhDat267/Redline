@@ -17,6 +17,8 @@ class ProjectInvitationRead(ReadModel):
     created_at: datetime
     updated_at: datetime
     accepted_at: datetime | None = None
+    expires_at: datetime
+    is_expired: bool
 
 
 class ProjectInvitationLinkRead(BaseModel):

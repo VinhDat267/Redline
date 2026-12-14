@@ -227,7 +227,7 @@ def _add_change_section(
         cl_run.font.size = Pt(10)
         cl_run.font.color.rgb = _GREY
 
-        for comment in item.review_comments:
+        for comment in sorted(item.review_comments, key=lambda review_comment: review_comment.id):
             author = sanitize_xml_text(
                 comment.author.display_name if comment.author else f"User {comment.author_user_id}"
             )
@@ -291,7 +291,7 @@ def generate_review_report(
     _add_metadata_line(doc, "Generated", datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"))
 
     # Statistics
-    items: list[ChangeItem] = list(
+    items: list[ChangeItem] = sorted(
         session.scalars(
             select(ChangeItem)
             .where(ChangeItem.compare_run_id == hydrated_run.id)
@@ -300,7 +300,8 @@ def generate_review_report(
                 selectinload(ChangeItem.review_comments).selectinload(ReviewComment.author),
             )
             .order_by(ChangeItem.id)
-        )
+        ),
+        key=lambda item: item.id,
     )
     total = len(items)
     resolved_count = sum(1 for i in items if i.review_status == "resolved")

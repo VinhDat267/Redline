@@ -50,6 +50,7 @@ class Settings(BaseSettings):
     document_upload_max_bytes: int = 25 * 1024 * 1024
     auth_secret: str = DEFAULT_AUTH_SECRET
     access_token_expire_minutes: int = 720
+    invitation_ttl_days: int = 7
     google_client_id: str | None = None
     auth_cookie_secure: bool | None = None
     auth_cookie_samesite: str = "lax"
@@ -191,6 +192,8 @@ class Settings(BaseSettings):
                 raise ValueError(f"{bound_name} must be greater than 0")
         if self.trusted_proxy_hops < 0:
             raise ValueError("REDLINE_TRUSTED_PROXY_HOPS must be 0 or greater")
+        if self.invitation_ttl_days <= 0:
+            raise ValueError("REDLINE_INVITATION_TTL_DAYS must be greater than 0")
         if not math.isfinite(self.ai_interactive_timeout_seconds) or self.ai_interactive_timeout_seconds <= 0:
             raise ValueError("REDLINE_AI_INTERACTIVE_TIMEOUT_SECONDS must be greater than 0")
         if self.ai_interactive_max_retries < 1:

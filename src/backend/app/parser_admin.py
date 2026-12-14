@@ -11,6 +11,7 @@ from app.core.config import Settings, settings
 
 
 CommandRunner = Callable[..., subprocess.CompletedProcess[str]]
+OCR_HEALTH_COMMAND_TIMEOUT_SECONDS = 10
 
 
 def collect_pdf_ocr_health(
@@ -29,6 +30,7 @@ def collect_pdf_ocr_health(
             text=True,
             check=False,
             env=tesseract_env,
+            timeout=OCR_HEALTH_COMMAND_TIMEOUT_SECONDS,
         )
         languages_result = command_runner(
             [executable, "--list-langs"],
@@ -36,8 +38,9 @@ def collect_pdf_ocr_health(
             text=True,
             check=False,
             env=tesseract_env,
+            timeout=OCR_HEALTH_COMMAND_TIMEOUT_SECONDS,
         )
-    except OSError as exc:
+    except (OSError, subprocess.TimeoutExpired) as exc:
         return {
             "healthy": False,
             "executable": executable,

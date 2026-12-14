@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import math
-import os
 import re
+import shlex
+import sys
 from collections import Counter
 from dataclasses import dataclass, field
 from io import BytesIO
@@ -214,10 +215,12 @@ def build_pdf_document_draft(
     extraction_modes_by_page: dict[int, str] = {}
     ocr_attempted_pages = 0
 
+    page_count = 0
     try:
         if pdf_document.is_encrypted:
             raise ValueError("PDF is password-protected and cannot be parsed.")
-        if pdf_document.page_count > parser_settings.pdf_max_pages:
+        page_count = pdf_document.page_count
+        if page_count > parser_settings.pdf_max_pages:
             raise _PdfResourceLimitError(
                 f"PDF exceeds maximum supported page count ({parser_settings.pdf_max_pages} pages)."
             )
@@ -334,7 +337,6 @@ def build_pdf_document_draft(
                 )
             )
     finally:
-        page_count = pdf_document.page_count
         pdf_document.close()
 
     table_like_pages = [page.page_number for page in pages if _has_material_table_like_text(page.text)]
@@ -424,6 +426,37 @@ def build_pdf_document_draft(
     )
 
 
+def _windows_short_path(path_str: str) -> str:
+    if sys.platform != "win32":
+        return path_str
+    try:
+        import ctypes
+
+        length = ctypes.windll.kernel32.GetShortPathNameW(path_str, None, 0)
+        if length <= 0:
+            return path_str
+        buffer = ctypes.create_unicode_buffer(length)
+        written = ctypes.windll.kernel32.GetShortPathNameW(path_str, buffer, length)
+        if 0 < written < length and buffer.value:
+            return buffer.value
+    except Exception:
+        pass
+    return path_str
+
+
+def _build_tesseract_config(parser_settings: Settings) -> str:
+    tessdata_prefix = (parser_settings.tessdata_prefix or "").strip()
+    if not tessdata_prefix:
+        return ""
+    if sys.platform == "win32":
+        resolved_prefix = _windows_short_path(tessdata_prefix)
+        if any(ch.isspace() for ch in resolved_prefix):
+            escaped = resolved_prefix.replace('"', '\\"')
+            return f'--tessdata-dir "{escaped}"'
+        return f"--tessdata-dir {resolved_prefix}"
+    return f"--tessdata-dir {shlex.quote(tessdata_prefix)}"
+
+
 def run_ocr_for_page(
     page,
     page_index: int,
@@ -431,8 +464,7 @@ def run_ocr_for_page(
 ) -> OcrPageResult:
     if parser_settings.tesseract_cmd:
         pytesseract.pytesseract.tesseract_cmd = parser_settings.tesseract_cmd
-    if parser_settings.tessdata_prefix:
-        os.environ["TESSDATA_PREFIX"] = parser_settings.tessdata_prefix
+    tesseract_config = _build_tesseract_config(parser_settings)
 
     dpi = parser_settings.pdf_ocr_dpi
     zoom = dpi / 72
@@ -442,6 +474,7 @@ def run_ocr_for_page(
         data = pytesseract.image_to_data(
             image,
             lang=parser_settings.pdf_ocr_languages,
+            config=tesseract_config,
             output_type=pytesseract.Output.DICT,
             timeout=parser_settings.pdf_ocr_page_timeout_seconds,
         )

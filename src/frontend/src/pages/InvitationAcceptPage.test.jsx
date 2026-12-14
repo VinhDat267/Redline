@@ -96,6 +96,23 @@ describe("InvitationAcceptPage", () => {
     expect(screen.getByRole("button", { name: /accept invitation/i })).not.toBeDisabled();
   });
 
+  test("shows friendly expiry message when invitation returns 410 Gone", async () => {
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/auth/project-invitations/41/accept") && init.method === "POST") {
+        return Promise.resolve(jsonResponse({ detail: "Invitation has expired" }, 410));
+      }
+      return Promise.resolve(jsonResponse({ data: [] }));
+    });
+
+    renderInvitationPage(`/invitations/${encodeId(41)}#token=expired-token`);
+    fireEvent.click(screen.getByRole("button", { name: /accept invitation/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This invitation has expired. Ask a project admin to send a new invite link."
+    );
+  });
+
   test("declines with the token and confirms the result", async () => {
     fetch.mockImplementation((input, init = {}) => {
       const url = String(input);
