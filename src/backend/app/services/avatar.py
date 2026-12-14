@@ -13,8 +13,9 @@ from app.services.upload_storage import delete_stored_upload, store_bytes
 
 AVATAR_SIZE = (256, 256)
 AVATAR_MAX_BYTES = 5 * 1024 * 1024  # 5 MB
-AVATAR_MAX_PIXELS = 4096 * 4096
+AVATAR_MAX_PIXELS = 2048 * 2048
 ALLOWED_CONTENT_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
+ALLOWED_IMAGE_FORMATS = ["JPEG", "PNG", "WEBP", "GIF"]
 ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 
 
@@ -47,7 +48,7 @@ def _validate_avatar_file(file: UploadFile) -> bytes:
 def _process_image(raw: bytes) -> bytes:
     """Resize to square, convert to WebP."""
     try:
-        with Image.open(BytesIO(raw)) as source:
+        with Image.open(BytesIO(raw), formats=ALLOWED_IMAGE_FORMATS) as source:
             width, height = source.size
             if width <= 0 or height <= 0:
                 raise ValueError("Image dimensions must be positive")

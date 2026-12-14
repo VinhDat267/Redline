@@ -234,6 +234,90 @@ class TestAvatarUpload:
         avatar_key = f"avatars/{avatar_url.removeprefix('/uploads/avatars/')}"
         assert avatar_key in {key for _bucket, key in fake_client.objects}
 
+    def test_upload_rejects_disallowed_image_format_disguised_as_png(self, client, auth_headers):
+        bmp_image = _make_test_image(64, 64, fmt="BMP")
+        response = client.post(
+            "/api/v1/auth/me/avatar",
+            headers=auth_headers,
+            files={"file": ("avatar.png", bmp_image, "image/png")},
+        )
+        assert response.status_code == 422
+        assert response.json()["detail"] == "Invalid image file."
+
+    def test_upload_rejects_image_exceeding_2048_by_2048_pixels(self, client, auth_headers):
+        oversized = _make_test_image(2500, 2500, fmt="PNG")
+        response = client.post(
+            "/api/v1/auth/me/avatar",
+            headers=auth_headers,
+            files={"file": ("oversized.png", oversized, "image/png")},
+        )
+        assert response.status_code == 413
+        assert response.json()["detail"] == "Avatar image dimensions are too large."
+
+
+class TestAvatarServing:
+    """GET /uploads/avatars/{path}"""
+
+    def test_local_avatar_requires_auth_and_sets_security_headers(self, client, tmp_path, monkeypatch):
+        monkeypatch.setattr(settings, "uploads_dir", str(tmp_path), raising=False)
+        register_res = client.post(
+            "/api/v1/auth/register",
+            json={"email": "avatar-serve@example.com", "display_name": "Avatar Serve", "password": "Password123"},
+        )
+        assert register_res.status_code == 201
+        csrf_token = register_res.json()["data"]["csrf_token"]
+
+        upload_res = client.post(
+            "/api/v1/auth/me/avatar",
+            headers={"X-CSRF-Token": csrf_token},
+            files={"file": ("avatar.png", _make_test_image(), "image/png")},
+        )
+        assert upload_res.status_code == 200
+        avatar_url = upload_res.json()["data"]["avatar_url"]
+
+        # With session cookie -> 200 + security headers
+        authed_res = client.get(avatar_url)
+        assert authed_res.status_code == 200
+        assert authed_res.headers["content-type"].startswith("image/webp")
+        assert authed_res.headers["x-content-type-options"] == "nosniff"
+        assert authed_res.headers["content-security-policy"] == "default-src 'none'"
+        assert authed_res.headers["cache-control"] == "private"
+
+        # Without cookie -> 401
+        client.cookies.clear()
+        unauthed_res = client.get(avatar_url)
+        assert unauthed_res.status_code == 401
+
+    def test_object_storage_avatar_requires_auth_and_sets_security_headers(self, client, monkeypatch):
+        _enable_fake_object_storage(monkeypatch)
+        monkeypatch.setattr(settings, "object_storage_public_base_url", None, raising=False)
+
+        register_res = client.post(
+            "/api/v1/auth/register",
+            json={"email": "avatar-obj@example.com", "display_name": "Avatar Obj", "password": "Password123"},
+        )
+        assert register_res.status_code == 201
+        csrf_token = register_res.json()["data"]["csrf_token"]
+
+        upload_res = client.post(
+            "/api/v1/auth/me/avatar",
+            headers={"X-CSRF-Token": csrf_token},
+            files={"file": ("avatar.png", _make_test_image(), "image/png")},
+        )
+        assert upload_res.status_code == 200
+        avatar_url = upload_res.json()["data"]["avatar_url"]
+
+        authed_res = client.get(avatar_url)
+        assert authed_res.status_code == 200
+        assert authed_res.headers["content-type"].startswith("image/webp")
+        assert authed_res.headers["x-content-type-options"] == "nosniff"
+        assert authed_res.headers["content-security-policy"] == "default-src 'none'"
+        assert authed_res.headers["cache-control"] == "private"
+
+        client.cookies.clear()
+        unauthed_res = client.get(avatar_url)
+        assert unauthed_res.status_code == 401
+
 
 class TestAvatarDelete:
     """DELETE /api/v1/auth/me/avatar"""

@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from functools import lru_cache
 from io import BytesIO
 import logging
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from tempfile import NamedTemporaryFile
 from typing import Iterator
 from urllib.parse import quote
@@ -128,10 +129,15 @@ def open_stored_upload_as_path(stored_path: str, *, suffix: str | None = None) -
 
     normalized_path = normalize_stored_upload_path(stored_path)
     suffix = suffix if suffix is not None else Path(normalized_path).suffix
-    response = _build_object_storage_client().get_object(
-        Bucket=_object_storage_bucket(),
-        Key=normalized_path,
-    )
+    try:
+        response = _build_object_storage_client().get_object(
+            Bucket=_object_storage_bucket(),
+            Key=normalized_path,
+        )
+    except Exception as exc:
+        if _is_object_not_found_error(exc):
+            raise FileNotFoundError(f"Stored upload not found: {normalized_path}") from exc
+        raise
     body = response["Body"]
     payload = body.read()
     temporary_path: Path | None = None
@@ -148,10 +154,15 @@ def open_stored_upload_as_path(stored_path: str, *, suffix: str | None = None) -
 def read_stored_upload_bytes(stored_path: str) -> bytes:
     if uses_object_storage():
         normalized_path = normalize_stored_upload_path(stored_path)
-        response = _build_object_storage_client().get_object(
-            Bucket=_object_storage_bucket(),
-            Key=normalized_path,
-        )
+        try:
+            response = _build_object_storage_client().get_object(
+                Bucket=_object_storage_bucket(),
+                Key=normalized_path,
+            )
+        except Exception as exc:
+            if _is_object_not_found_error(exc):
+                raise FileNotFoundError(f"Stored upload not found: {normalized_path}") from exc
+            raise
         return response["Body"].read()
     return resolve_stored_upload_path(stored_path).read_bytes()
 
@@ -165,18 +176,36 @@ def public_url_for_stored_upload(stored_path: str) -> str | None:
 
 
 def resolve_stored_upload_path(stored_path: str) -> Path:
-    file_path = Path(stored_path)
-    if file_path.is_absolute():
-        return file_path
+    if not stored_path or not stored_path.strip():
+        raise ValueError("stored upload path cannot be empty")
+    if (
+        stored_path.startswith(("/", "\\"))
+        or Path(stored_path).is_absolute()
+        or PurePosixPath(stored_path).is_absolute()
+        or PureWindowsPath(stored_path).is_absolute()
+    ):
+        raise ValueError("stored upload path must be relative")
 
-    uploads_candidate = uploads_root() / file_path
+    normalized = stored_path.replace("\\", "/")
+    parts = normalized.split("/")
+    if any(part in {"", ".", ".."} for part in parts):
+        raise ValueError("stored upload path cannot contain traversal segments")
+
+    root = uploads_root().resolve()
+    file_path = Path(*parts)
+    uploads_candidate = (root / file_path).resolve()
+    if not uploads_candidate.is_relative_to(root) or uploads_candidate == root:
+        raise ValueError("stored upload path escapes uploads root")
+
     if uploads_candidate.exists():
         return uploads_candidate
 
     # Backward compatibility for rows written before file_path was stored
-    # relative to REDLINE_UPLOADS_DIR.
-    if file_path.parts and file_path.parts[0] == "uploads":
-        return BACKEND_ROOT / file_path
+    # relative to REDLINE_UPLOADS_DIR (only when it resolves inside uploads_root).
+    if parts[0] == "uploads" and len(parts) > 1:
+        legacy_candidate = (BACKEND_ROOT / file_path).resolve()
+        if legacy_candidate.is_relative_to(root) and legacy_candidate != root:
+            return legacy_candidate
 
     return uploads_candidate
 
@@ -300,7 +329,28 @@ def _object_storage_bucket() -> str:
     return settings.object_storage_bucket
 
 
-def _build_object_storage_client():
+def _is_object_not_found_error(exc: Exception) -> bool:
+    response = getattr(exc, "response", None)
+    if not isinstance(response, dict):
+        return False
+    error = response.get("Error")
+    if isinstance(error, dict):
+        code = str(error.get("Code") or "").strip()
+        if code in {"NoSuchKey", "404", "NotFound"}:
+            return True
+    metadata = response.get("ResponseMetadata")
+    if isinstance(metadata, dict) and metadata.get("HTTPStatusCode") == 404:
+        return True
+    return False
+
+
+@lru_cache(maxsize=8)
+def _cached_object_storage_client(
+    endpoint_url: str | None,
+    access_key_id: str | None,
+    secret_access_key: str | None,
+    region_name: str | None,
+):
     try:
         import boto3
         from botocore.config import Config
@@ -309,9 +359,23 @@ def _build_object_storage_client():
 
     return boto3.client(
         "s3",
-        endpoint_url=settings.object_storage_endpoint,
-        aws_access_key_id=settings.object_storage_access_key_id,
-        aws_secret_access_key=settings.object_storage_secret_access_key,
-        region_name=settings.object_storage_region,
-        config=Config(s3={"addressing_style": "path"}),
+        endpoint_url=endpoint_url,
+        aws_access_key_id=access_key_id,
+        aws_secret_access_key=secret_access_key,
+        region_name=region_name,
+        config=Config(
+            s3={"addressing_style": "path"},
+            connect_timeout=5,
+            read_timeout=30,
+            retries={"max_attempts": 3},
+        ),
+    )
+
+
+def _build_object_storage_client():
+    return _cached_object_storage_client(
+        settings.object_storage_endpoint,
+        settings.object_storage_access_key_id,
+        settings.object_storage_secret_access_key,
+        settings.object_storage_region,
     )

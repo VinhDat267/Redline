@@ -3,13 +3,20 @@ from copy import deepcopy
 from pathlib import Path
 from zipfile import ZipFile
 
+import pytest
 from docx import Document as DocxDocument
 from docx.oxml.ns import qn
 from lxml import etree
 from sqlalchemy import select
 
+from app.core.config import settings
 from app.models import Document, DocumentBlock, DocumentSurface, DocumentTable, DocumentVersion, Project
 from app.services import document_parser
+
+
+@pytest.fixture(autouse=True)
+def _use_tmp_uploads_dir(monkeypatch, tmp_path: Path):
+    monkeypatch.setattr(settings, "uploads_dir", str(tmp_path), raising=False)
 
 
 _REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
@@ -200,7 +207,7 @@ def _create_document_version(session_factory, file_path: Path) -> int:
             document=document,
             version_label="v1.0",
             file_name=file_path.name,
-            file_path=str(file_path),
+            file_path=file_path.relative_to(Path(settings.uploads_dir)).as_posix(),
             parse_status="pending",
         )
         session.add_all([project, document, version])

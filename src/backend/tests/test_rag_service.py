@@ -964,6 +964,7 @@ def test_document_parser_omits_embedding_vector_json_on_postgres(
     session_factory,
     tmp_path,
 ):
+    monkeypatch.setattr(settings, "uploads_dir", str(tmp_path), raising=False)
     file_path = tmp_path / "pg-parse.docx"
     file_path.write_bytes(
         _build_docx(
@@ -984,7 +985,7 @@ def test_document_parser_omits_embedding_vector_json_on_postgres(
             document_id=document.id,
             version_label="v1.0",
             file_name="pg-parse.docx",
-            file_path=str(file_path),
+            file_path="pg-parse.docx",
             parse_status="pending",
         )
         session.add(version)
