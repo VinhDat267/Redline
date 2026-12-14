@@ -365,7 +365,7 @@ def _sample_payload(valid_assignee_ids: set[int] | None = None) -> dict[str, obj
         "recent_comments": [],
         "project_members": [
             {"user_id": 1, "display_name": "Vinh"},
-            {"user_id": 2, "display_name": "My"},
+            {"user_id": 2, "display_name": "Reviewer"},
         ],
     }
 

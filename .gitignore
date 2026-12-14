@@ -85,7 +85,7 @@ src/backend/generate_demo_docs*.py
 docs/E2E_WORKFLOW_MANUAL.md
 docs/superpowers/
 
-# Local course/project artifacts not for public repo
+# Local working files that stay out of the public repo
 .agents/
 AGENTS.md
 design-system/

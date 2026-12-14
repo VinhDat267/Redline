@@ -248,8 +248,8 @@ def seeded_users(session_factory):
         demo_password_hash = build_demo_password_hash()
         users = [
             User(email="vinh@example.com", display_name="Vinh", password_hash=demo_password_hash),
-            User(email="my@example.com", display_name="My", password_hash=demo_password_hash),
-            User(email="ly@example.com", display_name="Ly", password_hash=demo_password_hash),
+            User(email="reviewer@example.com", display_name="Reviewer", password_hash=demo_password_hash),
+            User(email="viewer@example.com", display_name="Viewer", password_hash=demo_password_hash),
         ]
         session.add_all(users)
         session.commit()
