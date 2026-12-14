@@ -1682,3 +1682,209 @@ def test_set_password_enforces_rate_limit(client, monkeypatch):
     assert limited.status_code == 429
     assert limited.headers["retry-after"].isdigit()
     assert limited.json()["detail"] == "Too many authentication attempts. Try again later."
+
+
+def test_failed_login_logs_warning_with_email_hash_and_redacts_secrets(client, caplog):
+    import hashlib
+    import logging
+
+    raw_email = "Audit.Secret+Tag@Example.com"
+    normalized_email = "audit.secret+tag@example.com"
+    expected_hash = hashlib.sha256(normalized_email.encode("utf-8")).hexdigest()[:12]
+    real_password = "RealPassword123!"
+    wrong_password = "WrongPassword999!"
+
+    register_response = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": raw_email,
+            "display_name": "Audit Secret User",
+            "password": real_password,
+        },
+    )
+    assert register_response.status_code == 201
+    client.cookies.clear()
+
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="app"):
+        failed_response = client.post(
+            "/api/v1/auth/login",
+            json={"email": f"  {raw_email}  ", "password": wrong_password},
+        )
+
+    assert failed_response.status_code == 401
+    warning_messages = [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno == logging.WARNING
+    ]
+    assert any(expected_hash in message for message in warning_messages), (
+        f"Expected warning containing email hash {expected_hash}, got: {warning_messages}"
+    )
+    assert raw_email not in caplog.text
+    assert normalized_email not in caplog.text
+    assert real_password not in caplog.text
+    assert wrong_password not in caplog.text
+
+
+def test_auth_events_log_info_for_login_logout_google_link_password_removal_change_and_set(
+    client, monkeypatch, caplog
+):
+    import logging
+
+    from app.services import auth as auth_service
+
+    raw_email = "Lifecycle.Audit@Example.com"
+    normalized_email = "lifecycle.audit@example.com"
+    initial_password = "InitialPassword123!"
+    changed_password = "ChangedPassword456!"
+    set_password_value = "NewlySetPassword789!"
+    google_credential = "sensitive-google-id-token-xyz"
+
+    register_response = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": raw_email,
+            "display_name": "Lifecycle User",
+            "password": initial_password,
+        },
+    )
+    assert register_response.status_code == 201
+    user_id = register_response.json()["data"]["user"]["id"]
+    client.cookies.clear()
+
+    # 1. Successful password login
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="app"):
+        login_response = client.post(
+            "/api/v1/auth/login",
+            json={"email": raw_email, "password": initial_password},
+        )
+    assert login_response.status_code == 200
+    csrf_token = login_response.json()["data"]["csrf_token"]
+    session_cookie = client.cookies.get("redline_session") or ""
+    assert any(
+        record.levelno == logging.INFO and f"user_id={user_id}" in record.getMessage() and "login" in record.getMessage().lower()
+        for record in caplog.records
+    )
+    for secret in (raw_email, normalized_email, initial_password, csrf_token, session_cookie):
+        if secret:
+            assert secret not in caplog.text
+
+    # 2. Password change
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="app"):
+        change_response = client.post(
+            "/api/v1/auth/me/password",
+            headers={"X-CSRF-Token": csrf_token},
+            json={"current_password": initial_password, "new_password": changed_password},
+        )
+    assert change_response.status_code == 200
+    csrf_token = change_response.json()["data"]["csrf_token"]
+    assert any(
+        record.levelno == logging.INFO and f"user_id={user_id}" in record.getMessage() and "password_changed" in record.getMessage()
+        for record in caplog.records
+    )
+    for secret in (raw_email, normalized_email, initial_password, changed_password, csrf_token):
+        assert secret not in caplog.text
+
+    # 3. Logout
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="app"):
+        logout_response = client.post(
+            "/api/v1/auth/logout",
+            headers={"X-CSRF-Token": csrf_token},
+        )
+    assert logout_response.status_code == 204
+    assert any(
+        record.levelno == logging.INFO and f"user_id={user_id}" in record.getMessage() and "logout" in record.getMessage().lower()
+        for record in caplog.records
+    )
+    assert raw_email not in caplog.text
+    assert normalized_email not in caplog.text
+
+    # 4. Google login linking an unverified password account (removes password + links Google + logs in)
+    monkeypatch.setattr(
+        auth_service,
+        "verify_google_credential",
+        lambda credential: {
+            "sub": "google-sub-audit-lifecycle",
+            "email": raw_email,
+            "email_verified": True,
+            "name": "Lifecycle User",
+        },
+        raising=False,
+    )
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="app"):
+        google_response = client.post(
+            "/api/v1/auth/google",
+            json={"credential": google_credential},
+        )
+    assert google_response.status_code == 200
+    assert google_response.json()["data"]["password_removed"] is True
+    google_csrf = google_response.json()["data"]["csrf_token"]
+    info_messages = [record.getMessage() for record in caplog.records if record.levelno == logging.INFO]
+    assert any(f"user_id={user_id}" in msg and "password_removed" in msg for msg in info_messages)
+    assert any(f"user_id={user_id}" in msg and "google_linked" in msg for msg in info_messages)
+    assert any(f"user_id={user_id}" in msg and "login_success" in msg for msg in info_messages)
+    for secret in (raw_email, normalized_email, google_credential, google_csrf):
+        assert secret not in caplog.text
+
+    # 5. Setting password on Google-linked passwordless account
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="app"):
+        set_response = client.post(
+            "/api/v1/auth/me/password/set",
+            headers={"X-CSRF-Token": google_csrf},
+            json={"new_password": set_password_value},
+        )
+    assert set_response.status_code == 200
+    assert any(
+        record.levelno == logging.INFO and f"user_id={user_id}" in record.getMessage() and "password_set" in record.getMessage()
+        for record in caplog.records
+    )
+    for secret in (raw_email, normalized_email, set_password_value, google_csrf):
+        assert secret not in caplog.text
+
+
+def test_failed_google_login_logs_warning_without_raw_email_or_credential(client, monkeypatch, caplog):
+    import hashlib
+    import logging
+
+    from app.services import auth as auth_service
+
+    raw_email = "Unverified.Google@Example.com"
+    normalized_email = "unverified.google@example.com"
+    expected_hash = hashlib.sha256(normalized_email.encode("utf-8")).hexdigest()[:12]
+    google_credential = "sensitive-unverified-google-token-abc"
+
+    monkeypatch.setattr(
+        auth_service,
+        "verify_google_credential",
+        lambda credential: {
+            "sub": "google-sub-unverified-log",
+            "email": raw_email,
+            "email_verified": False,
+            "name": "Unverified Google User",
+        },
+        raising=False,
+    )
+
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="app"):
+        response = client.post(
+            "/api/v1/auth/google",
+            json={"credential": google_credential},
+        )
+
+    assert response.status_code == 401
+    warning_messages = [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno == logging.WARNING
+    ]
+    assert any(expected_hash in message and "unverified_email" in message for message in warning_messages)
+    assert raw_email not in caplog.text
+    assert normalized_email not in caplog.text
+    assert google_credential not in caplog.text

@@ -1,4 +1,5 @@
 import json
+import logging
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -41,6 +42,7 @@ from app.services import notifications as notification_service
 from app.services.notifications import NOTIF_DOCUMENT_UPLOADED, NOTIF_VERSION_UPLOADED
 
 
+logger = logging.getLogger(__name__)
 router = APIRouter(tags=["contracts"], dependencies=[Depends(get_current_user)])
 
 
@@ -290,7 +292,9 @@ def parse_contract_draft(
     try:
         draft = document_service.parse_document_version(database, draft)
     except DocumentParseError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+        logger.exception("Failed to parse contract draft %s", draft_id)
+        detail = str(exc).strip() or "Document could not be parsed"
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail) from exc
     activity_log_service.record(
         database,
         project_id=contract.project_id,

@@ -1,4 +1,5 @@
 from io import BytesIO
+import logging
 from pathlib import Path
 
 import pytest
@@ -120,3 +121,55 @@ def test_store_bytes_omits_none_content_type_in_object_storage(monkeypatch):
     assert stored_path == "document-1/test.docx"
     assert len(recorded_kwargs) == 1
     assert "ContentType" not in recorded_kwargs[0]
+
+
+def test_delete_stored_upload_logs_warning_when_object_delete_fails(monkeypatch, caplog):
+    class FailingDeleteObjectClient(FakeObjectStorageClient):
+        def delete_object(self, *, Bucket, Key):
+            raise RuntimeError("object storage unavailable")
+
+    failing_client = FailingDeleteObjectClient()
+    monkeypatch.setattr(settings, "upload_storage_backend", "object", raising=False)
+    monkeypatch.setattr(settings, "object_storage_bucket", "redline-test", raising=False)
+    monkeypatch.setattr(upload_storage, "_build_object_storage_client", lambda: failing_client)
+
+    with caplog.at_level(logging.WARNING, logger="app.services.upload_storage"):
+        upload_storage.delete_stored_upload("document-1/contract.docx")
+
+    warning_messages = [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno == logging.WARNING and record.name == "app.services.upload_storage"
+    ]
+    assert any(
+        "document-1/contract.docx" in message and "RuntimeError" in message
+        for message in warning_messages
+    ), f"Expected warning with path and error type, got: {warning_messages}"
+
+
+def test_delete_stored_upload_logs_warning_when_local_unlink_fails(monkeypatch, tmp_path, caplog):
+    monkeypatch.setattr(settings, "upload_storage_backend", "local", raising=False)
+    locked_file = tmp_path / "locked-draft.docx"
+    locked_file.write_bytes(b"locked-content")
+
+    original_unlink = Path.unlink
+
+    def failing_unlink(self, *args, **kwargs):
+        if self == locked_file:
+            raise PermissionError("file in use")
+        return original_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", failing_unlink)
+
+    with caplog.at_level(logging.WARNING, logger="app.services.upload_storage"):
+        upload_storage.delete_stored_upload(str(locked_file))
+
+    warning_messages = [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno == logging.WARNING and record.name == "app.services.upload_storage"
+    ]
+    assert any(
+        str(locked_file) in message and "PermissionError" in message
+        for message in warning_messages
+    ), f"Expected warning with path and error type, got: {warning_messages}"

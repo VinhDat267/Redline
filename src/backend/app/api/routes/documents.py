@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
@@ -16,6 +18,7 @@ from app.services import notifications as notification_service
 from app.services.notifications import NOTIF_DOCUMENT_UPLOADED, NOTIF_VERSION_UPLOADED
 
 
+logger = logging.getLogger(__name__)
 router = APIRouter(tags=["documents"], dependencies=[Depends(get_current_user)])
 
 
@@ -248,7 +251,9 @@ def parse_document_version(
     try:
         version = document_service.parse_document_version(database, version)
     except DocumentParseError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+        logger.exception("Failed to parse document version %s", version_id)
+        detail = str(exc).strip() or "Document could not be parsed"
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail) from exc
     activity_log_service.record(
         database,
         project_id=version.document.project_id,

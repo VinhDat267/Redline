@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, File, Request, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
@@ -26,6 +28,7 @@ from app.services import project_invitations as project_invitation_service
 from app.services.project_events import get_event_broker
 
 
+logger = logging.getLogger(__name__)
 router = APIRouter(tags=["auth"])
 
 
@@ -128,6 +131,7 @@ def logout_user(
     database.commit()
     get_event_broker().disconnect_user(current_user.id)
     clear_auth_session_cookie(response)
+    logger.info("Auth event: logout user_id=%s", current_user.id)
     return None
 
 

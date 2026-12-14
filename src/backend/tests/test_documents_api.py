@@ -1495,3 +1495,57 @@ def test_remaining_member_notifications_include_project_name_without_extra_proje
     for item in items:
         assert item["project_name"] == "Project Beta", f"Expected Project Beta, got {item!r}"
 
+
+def test_parse_document_version_logs_parse_error_and_returns_safe_detail(client, auth_headers, monkeypatch, caplog):
+    import logging
+    from app.services.document_parser import DocumentParseError
+
+    project_response = client.post(
+        "/api/v1/projects",
+        json={"name": "Document Parse Logging", "description": "Log DocumentParseError"},
+        headers=auth_headers,
+    )
+    assert project_response.status_code == 201
+    project_id = project_response.json()["data"]["id"]
+
+    document_response = client.post(
+        f"/api/v1/projects/{project_id}/documents",
+        json={"title": "Parse Log Spec", "document_type": "SPEC", "description": "Parse error log"},
+        headers=auth_headers,
+    )
+    assert document_response.status_code == 201
+    document_id = document_response.json()["data"]["id"]
+
+    version_response = client.post(
+        f"/api/v1/documents/{document_id}/versions",
+        files={
+            "file": (
+                "broken.docx",
+                _build_docx_bytes([("Heading", "Heading 1"), ("Body", None)]),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+        data={"version_label": "v1.0"},
+        headers=auth_headers,
+    )
+    assert version_response.status_code == 201
+    version_id = version_response.json()["data"]["id"]
+
+    monkeypatch.setattr(
+        document_service,
+        "parse_document_version",
+        lambda database, version: (_ for _ in ()).throw(DocumentParseError("DOCX contains invalid XML")),
+    )
+
+    with caplog.at_level(logging.ERROR, logger="app.api.routes.documents"):
+        parse_response = client.post(
+            f"/api/v1/document-versions/{version_id}/parse",
+            headers=auth_headers,
+        )
+
+    assert parse_response.status_code == 422
+    assert parse_response.json()["detail"] == "DOCX contains invalid XML"
+    assert any(
+        record.levelno == logging.ERROR and record.exc_info is not None
+        for record in caplog.records
+    )

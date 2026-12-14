@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from io import BytesIO
+import logging
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Iterator
@@ -13,6 +14,7 @@ from app.core.config import BACKEND_ROOT, settings
 
 
 UPLOAD_CHUNK_BYTES = 1024 * 1024
+logger = logging.getLogger(__name__)
 
 
 def uploads_root() -> Path:
@@ -101,13 +103,21 @@ def delete_stored_upload(stored_path: str | None) -> None:
                 Bucket=_object_storage_bucket(),
                 Key=normalized_path,
             )
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "Failed to delete object storage upload at %s (%s)",
+                normalized_path,
+                type(exc).__name__,
+            )
     local_path = resolve_stored_upload_path(stored_path)
     try:
         local_path.unlink(missing_ok=True)
-    except OSError:
-        pass
+    except OSError as exc:
+        logger.warning(
+            "Failed to delete local upload at %s (%s)",
+            stored_path,
+            type(exc).__name__,
+        )
 
 
 @contextmanager
