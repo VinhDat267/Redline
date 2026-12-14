@@ -340,3 +340,71 @@ def test_export_docx_and_review_report_sort_change_items_and_comments_determinis
     exported_doc = DocxDocument(buffer)
     exported_text = "\n".join(p.text for p in exported_doc.paragraphs)
     assert exported_text.index("DOCX First") < exported_text.index("DOCX Second") < exported_text.index("DOCX Third")
+
+
+def test_export_review_report_auth_access_and_docx_contents(
+    client,
+    auth_headers,
+    register_user,
+    session_factory,
+):
+    from sqlalchemy import select
+    from app.models import AIReviewDraft, ChangeItem, ReviewComment, User
+
+    compare_run = _create_compare_run(client, auth_headers)
+    compare_run_id = compare_run["id"]
+    outsider = register_user(email="export-report-outsider@example.com", display_name="Outsider")
+
+    # Unauthenticated -> 401
+    unauth = client.get(f"/api/v1/contract-compare-runs/{compare_run_id}/export-review-report")
+    assert unauth.status_code == 401
+
+    # Outsider -> 404 with resource-specific detail
+    forbidden = client.get(
+        f"/api/v1/contract-compare-runs/{compare_run_id}/export-review-report",
+        headers=outsider["headers"],
+    )
+    assert forbidden.status_code == 404
+    assert forbidden.json()["detail"] == "Compare run not found"
+
+    with session_factory() as session:
+        user = session.scalar(select(User).order_by(User.id))
+        change_item = session.scalar(
+            select(ChangeItem).where(ChangeItem.compare_run_id == compare_run_id).order_by(ChangeItem.id)
+        )
+        assert user is not None and change_item is not None
+        session.add(
+            AIReviewDraft(
+                change_item_id=change_item.id,
+                explanation="MFA tightens authentication controls.",
+                risk_level="medium",
+                draft_comment="Verify MFA rollout window.",
+                generation_status="generated",
+                provider_used="gemini",
+            )
+        )
+        session.add(
+            ReviewComment(
+                change_item_id=change_item.id,
+                author_user_id=user.id,
+                content="Approved pending security sign-off.",
+            )
+        )
+        session.commit()
+
+    response = client.get(
+        f"/api/v1/contract-compare-runs/{compare_run_id}/export-review-report",
+        headers=auth_headers,
+    )
+    assert response.status_code == 200
+    assert "application/vnd.openxmlformats-officedocument.wordprocessingml.document" in response.headers["content-type"]
+    assert "attachment" in response.headers.get("content-disposition", "")
+
+    report_doc = DocxDocument(BytesIO(response.content))
+    full_text = "\n".join(p.text for p in report_doc.paragraphs)
+    assert "Review Summary Report" in full_text
+    assert "Export Spec" in full_text
+    assert "v1.0" in full_text
+    assert "v2.0" in full_text
+    assert "MFA tightens authentication controls." in full_text
+    assert "Approved pending security sign-off." in full_text
