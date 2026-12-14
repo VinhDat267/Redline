@@ -250,7 +250,6 @@ export function TraceabilityImpactPage() {
 
       {/* ── Global Styles ─────────────────────────────────────── */}
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap');
         @keyframes tiSpin { to { transform:rotate(360deg); } }
         @keyframes tiFade { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:translateY(0); } }
         .ti-fade { animation: tiFade 220ms ease-out both; }

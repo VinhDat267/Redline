@@ -7,7 +7,6 @@ import { useAuth } from "../auth/AuthContext";
 import { useOptionalActiveProject } from "../context/ActiveProjectContext";
 import { useProjectRole } from "../hooks/useProjectRole";
 import { canEditProjectContent, canReviewProject } from "../lib/projectRoles";
-import { Sidebar } from "../components/ScreenFrame";
 import { Toast } from "../components/Toast";
 import {
   ApiError,
@@ -646,7 +645,6 @@ export function CompareScreenPage() {
       <div style={{ display: 'flex', overflow: 'hidden', width: '100%', height: 'calc(100vh - 64px)', background: '#F4F5F7', color: '#1E2026', fontFamily: 'Inter, sans-serif' }}>
         {/* ── Global animation + diff token override styles ──────── */}
         <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap');
         @keyframes cwFade { from { opacity:0; transform:translateY(5px); } to { opacity:1; transform:translateY(0); } }
         @keyframes cwSpin { to { transform:rotate(360deg); } }
         .cw-diff-area { animation: cwFade 200ms ease-out both; }

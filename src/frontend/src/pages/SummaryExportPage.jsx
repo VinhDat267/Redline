@@ -165,7 +165,6 @@ export function SummaryExportPage() {
 
       {/* ── Styles ─────────────────────────────────────────────── */}
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap');
         @keyframes seSpin { to { transform:rotate(360deg); } }
         @keyframes seFade { from { opacity:0;transform:translateY(6px); } to { opacity:1;transform:translateY(0); } }
         .se-fade { animation:seFade 220ms ease-out both; }

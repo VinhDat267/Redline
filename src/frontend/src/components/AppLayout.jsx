@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { Link, Outlet } from "react-router-dom";
 import { ShieldAlert, X } from "lucide-react";
 import { useOptionalAuth } from "../auth/AuthContext";
@@ -7,7 +8,7 @@ import { AppNavbar } from "./AppNavbar";
  * AppLayout — wraps authenticated pages with the shared Binance-spec navbar.
  * Used by App.jsx as a nested route layout.
  */
-export function AppLayout() {
+export function AppLayout({ suspenseFallback = null }) {
   const auth = useOptionalAuth();
 
   return (
@@ -40,7 +41,13 @@ export function AppLayout() {
           </div>
         </div>
       )}
-      <Outlet />
+      {suspenseFallback ? (
+        <Suspense fallback={suspenseFallback}>
+          <Outlet />
+        </Suspense>
+      ) : (
+        <Outlet />
+      )}
     </div>
   );
 }

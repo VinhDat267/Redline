@@ -12,7 +12,6 @@ import { useAuth } from "../auth/AuthContext";
 import { useOptionalActiveProject } from "../context/ActiveProjectContext";
 import { useProjectRole } from "../hooks/useProjectRole";
 import { canReviewProject } from "../lib/projectRoles";
-import { Sidebar } from "../components/ScreenFrame";
 import {
   ApiError, cancelContractChatAttempt, createContractChatAttempt,
   createContractChatSession, getContract, getContractCompareRun, listContractChatMessages,
@@ -561,7 +560,6 @@ export function ContractChatPage() {
 
       {/* ── Styles ─────────────────────────────────────────────── */}
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap');
         @keyframes ccSpin  { to { transform:rotate(360deg); } }
         @keyframes ccFade  { from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)} }
         @keyframes ccBlink { 0%,100%{opacity:1}50%{opacity:0} }

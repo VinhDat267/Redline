@@ -123,30 +123,43 @@ describe("Redline authenticated routes", () => {
   });
 
   test("loads the live project list for an authenticated session", async () => {
-    fetch.mockResolvedValueOnce(
-      jsonResponse({
-        data: [
-          {
-            id: 1,
-            name: "Redline Review Workspace",
-            description: "Live integration workspace.",
-            created_at: "2026-03-26T08:00:00Z",
-            updated_at: "2026-03-26T08:00:00Z"
-          }
-        ]
-      })
-    );
+    fetch.mockImplementation((input) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/projects")) {
+        return Promise.resolve(
+          jsonResponse({
+            data: [
+              {
+                id: 1,
+                name: "Redline Review Workspace",
+                description: "Live integration workspace.",
+                created_at: "2026-03-26T08:00:00Z",
+                updated_at: "2026-03-26T08:00:00Z"
+              }
+            ]
+          })
+        );
+      }
+      if (url.endsWith("/api/v1/auth/my-invitations")) {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      if (url.endsWith("/api/v1/notifications")) {
+        return Promise.resolve(jsonResponse({ data: { items: [], unread_count: 0 } }));
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url}`));
+    });
 
     renderRoutes("/dashboard", session);
 
     expect(await screen.findByRole("link", { name: "Redline Review Workspace" })).toBeInTheDocument();
-    expect(fetch).toHaveBeenCalledWith(
-      expect.stringContaining("/api/v1/projects"),
+    const projectsCall = fetch.mock.calls.find(([url]) => String(url).endsWith("/api/v1/projects"));
+    expect(projectsCall).toBeDefined();
+    expect(projectsCall[1]).toEqual(
       expect.objectContaining({
         credentials: "include"
       })
     );
-    expect(fetch.mock.calls[0][1].headers.Authorization).toBeUndefined();
+    expect(projectsCall[1].headers.Authorization).toBeUndefined();
   });
 
   test("renders account settings for an authenticated session", async () => {
@@ -759,5 +772,24 @@ describe("Redline authenticated routes", () => {
     expect(
       screen.queryByText(/for security, the password on this account was removed/i)
     ).not.toBeInTheDocument();
+  });
+
+  test("lazy-loads authenticated routes behind a Suspense fallback while keeping /login eager", async () => {
+    renderRoutes("/login");
+    expect(screen.getByRole("heading", { name: /sign in/i })).toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    cleanup();
+
+    fetch.mockImplementation((input) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/notifications")) {
+        return Promise.resolve(jsonResponse({ data: { items: [], unread_count: 0 } }));
+      }
+      return Promise.resolve(jsonResponse({ data: [] }));
+    });
+
+    renderRoutes("/contracts", session);
+    expect(screen.getByRole("status")).toHaveTextContent(/loading workspace/i);
+    expect(await screen.findByRole("heading", { name: /^contracts$/i, level: 1 })).toBeInTheDocument();
   });
 });
