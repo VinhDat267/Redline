@@ -2,7 +2,7 @@
 
 **AI-assisted contract review: compare drafts at the clause level, review every change, and ask grounded questions with cited sources.**
 
-[![CI](https://github.com/VinhDat267/Redline_SS2/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/VinhDat267/Redline_SS2/actions/workflows/ci.yml)
+[![CI](https://github.com/VinhDat267/Redline/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/VinhDat267/Redline/actions/workflows/ci.yml)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688)
 ![React 19](https://img.shields.io/badge/React-19-61DAFB)
@@ -388,7 +388,7 @@ Redline is built and maintained by **Nguyễn Đạt Vinh**
 ([@VinhDat267](https://github.com/VinhDat267)).
 
 Bug reports and suggestions are welcome as
-[GitHub issues](https://github.com/VinhDat267/Redline_SS2/issues).
+[GitHub issues](https://github.com/VinhDat267/Redline/issues).
 
 ## License
 
