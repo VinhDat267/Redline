@@ -36,7 +36,13 @@ def create_app(*, session_factory=SessionLocal, start_ai_worker: bool | None = N
             if worker is not None:
                 worker.stop()
 
-    application = FastAPI(title=settings.app_name, lifespan=lifespan)
+    is_production = settings.environment == "production"
+    application = FastAPI(
+        title=settings.app_name,
+        lifespan=lifespan,
+        docs_url=None if is_production else "/docs",
+        redoc_url=None if is_production else "/redoc",
+    )
     application.state.session_factory = session_factory
     application.add_middleware(
         CORSMiddleware,

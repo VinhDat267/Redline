@@ -166,7 +166,7 @@ def update_change_item(
         notification_service.notify_project_members(
             database, project_id, current_user.id,
             notification_type=NOTIF_CHANGE_REVIEWED,
-            title=f'Change item review status updated',
+            title="Change item review status updated",
             body=f"{current_user.display_name} updated the status of \"{section_title}\" to \"{payload.review_status}\".",
             project_name=project_name,
             actor_display_name=current_user.display_name,

@@ -2,7 +2,7 @@ import json
 import shutil
 
 from app.core.config import BACKEND_ROOT, settings
-from app.models import Document, DocumentParseRun, DocumentTable, DocumentVersion, Project, ProjectMember
+from app.models import Document, DocumentParseRun, DocumentTable, DocumentVersion, ProjectMember
 
 
 def test_seeded_demo_docx_versions_can_be_reparsed(

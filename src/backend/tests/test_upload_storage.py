@@ -3,10 +3,8 @@ import logging
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
 from app.core.config import settings
-from app.main import create_app
 from app.services import upload_storage
 
 

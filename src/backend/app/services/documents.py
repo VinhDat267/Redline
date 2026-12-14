@@ -14,7 +14,7 @@ from app.services import document_parser
 from app.services.db_errors import is_unique_constraint_violation
 from app.services.upload_storage import (
     delete_stored_upload,
-    resolve_stored_upload_path,
+    resolve_stored_upload_path as resolve_stored_upload_path,
     store_upload_file,
 )
 from app.services.projects import get_project_or_404

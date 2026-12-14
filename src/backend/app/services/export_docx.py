@@ -8,14 +8,13 @@ from datetime import datetime, timezone
 from docx import Document
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.shared import Inches, Pt, RGBColor
+from docx.shared import Pt, RGBColor
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models import (
     ChangeItem,
     ChangeItemRequirementLink,
-    CompareRun,
     Requirement,
     RequirementTestCaseMapping,
     ReviewComment,

@@ -92,7 +92,7 @@ def _append_complex_field(paragraph, field_name: str) -> None:
     separate.set(qn("w:fldCharType"), "separate")
     separate_run._r.append(separate)
 
-    result_run = paragraph.add_run("99")
+    paragraph.add_run("99")
 
     end_run = paragraph.add_run()
     end = OxmlElement("w:fldChar")

@@ -1743,7 +1743,7 @@ def test_contract_chat_attempt_stream_honors_cancel_after_generation(client, aut
 def test_contract_chat_attempt_stream_honors_cancel_after_citations_before_persist(
     client, auth_headers, session_factory
 ):
-    from app.models import ChatAttempt, ChatSession, Document
+    from app.models import ChatSession, Document
     from app.services import contract_chat_attempts, contract_chat_stream
 
     setup = _create_contract_chat_session(client, auth_headers)

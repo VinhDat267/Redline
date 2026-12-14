@@ -46,3 +46,21 @@ def test_readiness_check_returns_503_and_logs_exception_when_database_fails(app,
         for record in caplog.records
     )
     assert "database connection lost" in caplog.text
+
+
+def test_production_disables_docs_and_redoc_but_keeps_openapi_json(monkeypatch):
+    from app.core.config import settings
+    from app.main import create_app
+
+    dev_client = TestClient(create_app(start_ai_worker=False))
+    assert dev_client.get("/docs").status_code == 200
+    assert dev_client.get("/redoc").status_code == 200
+    assert dev_client.get("/openapi.json").status_code == 200
+
+    monkeypatch.setattr(settings, "environment", "production", raising=False)
+    prod_client = TestClient(create_app(start_ai_worker=False))
+    assert prod_client.get("/docs").status_code == 404
+    assert prod_client.get("/redoc").status_code == 404
+    openapi_res = prod_client.get("/openapi.json")
+    assert openapi_res.status_code == 200
+    assert "openapi" in openapi_res.json()

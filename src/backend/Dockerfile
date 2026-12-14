@@ -14,16 +14,19 @@ WORKDIR /app
 
 # Copy and install Python deps first (layer caching)
 COPY pyproject.toml ./
-RUN pip install --no-cache-dir . \
-    && pip install --no-cache-dir gunicorn
+RUN pip install --no-cache-dir .
 
 # Copy application code
 COPY alembic.ini ./
 COPY alembic/ ./alembic/
 COPY app/ ./app/
 
-# Ensure uploads directory exists
-RUN mkdir -p /app/uploads
+# Create a non-root runtime user and grant ownership of /app
+RUN mkdir -p /app/uploads \
+    && useradd --uid 10001 --create-home --shell /usr/sbin/nologin appuser \
+    && chown -R appuser:appuser /app
+
+USER appuser
 
 # Expose the port Heroku assigns via $PORT
 EXPOSE ${PORT:-8000}

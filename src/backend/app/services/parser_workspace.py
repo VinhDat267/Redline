@@ -9,7 +9,6 @@ from app.models import (
     DocumentSurface,
     DocumentTable,
     DocumentTableCell,
-    DocumentTableColumn,
     DocumentTableRow,
     DocumentVersion,
 )

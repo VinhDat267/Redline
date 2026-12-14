@@ -1,11 +1,9 @@
-import pytest
 from io import BytesIO
 
 from docx import Document as DocxDocument
 from sqlalchemy import select
 
-from app.models import AIReviewDraft, ChangeItem
-from app.services.llm_adapter import NormalizedAIReviewDraft
+from app.models import ChangeItem
 
 def _build_compare_docx(requirement_lines: list[str]) -> bytes:
     document = DocxDocument()
