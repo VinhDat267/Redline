@@ -1,9 +1,11 @@
 import logging
+import re
 
-from fastapi import APIRouter, Depends, File, Request, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user, get_db_session
+from app.core.config import settings
 from app.core.security import clear_auth_session_cookie, set_auth_session_cookie
 from app.models import User
 from app.schemas.auth import (
@@ -30,6 +32,31 @@ from app.services.project_events import get_event_broker
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["auth"])
+
+
+def _is_allowed_origin(origin: str) -> bool:
+    if origin in settings.cors_origins:
+        return True
+    if settings.cors_origin_regex and re.fullmatch(settings.cors_origin_regex, origin):
+        return True
+    return False
+
+
+def enforce_auth_entry_csrf_guard(request: Request) -> None:
+    content_type = request.headers.get("content-type", "")
+    media_type = content_type.split(";", 1)[0].strip().lower()
+    if media_type != "application/json":
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="Content-Type must be application/json",
+        )
+
+    origin = request.headers.get("origin")
+    if origin is not None and not _is_allowed_origin(origin.strip()):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Origin not allowed",
+        )
 
 
 def _build_auth_session_response(
@@ -67,7 +94,11 @@ def _finalize_password_update(database: Session, response: Response, user: User)
     }
 
 
-@router.post("/auth/register", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/auth/register",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(enforce_auth_entry_csrf_guard)],
+)
 def register_user(
     payload: AuthRegisterRequest,
     request: Request,
@@ -84,7 +115,7 @@ def register_user(
     return _build_auth_session_response(response, session_payload)
 
 
-@router.post("/auth/login")
+@router.post("/auth/login", dependencies=[Depends(enforce_auth_entry_csrf_guard)])
 def login_user(
     payload: AuthLoginRequest,
     request: Request,
@@ -101,7 +132,7 @@ def login_user(
     return _build_auth_session_response(response, session_payload)
 
 
-@router.post("/auth/google")
+@router.post("/auth/google", dependencies=[Depends(enforce_auth_entry_csrf_guard)])
 def login_with_google(
     payload: AuthGoogleRequest,
     request: Request,
