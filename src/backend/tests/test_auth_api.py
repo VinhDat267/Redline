@@ -2017,3 +2017,54 @@ def test_auth_entry_endpoints_enforce_origin_and_allow_json_charset(client, monk
         headers={"Origin": "https://www.redlineai.me"},
     )
     assert strict_ok.status_code == 200
+
+
+def test_authenticate_user_runs_verify_password_for_unknown_email_and_passwordless_user(
+    client,
+    session_factory,
+    monkeypatch,
+):
+    from app.models import User
+    from app.services import auth as auth_service
+
+    verify_calls: list[tuple[str, str]] = []
+    real_verify = auth_service.verify_password
+
+    def spy_verify(password: str, password_hash: str) -> bool:
+        verify_calls.append((password, password_hash))
+        return real_verify(password, password_hash)
+
+    monkeypatch.setattr(auth_service, "verify_password", spy_verify)
+
+    unknown_res = client.post(
+        "/api/v1/auth/login",
+        json={"email": "never-registered@example.com", "password": "SomePassword123"},
+    )
+    assert unknown_res.status_code == 401
+    assert unknown_res.json()["detail"] == "Invalid email or password"
+    assert len(verify_calls) == 1
+    assert verify_calls[0][0] == "SomePassword123"
+    assert verify_calls[0][1].startswith("pbkdf2_sha256$")
+
+    with session_factory() as session:
+        session.add(
+            User(
+                email="google-only-timing@example.com",
+                display_name="Google Only",
+                password_hash=None,
+                google_sub="google-sub-timing-only",
+                email_verified=True,
+                is_active=True,
+            )
+        )
+        session.commit()
+
+    verify_calls.clear()
+    passwordless_res = client.post(
+        "/api/v1/auth/login",
+        json={"email": "google-only-timing@example.com", "password": "SomePassword123"},
+    )
+    assert passwordless_res.status_code == 401
+    assert passwordless_res.json()["detail"] == "Invalid email or password"
+    assert len(verify_calls) == 1
+    assert verify_calls[0][1].startswith("pbkdf2_sha256$")

@@ -829,3 +829,30 @@ def test_ai_traceability_includes_manual_and_null_status_requirements_and_exclud
     returned_ids = {item["requirement_id"] for item in suggest_response.json()["data"]["suggestions"]}
     assert returned_ids == {manual_req_id, legacy_null_req_id}
 
+
+def test_verify_suggestion_token_rejects_bad_hmac_before_querying_database():
+    import pytest
+    from fastapi import HTTPException
+    from app.services import ai_traceability as ai_traceability_service
+
+    class NoQuerySession:
+        def get(self, *args, **kwargs):
+            raise AssertionError("Database must not be queried before HMAC verification")
+
+        def execute(self, *args, **kwargs):
+            raise AssertionError("Database must not be queried before HMAC verification")
+
+        def scalar(self, *args, **kwargs):
+            raise AssertionError("Database must not be queried before HMAC verification")
+
+    with pytest.raises(HTTPException) as exc_info:
+        ai_traceability_service.verify_suggestion_token(
+            NoQuerySession(),
+            change_item_id=123,
+            requirement_id=456,
+            suggestion_token="0" * 64,
+        )
+
+    assert exc_info.value.status_code == 400
+    assert exc_info.value.detail == "Invalid AI suggestion token"
+

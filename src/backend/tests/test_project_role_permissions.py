@@ -316,3 +316,130 @@ def test_role_columns_reject_unknown_values(session_factory, seeded_users, model
         session.add(row)
         with pytest.raises(IntegrityError):
             session.commit()
+
+
+def test_non_member_receives_resource_specific_404_not_project_not_found(
+    client,
+    auth_headers,
+    session_factory,
+    register_user,
+    add_project_member_for_test,
+):
+    from app.models import (
+        AIBatchJob,
+        ChangeItem,
+        CompareRun,
+        Document,
+        DocumentParseRun,
+        DocumentVersion,
+        Project,
+        Requirement,
+        TestCase,
+    )
+
+    outsider = register_user(email="outsider-404@example.com", display_name="Outsider")
+    viewer = register_user(email="viewer-403@example.com", display_name="Viewer")
+
+    with session_factory() as session:
+        project = Project(name="Secret Project")
+        session.add(project)
+        session.flush()
+        doc = Document(project_id=project.id, title="Secret Doc", document_type="CONTRACT")
+        session.add(doc)
+        session.flush()
+        v1 = DocumentVersion(
+            document_id=doc.id,
+            version_label="v1",
+            file_name="v1.docx",
+            file_path="doc/v1.docx",
+            parse_status="parsed",
+        )
+        v2 = DocumentVersion(
+            document_id=doc.id,
+            version_label="v2",
+            file_name="v2.docx",
+            file_path="doc/v2.docx",
+            parse_status="parsed",
+        )
+        session.add_all([v1, v2])
+        session.flush()
+        pr1 = DocumentParseRun(document_version_id=v1.id, parser_version="v1", status="parsed")
+        pr2 = DocumentParseRun(document_version_id=v2.id, parser_version="v1", status="parsed")
+        session.add_all([pr1, pr2])
+        session.flush()
+        req = Requirement(document_id=doc.id, requirement_code="REQ-SEC-1", title="Req", status="active")
+        tc = TestCase(project_id=project.id, test_case_code="TC-SEC-1", title="TC")
+        run = CompareRun(
+            source_version_id=v1.id,
+            target_version_id=v2.id,
+            source_parse_run_id=pr1.id,
+            target_parse_run_id=pr2.id,
+            compare_status="completed",
+        )
+        session.add_all([req, tc, run])
+        session.flush()
+        item = ChangeItem(
+            compare_run_id=run.id,
+            source_version_id=v1.id,
+            target_version_id=v2.id,
+            change_type="modified",
+            surface_type="body",
+            surface_key="body",
+            review_status="open",
+        )
+        job = AIBatchJob(compare_run_id=run.id, status="queued", requested_count=1)
+        session.add_all([item, job])
+        session.commit()
+
+        ids = {
+            "project_id": project.id,
+            "document_id": doc.id,
+            "version_id": v1.id,
+            "requirement_id": req.id,
+            "test_case_id": tc.id,
+            "compare_run_id": run.id,
+            "change_item_id": item.id,
+            "batch_job_id": job.id,
+        }
+
+    add_project_member_for_test(ids["project_id"], viewer["user"]["id"], "viewer")
+    outsider_id = outsider["user"]["id"]
+    viewer_id = viewer["user"]["id"]
+
+    with session_factory() as session:
+        checks = [
+            (project_access_service.ensure_document_access_or_404, ids["document_id"], "Document not found", True),
+            (project_access_service.ensure_document_version_access_or_404, ids["version_id"], "Document version not found", True),
+            (project_access_service.ensure_requirement_access_or_404, ids["requirement_id"], "Requirement not found", True),
+            (project_access_service.ensure_test_case_access_or_404, ids["test_case_id"], "Test case not found", True),
+            (project_access_service.ensure_compare_run_access_or_404, ids["compare_run_id"], "Compare run not found", True),
+            (project_access_service.ensure_change_item_access_or_404, ids["change_item_id"], "Change item not found", True),
+            (project_access_service.ensure_ai_batch_job_access_or_404, ids["batch_job_id"], "AI batch job not found", False),
+        ]
+        for fn, resource_id, expected_detail, supports_role in checks:
+            with pytest.raises(HTTPException) as exc_info:
+                fn(session, resource_id, outsider_id)
+            assert exc_info.value.status_code == 404
+            assert exc_info.value.detail == expected_detail
+
+            if supports_role:
+                with pytest.raises(HTTPException) as role_exc:
+                    fn(session, resource_id, outsider_id, minimum_role="editor")
+                assert role_exc.value.status_code == 404
+                assert role_exc.value.detail == expected_detail
+
+                with pytest.raises(HTTPException) as viewer_exc:
+                    fn(session, resource_id, viewer_id, minimum_role="editor")
+                assert viewer_exc.value.status_code == 403
+
+    doc_resp = client.get(f"/api/v1/documents/{ids['document_id']}", headers=outsider["headers"])
+    assert doc_resp.status_code == 404
+    assert doc_resp.json()["detail"] == "Document not found"
+
+    run_resp = client.get(f"/api/v1/compare-runs/{ids['compare_run_id']}", headers=outsider["headers"])
+    assert run_resp.status_code == 404
+    assert run_resp.json()["detail"] == "Compare run not found"
+
+    item_resp = client.get(f"/api/v1/change-items/{ids['change_item_id']}", headers=outsider["headers"])
+    assert item_resp.status_code == 404
+    assert item_resp.json()["detail"] == "Change item not found"

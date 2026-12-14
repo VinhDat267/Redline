@@ -110,13 +110,13 @@ def verify_suggestion_token(
     requirement_id: int,
     suggestion_token: str,
 ) -> None:
+    expected = build_suggestion_token(change_item_id, requirement_id)
+    if not hmac.compare_digest(expected, suggestion_token):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid AI suggestion token")
     change_item = _get_change_item_or_404(session, change_item_id)
     compare_service.ensure_compare_run_is_current(session, change_item.compare_run)
     if session.get(Requirement, requirement_id) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Requirement not found")
-    expected = build_suggestion_token(change_item_id, requirement_id)
-    if not hmac.compare_digest(expected, suggestion_token):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid AI suggestion token")
 
 
 # ---------------------------------------------------------------------------
