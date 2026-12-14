@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 
@@ -18,11 +19,14 @@ def test_ci_workflow_runs_backend_frontend_and_pgvector_migration_smoke():
     assert "npm run build" in workflow
 
 
-def test_ci_workflow_includes_non_blocking_postgres_backend_tests_job():
+def test_ci_workflow_includes_blocking_postgres_backend_tests_job():
     workflow = CI_WORKFLOW.read_text(encoding="utf-8")
 
     assert "Backend tests (Postgres)" in workflow
-    assert "continue-on-error: true" in workflow
+    # The Postgres job passed on CI, so it now blocks merges like the other jobs.
+    after_job = workflow.split("\n  backend-postgres:\n", 1)[1]
+    postgres_job = re.split(r"\n  [a-z0-9-]+:\n", after_job, maxsplit=1)[0]
+    assert "continue-on-error" not in postgres_job
     assert "REDLINE_TEST_DATABASE_URL: postgresql+psycopg://redline:redline@127.0.0.1:5432/redline" in workflow
 
 

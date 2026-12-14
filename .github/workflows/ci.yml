@@ -48,7 +48,6 @@ jobs:
   backend-postgres:
     name: Backend tests (Postgres)
     runs-on: ubuntu-latest
-    continue-on-error: true
 
     services:
       postgres:
