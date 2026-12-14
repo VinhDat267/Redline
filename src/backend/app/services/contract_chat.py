@@ -15,7 +15,11 @@ from app.core.config import settings
 from app.models import ChangeItem, ChatMessage, ChatSession, CompareRun, Document, DocumentBlock, DocumentVersion
 from app.services import compare as compare_service
 from app.services import rag_service
-from app.services.llm_adapter import LLMAdapter, ProviderRequestCancelled
+from app.services.llm_adapter import (
+    LLMAdapter,
+    ProviderRequestCancelled,
+    create_interactive_llm_adapter,
+)
 
 
 _TOKEN_RE = re.compile(r"[A-Za-z0-9]+")
@@ -100,7 +104,7 @@ class ChatGenerationCancelled(Exception):
 
 
 def get_llm_adapter() -> LLMAdapter:
-    return LLMAdapter()
+    return create_interactive_llm_adapter()
 
 
 def list_chat_sessions(session: Session, contract_id: int) -> list[ChatSession]:

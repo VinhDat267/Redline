@@ -1,5 +1,7 @@
 from dataclasses import dataclass
+import hashlib
 import hmac
+import logging
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
@@ -19,6 +21,9 @@ from app.schemas.auth import (
 from app.services import project_invitations as project_invitation_service
 
 
+logger = logging.getLogger(__name__)
+
+
 @dataclass(frozen=True)
 class GoogleAuthResult:
     user: User
@@ -27,6 +32,10 @@ class GoogleAuthResult:
 
 def normalize_email(email: str) -> str:
     return email.strip().lower()
+
+
+def _email_log_hash(email: str) -> str:
+    return hashlib.sha256(normalize_email(email).encode("utf-8")).hexdigest()[:12]
 
 
 def get_user_by_email(session: Session, email: str) -> User | None:
@@ -59,9 +68,19 @@ def register_user(session: Session, payload: AuthRegisterRequest) -> User:
 def authenticate_user(session: Session, payload: AuthLoginRequest) -> User:
     user = get_user_by_email(session, payload.email)
     if user is None or not user.password_hash or not verify_password(payload.password, user.password_hash):
+        logger.warning(
+            "Auth event: login_failed method=password email_hash=%s reason=invalid_credentials",
+            _email_log_hash(payload.email),
+        )
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
     if not user.is_active:
+        logger.warning(
+            "Auth event: login_failed method=password user_id=%s email_hash=%s reason=inactive_user",
+            user.id,
+            _email_log_hash(payload.email),
+        )
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User is inactive")
+    logger.info("Auth event: login_success user_id=%s method=password", user.id)
     return user
 
 
@@ -98,12 +117,15 @@ def verify_google_credential(credential: str) -> dict[str, object]:
             detail="Google login is temporarily unavailable",
         ) from exc
     except google_auth_exceptions.GoogleAuthError as exc:
+        logger.warning("Auth event: login_failed method=google reason=invalid_credential")
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Google credential") from exc
     except ValueError as exc:
+        logger.warning("Auth event: login_failed method=google reason=invalid_credential")
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Google credential") from exc
 
     issuer = claims.get("iss")
     if issuer not in {"accounts.google.com", "https://accounts.google.com"}:
+        logger.warning("Auth event: login_failed method=google reason=invalid_issuer")
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Google credential")
 
     return claims
@@ -115,26 +137,47 @@ def authenticate_google_user_with_result(session: Session, payload: AuthGoogleRe
     email_claim = claims.get("email")
 
     if not isinstance(google_sub, str) or not google_sub.strip():
+        logger.warning("Auth event: login_failed method=google reason=invalid_claims")
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Google credential")
     if not isinstance(email_claim, str) or not email_claim.strip():
+        logger.warning("Auth event: login_failed method=google reason=invalid_claims")
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Google credential")
     if not _is_verified_email_claim(claims.get("email_verified")):
+        logger.warning(
+            "Auth event: login_failed method=google email_hash=%s reason=unverified_email",
+            _email_log_hash(email_claim),
+        )
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Google email is not verified")
 
     email = normalize_email(email_claim)
     google_sub = google_sub.strip()
     linked_user = get_user_by_google_sub(session, google_sub)
     if linked_user is not None and linked_user.email != email:
+        logger.warning(
+            "Auth event: login_failed method=google email_hash=%s reason=google_already_linked",
+            _email_log_hash(email),
+        )
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Google account is already linked")
 
     user = get_user_by_email(session, email)
     if user is not None:
         if user.google_sub and user.google_sub != google_sub:
+            logger.warning(
+                "Auth event: login_failed method=google user_id=%s email_hash=%s reason=google_subject_mismatch",
+                user.id,
+                _email_log_hash(email),
+            )
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Google account is already linked")
         if not user.is_active:
+            logger.warning(
+                "Auth event: login_failed method=google user_id=%s email_hash=%s reason=inactive_user",
+                user.id,
+                _email_log_hash(email),
+            )
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User is inactive")
         changed = False
         password_removed = False
+        google_linked = False
         if not user.email_verified:
             if user.password_hash is not None:
                 user.password_hash = None
@@ -144,10 +187,16 @@ def authenticate_google_user_with_result(session: Session, payload: AuthGoogleRe
             changed = True
         if not user.google_sub:
             user.google_sub = google_sub
+            google_linked = True
             changed = True
         if changed:
             session.commit()
             session.refresh(user)
+        if password_removed:
+            logger.info("Auth event: password_removed user_id=%s reason=google_login_unverified_email", user.id)
+        if google_linked:
+            logger.info("Auth event: google_linked user_id=%s", user.id)
+        logger.info("Auth event: login_success user_id=%s method=google", user.id)
         return GoogleAuthResult(user=user, password_removed=password_removed)
 
     user = User(
@@ -161,6 +210,8 @@ def authenticate_google_user_with_result(session: Session, payload: AuthGoogleRe
     session.add(user)
     session.commit()
     session.refresh(user)
+    logger.info("Auth event: google_linked user_id=%s", user.id)
+    logger.info("Auth event: login_success user_id=%s method=google", user.id)
     return GoogleAuthResult(user=user, password_removed=False)
 
 
@@ -186,12 +237,17 @@ def change_current_user_password(session: Session, user: User, payload: UserPass
             detail="Password sign-in is not enabled for this account",
         )
     if not verify_password(payload.current_password, user.password_hash):
+        logger.warning(
+            "Auth event: password_change_failed user_id=%s reason=incorrect_current_password",
+            user.id,
+        )
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Current password is incorrect")
 
     user.password_hash = hash_password(payload.new_password)
     user.token_version += 1
     session.commit()
     session.refresh(user)
+    logger.info("Auth event: password_changed user_id=%s", user.id)
     return user
 
 
@@ -212,6 +268,7 @@ def set_current_user_password(session: Session, user: User, payload: UserPasswor
     user.token_version += 1
     session.commit()
     session.refresh(user)
+    logger.info("Auth event: password_set user_id=%s", user.id)
     return user
 
 

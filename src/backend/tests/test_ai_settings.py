@@ -1,3 +1,6 @@
+import pytest
+from pydantic import ValidationError
+
 from app.core.config import Settings
 
 
@@ -79,3 +82,35 @@ def test_settings_expose_pdf_ocr_env(monkeypatch):
     assert settings.pdf_text_min_printable_ratio == 0.9
     assert settings.pdf_text_max_duplicate_token_ratio == 0.3
     assert settings.pdf_blank_page_max_ink_ratio == 0.004
+
+
+def test_ai_fallback_defaults_to_empty_and_interactive_limits_have_defaults(monkeypatch):
+    for env_name in (
+        "REDLINE_AI_FALLBACK_PROVIDER",
+        "REDLINE_AI_INTERACTIVE_TIMEOUT_SECONDS",
+        "REDLINE_AI_INTERACTIVE_MAX_RETRIES",
+    ):
+        monkeypatch.delenv(env_name, raising=False)
+
+    settings = Settings(_env_file=None)
+
+    assert settings.ai_fallback_provider == ""
+    assert settings.ai_interactive_timeout_seconds == 30.0
+    assert settings.ai_interactive_max_retries == 1
+
+
+def test_settings_expose_and_validate_interactive_ai_limits(monkeypatch):
+    monkeypatch.setenv("REDLINE_AI_INTERACTIVE_TIMEOUT_SECONDS", "15.5")
+    monkeypatch.setenv("REDLINE_AI_INTERACTIVE_MAX_RETRIES", "2")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.ai_interactive_timeout_seconds == 15.5
+    assert settings.ai_interactive_max_retries == 2
+
+    for bad_timeout in (0, -5, float("nan"), float("inf")):
+        with pytest.raises(ValidationError, match="REDLINE_AI_INTERACTIVE_TIMEOUT_SECONDS"):
+            Settings(_env_file=None, ai_interactive_timeout_seconds=bad_timeout)
+
+    with pytest.raises(ValidationError, match="REDLINE_AI_INTERACTIVE_MAX_RETRIES"):
+        Settings(_env_file=None, ai_interactive_max_retries=0)

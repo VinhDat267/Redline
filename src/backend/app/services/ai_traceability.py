@@ -17,14 +17,18 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.models import ChangeItem, Requirement
 from app.services import compare as compare_service
-from app.services.llm_adapter import LLMAdapter, NormalizedTraceabilitySuggestionResult
+from app.services.llm_adapter import (
+    LLMAdapter,
+    NormalizedTraceabilitySuggestionResult,
+    create_interactive_llm_adapter,
+)
 
 
 _MAX_REQUIREMENTS_IN_PROMPT = 100  # guard against absurdly large projects
 
 
 def get_llm_adapter() -> LLMAdapter:
-    return LLMAdapter()
+    return create_interactive_llm_adapter()
 
 
 def suggest_traceability_links(

@@ -30,7 +30,7 @@ def _sanitize_batch_error_message(exc: Exception, *, default_message: str) -> st
 
 
 def get_llm_adapter() -> LLMAdapter:
-    return ai_review_drafts.get_llm_adapter()
+    return LLMAdapter()
 
 
 def create_compare_run_ai_batch_job(

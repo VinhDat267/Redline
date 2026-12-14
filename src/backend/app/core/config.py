@@ -1,4 +1,5 @@
 import json
+import math
 import os
 from pathlib import Path
 from typing import Annotated
@@ -65,13 +66,15 @@ class Settings(BaseSettings):
     ai_primary_provider: str = "gemini"
     ai_gemini_api_key: str | None = None
     ai_gemini_model: str = "gemini-3.1-flash-lite"
-    ai_fallback_provider: str = "openai"
+    ai_fallback_provider: str = ""
     ai_openai_api_key: str | None = None
     ai_openai_model: str = "gpt-4.1-mini"
     ai_openai_base_url: str | None = None
     ai_openai_fallback_api_key: str | None = None
     ai_openai_fallback_model: str | None = None
     ai_openai_fallback_base_url: str | None = None
+    ai_interactive_timeout_seconds: float = 30.0
+    ai_interactive_max_retries: int = 1
     ai_batch_worker_enabled: bool = True
     ai_batch_concurrency: int = 2
     ai_batch_poll_interval_ms: int = 2000
@@ -188,6 +191,10 @@ class Settings(BaseSettings):
                 raise ValueError(f"{bound_name} must be greater than 0")
         if self.trusted_proxy_hops < 0:
             raise ValueError("REDLINE_TRUSTED_PROXY_HOPS must be 0 or greater")
+        if not math.isfinite(self.ai_interactive_timeout_seconds) or self.ai_interactive_timeout_seconds <= 0:
+            raise ValueError("REDLINE_AI_INTERACTIVE_TIMEOUT_SECONDS must be greater than 0")
+        if self.ai_interactive_max_retries < 1:
+            raise ValueError("REDLINE_AI_INTERACTIVE_MAX_RETRIES must be 1 or greater")
         if self.rag_embedding_dimensions != EMBEDDING_DIMENSIONS:
             raise ValueError(
                 f"REDLINE_RAG_EMBEDDING_DIMENSIONS must match pgvector schema dimension {EMBEDDING_DIMENSIONS}"

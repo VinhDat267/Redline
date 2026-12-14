@@ -1041,6 +1041,60 @@ def test_contract_draft_parse_returns_422_when_parser_rejects_draft(client, auth
     assert parse_response.json()["detail"] == "PDF parser quality policy failed"
 
 
+def test_parse_contract_draft_logs_parse_error_and_handles_empty_message(client, auth_headers, monkeypatch, caplog):
+    import logging
+
+    project_response = client.post(
+        "/api/v1/projects",
+        json={"name": "Contract Parse Logging", "description": "Log DocumentParseError"},
+        headers=auth_headers,
+    )
+    assert project_response.status_code == 201
+    project_id = project_response.json()["data"]["id"]
+
+    contract_response = client.post(
+        f"/api/v1/projects/{project_id}/contracts",
+        json={"title": "Parse Log NDA", "contract_type": "NDA", "description": "Parse error log"},
+        headers=auth_headers,
+    )
+    assert contract_response.status_code == 201
+    contract_id = contract_response.json()["data"]["id"]
+
+    draft_response = client.post(
+        f"/api/v1/contracts/{contract_id}/drafts",
+        files={
+            "file": (
+                "broken.docx",
+                _build_contract_docx([("Clause 1", "Heading 1")]),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+        data={"draft_label": "v1"},
+        headers=auth_headers,
+    )
+    assert draft_response.status_code == 201
+    draft_id = draft_response.json()["data"]["id"]
+
+    monkeypatch.setattr(
+        document_service,
+        "parse_document_version",
+        lambda database, draft: (_ for _ in ()).throw(DocumentParseError("")),
+    )
+
+    with caplog.at_level(logging.ERROR, logger="app.api.routes.contracts"):
+        parse_response = client.post(
+            f"/api/v1/contract-drafts/{draft_id}/parse",
+            headers=auth_headers,
+        )
+
+    assert parse_response.status_code == 422
+    assert parse_response.json()["detail"] == "Document could not be parsed"
+    assert any(
+        record.levelno == logging.ERROR and record.exc_info is not None
+        for record in caplog.records
+    )
+
+
 def test_contract_chat_answer_excludes_unrelated_clause_text(client, auth_headers):
     project_response = client.post(
         "/api/v1/projects",

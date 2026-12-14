@@ -10,7 +10,11 @@ from sqlalchemy.orm import Session
 
 from app.models import AIRequirementCandidate, DocumentBlock, DocumentVersion, Requirement
 from app.models.mixins import utcnow
-from app.services.llm_adapter import LLMAdapter, NormalizedRequirementCandidate
+from app.services.llm_adapter import (
+    LLMAdapter,
+    NormalizedRequirementCandidate,
+    create_interactive_llm_adapter,
+)
 
 
 CANDIDATE_STATUS_PENDING = "pending"
@@ -21,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 
 def get_llm_adapter() -> LLMAdapter:
-    return LLMAdapter()
+    return create_interactive_llm_adapter()
 
 
 def list_requirement_candidates(
