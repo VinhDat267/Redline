@@ -1358,3 +1358,292 @@ def test_auth_routes_reject_shared_hosting_platform_cors_preflight(client):
 
         assert response.status_code == 400
         assert "access-control-allow-origin" not in response.headers
+
+
+def test_google_login_reports_password_removed_flag_accurately(client, session_factory, monkeypatch):
+    from sqlalchemy import select
+
+    from app.models import User
+    from app.services import auth as auth_service
+
+    # 1. New Google-only user -> password_removed is False
+    monkeypatch.setattr(
+        auth_service,
+        "verify_google_credential",
+        lambda credential: {
+            "sub": "google-sub-fresh-flag",
+            "email": "fresh-google-flag@example.com",
+            "email_verified": True,
+            "name": "Fresh Google",
+        },
+        raising=False,
+    )
+    fresh_response = client.post("/api/v1/auth/google", json={"credential": "fresh-token"})
+    assert fresh_response.status_code == 200
+    assert fresh_response.json()["data"]["password_removed"] is False
+    client.cookies.clear()
+
+    # 2. Existing verified local user -> password kept, password_removed is False
+    verified_register = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "verified-flag@example.com",
+            "display_name": "Verified Local",
+            "password": "redline123",
+        },
+    )
+    assert verified_register.status_code == 201
+    client.cookies.clear()
+    with session_factory() as session:
+        user = session.scalar(select(User).where(User.email == "verified-flag@example.com"))
+        assert user is not None
+        user.email_verified = True
+        session.commit()
+
+    monkeypatch.setattr(
+        auth_service,
+        "verify_google_credential",
+        lambda credential: {
+            "sub": "google-sub-verified-flag",
+            "email": "verified-flag@example.com",
+            "email_verified": True,
+            "name": "Verified Google",
+        },
+        raising=False,
+    )
+    verified_google = client.post("/api/v1/auth/google", json={"credential": "verified-token"})
+    assert verified_google.status_code == 200
+    verified_payload = verified_google.json()["data"]
+    assert verified_payload["password_removed"] is False
+    assert verified_payload["user"]["has_password"] is True
+    client.cookies.clear()
+
+    # 3. Existing unverified local user with password -> removed on first Google login only
+    unverified_register = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "unverified-flag@example.com",
+            "display_name": "Unverified Local",
+            "password": "attacker-password-123",
+        },
+    )
+    assert unverified_register.status_code == 201
+    client.cookies.clear()
+
+    monkeypatch.setattr(
+        auth_service,
+        "verify_google_credential",
+        lambda credential: {
+            "sub": "google-sub-unverified-flag",
+            "email": "unverified-flag@example.com",
+            "email_verified": True,
+            "name": "Real Owner",
+        },
+        raising=False,
+    )
+    first_google = client.post("/api/v1/auth/google", json={"credential": "owner-token-1"})
+    assert first_google.status_code == 200
+    first_payload = first_google.json()["data"]
+    assert first_payload["password_removed"] is True
+    assert first_payload["user"]["has_password"] is False
+    assert first_payload["user"]["google_linked"] is True
+    client.cookies.clear()
+
+    second_google = client.post("/api/v1/auth/google", json={"credential": "owner-token-2"})
+    assert second_google.status_code == 200
+    assert second_google.json()["data"]["password_removed"] is False
+
+
+def test_set_password_succeeds_for_google_linked_passwordless_user_and_revokes_old_tokens(client, monkeypatch):
+    from app.services import auth as auth_service
+
+    monkeypatch.setattr(
+        auth_service,
+        "verify_google_credential",
+        lambda credential: {
+            "sub": "google-sub-set-password",
+            "email": "google-set-pw@example.com",
+            "email_verified": True,
+            "name": "Google Set Password",
+        },
+        raising=False,
+    )
+    google_response = client.post("/api/v1/auth/google", json={"credential": "valid-token"})
+    assert google_response.status_code == 200
+    google_payload = google_response.json()["data"]
+    assert google_payload["user"]["has_password"] is False
+    assert google_payload["user"]["google_linked"] is True
+
+    old_csrf = google_payload["csrf_token"]
+    old_cookie_token = client.cookies.get("redline_session")
+    assert old_cookie_token
+
+    missing_csrf = client.post(
+        "/api/v1/auth/me/password/set",
+        json={"new_password": "new-secure-password-123"},
+    )
+    assert missing_csrf.status_code == 403
+
+    set_response = client.post(
+        "/api/v1/auth/me/password/set",
+        headers={"X-CSRF-Token": old_csrf},
+        json={"new_password": "new-secure-password-123"},
+    )
+    assert set_response.status_code == 200
+    set_payload = set_response.json()["data"]
+    assert set_payload["user"]["has_password"] is True
+    assert set_payload["user"]["google_linked"] is True
+    assert set_payload["csrf_token"]
+    assert set_payload["csrf_token"] != old_csrf
+    assert "redline_session=" in set_response.headers["set-cookie"]
+
+    # Newly issued cookie + rotated CSRF token work immediately
+    profile_update = client.patch(
+        "/api/v1/auth/me",
+        headers={"X-CSRF-Token": set_payload["csrf_token"]},
+        json={"display_name": "Updated Google User"},
+    )
+    assert profile_update.status_code == 200
+    assert profile_update.json()["data"]["display_name"] == "Updated Google User"
+
+    # Old token is revoked
+    client.cookies.clear()
+    revoked_bearer = client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {old_cookie_token}"},
+    )
+    assert revoked_bearer.status_code == 401
+
+    # Can now sign in with the newly set password
+    login_response = client.post(
+        "/api/v1/auth/login",
+        json={"email": "google-set-pw@example.com", "password": "new-secure-password-123"},
+    )
+    assert login_response.status_code == 200
+    assert login_response.json()["data"]["user"]["has_password"] is True
+
+
+def test_set_password_rejects_invalid_account_states_and_invalid_passwords(client, session_factory, monkeypatch):
+    from app.core.security import create_access_token
+    from app.models import User
+    from app.services import auth as auth_service
+
+    # 1. Local account that already has a password -> 400
+    register_response = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "already-has-pw@example.com",
+            "display_name": "Has Password",
+            "password": "existing-password-123",
+        },
+    )
+    assert register_response.status_code == 201
+    local_csrf = register_response.json()["data"]["csrf_token"]
+
+    already_set_response = client.post(
+        "/api/v1/auth/me/password/set",
+        headers={"X-CSRF-Token": local_csrf},
+        json={"new_password": "another-password-123"},
+    )
+    assert already_set_response.status_code == 400
+    assert already_set_response.json()["detail"] == "A password is already set for this account"
+    client.cookies.clear()
+
+    # 2. Passwordless account without Google link -> 400
+    with session_factory() as session:
+        unlinked_user = User(
+            email="no-google-no-pw@example.com",
+            display_name="Unlinked User",
+            password_hash=None,
+            google_sub=None,
+            email_verified=False,
+            is_active=True,
+        )
+        session.add(unlinked_user)
+        session.commit()
+        session.refresh(unlinked_user)
+        unlinked_token = create_access_token(unlinked_user.id, token_version=0)
+
+    unlinked_response = client.post(
+        "/api/v1/auth/me/password/set",
+        headers={"Authorization": f"Bearer {unlinked_token}"},
+        json={"new_password": "valid-password-123"},
+    )
+    assert unlinked_response.status_code == 400
+    assert unlinked_response.json()["detail"] == "Password setup is only available for Google-linked accounts"
+
+    # 3. Google-linked passwordless user sending invalid passwords -> 422
+    monkeypatch.setattr(
+        auth_service,
+        "verify_google_credential",
+        lambda credential: {
+            "sub": "google-sub-validation",
+            "email": "google-pw-val@example.com",
+            "email_verified": True,
+            "name": "Validation User",
+        },
+        raising=False,
+    )
+    google_login = client.post("/api/v1/auth/google", json={"credential": "val-token"})
+    assert google_login.status_code == 200
+    google_csrf = google_login.json()["data"]["csrf_token"]
+
+    for bad_password in ("        ", "short", "a" * 129):
+        bad_response = client.post(
+            "/api/v1/auth/me/password/set",
+            headers={"X-CSRF-Token": google_csrf},
+            json={"new_password": bad_password},
+        )
+        assert bad_response.status_code == 422, f"Expected 422 for {bad_password!r}, got {bad_response.status_code}"
+
+    # 4. Once password is set on Google-linked account, a second call is rejected with 400
+    first_set = client.post(
+        "/api/v1/auth/me/password/set",
+        headers={"X-CSRF-Token": google_csrf},
+        json={"new_password": "first-valid-password"},
+    )
+    assert first_set.status_code == 200
+    rotated_csrf = first_set.json()["data"]["csrf_token"]
+
+    second_set = client.post(
+        "/api/v1/auth/me/password/set",
+        headers={"X-CSRF-Token": rotated_csrf},
+        json={"new_password": "second-valid-password"},
+    )
+    assert second_set.status_code == 400
+    assert second_set.json()["detail"] == "A password is already set for this account"
+
+
+def test_set_password_enforces_rate_limit(client, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "auth_password_change_rate_limit_max_attempts", 2, raising=False)
+    monkeypatch.setattr(settings, "auth_rate_limit_window_seconds", 60, raising=False)
+
+    register_response = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "set-pw-rate-limit@example.com",
+            "display_name": "Rate Limit User",
+            "password": "existing-password-123",
+        },
+    )
+    assert register_response.status_code == 201
+    headers = {"X-CSRF-Token": register_response.json()["data"]["csrf_token"]}
+
+    for _ in range(2):
+        response = client.post(
+            "/api/v1/auth/me/password/set",
+            headers=headers,
+            json={"new_password": "attempt-password-123"},
+        )
+        assert response.status_code == 400
+
+    limited = client.post(
+        "/api/v1/auth/me/password/set",
+        headers=headers,
+        json={"new_password": "attempt-password-123"},
+    )
+    assert limited.status_code == 429
+    assert limited.headers["retry-after"].isdigit()
+    assert limited.json()["detail"] == "Too many authentication attempts. Try again later."

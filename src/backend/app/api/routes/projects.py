@@ -221,7 +221,7 @@ def list_project_invitations(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    project_access_service.ensure_project_access_or_404(database, project_id, current_user.id)
+    project_access_service.ensure_project_admin_or_403(database, project_id, current_user.id)
     invitations = project_invitation_service.list_project_invitations(database, project_id)
     return {
         "data": [

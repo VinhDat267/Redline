@@ -1272,4 +1272,92 @@ describe("ProjectDetailPage", () => {
     expect(screen.queryByRole("button", { name: /remove member owner@example.com/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /remove member reviewer@example.com/i })).not.toBeInTheDocument();
   });
+
+  test("loads contracts and members without an error toast when invitations returns 403 for a viewer", async () => {
+    globalThis.EventSource = SpyEventSource;
+    const members = [
+      buildMember(1, "viewer", "reviewer@example.com"),
+      buildMember(2, "owner", "owner@example.com")
+    ];
+
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+
+      if (url.endsWith("/api/v1/projects/1") && method === "GET") {
+        return Promise.resolve(jsonResponse(buildProjectPayload({ current_user_role: "viewer" })));
+      }
+      if (url.endsWith("/api/v1/projects/1/contracts") && method === "GET") {
+        return Promise.resolve(
+          jsonResponse({ data: [buildDocument({ id: 11, project_id: 1, title: "Master Services Agreement" })] })
+        );
+      }
+      if (url.endsWith("/api/v1/projects/1/members") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: members }));
+      }
+      if (url.endsWith("/api/v1/projects/1/invitations") && method === "GET") {
+        return Promise.resolve(jsonResponse({ detail: "Project admin access required" }, 403));
+      }
+      if (url.endsWith("/api/v1/projects/1/requirements") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      if (url.endsWith("/api/v1/projects/1/test-cases") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      if (url.endsWith("/activity-logs")) {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      if (url.endsWith("/api/v1/auth/my-invitations")) {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url} ${method}`));
+    });
+
+    renderProjectDetail();
+
+    expect(await screen.findByText("Master Services Agreement")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: /team/i }));
+    expect(await screen.findByRole("heading", { name: /active members/i })).toBeInTheDocument();
+    expect(screen.getByText("owner@example.com")).toBeInTheDocument();
+    expect(screen.getByText("reviewer@example.com")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /pending invitations/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    const invitationCallsBeforeSse = fetch.mock.calls.filter(([url]) =>
+      String(url).endsWith("/api/v1/projects/1/invitations")
+    ).length;
+
+    act(() => {
+      SpyEventSource.instances[0]?.emitProjectUpdate({
+        type: "invitation_created",
+        project_id: 1,
+        actor_display_name: "Owner",
+        data: { email: "secret-invitee@example.com" }
+      });
+    });
+
+    expect(await screen.findByText(/sent an invitation/i)).toBeInTheDocument();
+    expect(screen.queryByText(/do not have permission/i)).not.toBeInTheDocument();
+    const invitationCallsAfterSse = fetch.mock.calls.filter(([url]) =>
+      String(url).endsWith("/api/v1/projects/1/invitations")
+    ).length;
+    expect(invitationCallsAfterSse).toBe(invitationCallsBeforeSse);
+  });
+
+  test("still surfaces non-403 errors from the invitations endpoint", async () => {
+    mockRoleWorkspace([buildMember(1, "owner", "reviewer@example.com")]);
+    const defaultImplementation = fetch.getMockImplementation();
+    fetch.mockImplementation((input, init = {}) => {
+      if (String(input).endsWith("/api/v1/projects/1/invitations") && (init.method || "GET") === "GET") {
+        return Promise.resolve(jsonResponse({ detail: "Invitations service unavailable" }, 500));
+      }
+      return defaultImplementation(input, init);
+    });
+
+    renderProjectDetail();
+
+    expect(await screen.findByText("Invitations service unavailable")).toBeInTheDocument();
+  });
 });

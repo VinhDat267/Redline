@@ -73,6 +73,17 @@ function getLatestProjectWorkspaceTimestamp(project, documents) {
   );
 }
 
+async function listProjectInvitationsOrEmpty(token, projectId) {
+  try {
+    return await listProjectInvitations(token, projectId);
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 403) {
+      return [];
+    }
+    throw err;
+  }
+}
+
 /* ─── Binance-spec inline table ─── */
 function InlineTable({ headers, rows, colWidths }) {
   return (
@@ -248,7 +259,7 @@ export function ProjectDetailPage() {
           getProject(token, projectId),
           listProjectContracts(token, projectId),
           listProjectMembers(token, projectId),
-          listProjectInvitations(token, projectId),
+          listProjectInvitationsOrEmpty(token, projectId),
           listProjectRequirements(token, projectId),
           listProjectTestCases(token, projectId),
           listProjectActivityLogs(token, projectId)
@@ -343,10 +354,22 @@ export function ProjectDetailPage() {
     }
   }, [hasValidProjectId, logout, projectId, token]);
 
+  const currentUserMembership = members.find(m => m.user_id === user?.id);
+  // The member list reflects role changes pushed over SSE; the project payload covers the first load.
+  const currentUserRole = normalizeProjectRole(currentUserMembership?.role ?? project?.current_user_role);
+  const isCurrentUserOwner = currentUserRole === "owner";
+  const canManageMembers = canManageProjectMembers(currentUserRole);
+  // While the role is unknown, keep actions visible; the backend still enforces roles.
+  const canEditContent = !currentUserRole || canEditProjectContent(currentUserRole);
+
   const refreshInvitationInventory = useCallback(async () => {
     if (!hasValidProjectId) return false;
+    if (currentUserRole && !canManageMembers) {
+      setInvitations([]);
+      return true;
+    }
     try {
-      const invitationPayload = await listProjectInvitations(token, projectId);
+      const invitationPayload = await listProjectInvitationsOrEmpty(token, projectId);
       setInvitations(invitationPayload);
       setError("");
       return true;
@@ -359,7 +382,7 @@ export function ProjectDetailPage() {
       setError(refreshError.message);
       return false;
     }
-  }, [hasValidProjectId, logout, projectId, token]);
+  }, [canManageMembers, currentUserRole, hasValidProjectId, logout, projectId, token]);
 
   const refreshActivityLogs = useCallback(async () => {
     if (!hasValidProjectId) return;
@@ -881,7 +904,7 @@ export function ProjectDetailPage() {
         setMembers(memberPayload);
         setFeedback("Member added to project successfully.");
       } else {
-        const invitationPayload = await listProjectInvitations(token, projectId);
+        const invitationPayload = await listProjectInvitationsOrEmpty(token, projectId);
         setInvitations(invitationPayload);
         const invitedEmail = result.invitation?.email || email;
         if (result.invite_token && result.invitation?.id) {
@@ -983,14 +1006,6 @@ export function ProjectDetailPage() {
       setMemberDeleteTarget(null);
     }
   }
-
-  const currentUserMembership = members.find(m => m.user_id === user?.id);
-  // The member list reflects role changes pushed over SSE; the project payload covers the first load.
-  const currentUserRole = normalizeProjectRole(currentUserMembership?.role ?? project?.current_user_role);
-  const isCurrentUserOwner = currentUserRole === "owner";
-  const canManageMembers = canManageProjectMembers(currentUserRole);
-  // While the role is unknown, keep actions visible; the backend still enforces roles.
-  const canEditContent = !currentUserRole || canEditProjectContent(currentUserRole);
 
   const selectedDocument = documents[0] ?? null;
   const filteredRequirements = requirements.filter((requirement) => {

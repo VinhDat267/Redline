@@ -807,4 +807,105 @@ describe("AuthProvider session security", () => {
       expect(logoutCall[1].headers["X-CSRF-Token"]).toBe("rotated-csrf-token");
     });
   });
+
+  test("tracks passwordRemovedNotice from Google login and clears it after setPassword with CSRF rotation", async () => {
+    const googleUser = {
+      id: 12,
+      email: "victim@example.com",
+      display_name: "Real Owner",
+      has_password: false,
+      google_linked: true,
+      is_active: true
+    };
+
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+
+      if (url.includes("/api/v1/auth/google") && method === "POST") {
+        return Promise.resolve(
+          jsonResponse({
+            data: {
+              csrf_token: "google-removed-csrf",
+              user: googleUser,
+              pending_project_invitations: [],
+              password_removed: true
+            }
+          })
+        );
+      }
+
+      if (url.includes("/api/v1/auth/me/password/set") && method === "POST") {
+        return Promise.resolve(
+          jsonResponse({
+            data: {
+              user: { ...googleUser, has_password: true },
+              csrf_token: "after-set-csrf"
+            }
+          })
+        );
+      }
+
+      if (url.includes("/api/v1/auth/my-invitations") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+
+      if (url.includes("/api/v1/auth/logout") && method === "POST") {
+        return Promise.resolve(jsonResponse({}, 204));
+      }
+
+      return Promise.reject(new Error(`Unhandled request: ${url} ${method}`));
+    });
+
+    function PasswordSetupProbe() {
+      const { loginWithGoogle, setPassword, logout, passwordRemovedNotice, user } = useAuth();
+      return (
+        <div>
+          <output data-testid="notice">{passwordRemovedNotice ? "removed" : "none"}</output>
+          <output data-testid="has-password">{user?.has_password ? "yes" : "no"}</output>
+          <button type="button" onClick={() => void loginWithGoogle("google-token")}>
+            Google Sign In
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              await setPassword({ new_password: "new-password-123" });
+              logout();
+            }}
+          >
+            Set Password And Logout
+          </button>
+        </div>
+      );
+    }
+
+    render(
+      <AuthProvider>
+        <PasswordSetupProbe />
+      </AuthProvider>
+    );
+
+    expect(screen.getByTestId("notice")).toHaveTextContent("none");
+
+    fireEvent.click(screen.getByRole("button", { name: /google sign in/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("notice")).toHaveTextContent("removed");
+      expect(screen.getByTestId("has-password")).toHaveTextContent("no");
+    });
+
+    const storedAfterGoogle = JSON.parse(window.sessionStorage.getItem(AUTH_STORAGE_KEY));
+    expect(storedAfterGoogle.password_removed).toBeUndefined();
+
+    fireEvent.click(screen.getByRole("button", { name: /set password and logout/i }));
+
+    await waitFor(() => {
+      const logoutCall = fetch.mock.calls.find(
+        ([url, opts]) => String(url).includes("/api/v1/auth/logout") && opts?.method === "POST"
+      );
+      expect(logoutCall).toBeTruthy();
+      expect(logoutCall[1].headers["X-CSRF-Token"]).toBe("after-set-csrf");
+    });
+    expect(screen.getByTestId("notice")).toHaveTextContent("none");
+  });
 });

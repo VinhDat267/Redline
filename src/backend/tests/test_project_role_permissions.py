@@ -191,6 +191,51 @@ def test_non_members_still_get_404_not_403(client, auth_headers, register_user):
     assert response.status_code == 404
 
 
+def test_list_project_invitations_requires_admin_or_owner(
+    client, auth_headers, session_factory, add_project_member_for_test
+):
+    from app.core.security import create_access_token
+    from app.models import User
+
+    project_id, _ = _create_project_with_document(client, auth_headers)
+    invite_response = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        json={"user_email": "pending-invitee@example.com", "role": "reviewer"},
+        headers=auth_headers,
+    )
+    assert invite_response.status_code == 201
+
+    def _create_headers(email: str, display_name: str, role: str | None = None) -> dict[str, str]:
+        with session_factory() as session:
+            user = User(email=email, display_name=display_name, password_hash=None, is_active=True)
+            session.add(user)
+            session.commit()
+            session.refresh(user)
+            user_id = user.id
+        if role is not None:
+            add_project_member_for_test(project_id, user_id, role=role)
+        return {"Authorization": f"Bearer {create_access_token(user_id, token_version=0)}"}
+
+    viewer_headers = _create_headers("invite-viewer@example.com", "Viewer Member", role="viewer")
+    reviewer_headers = _create_headers("invite-reviewer@example.com", "Reviewer Member", role="reviewer")
+    editor_headers = _create_headers("invite-editor@example.com", "Editor Member", role="editor")
+    admin_headers = _create_headers("invite-admin@example.com", "Admin Member", role="admin")
+    outsider_headers = _create_headers("invite-outsider@example.com", "Invite Outsider", role=None)
+
+    for member_headers in (viewer_headers, reviewer_headers, editor_headers):
+        response = client.get(f"/api/v1/projects/{project_id}/invitations", headers=member_headers)
+        assert response.status_code == 403, response.text
+        assert response.json()["detail"] == "Project admin access required"
+
+    for allowed_headers in (admin_headers, auth_headers):
+        response = client.get(f"/api/v1/projects/{project_id}/invitations", headers=allowed_headers)
+        assert response.status_code == 200, response.text
+        assert [item["email"] for item in response.json()["data"]] == ["pending-invitee@example.com"]
+
+    outsider_response = client.get(f"/api/v1/projects/{project_id}/invitations", headers=outsider_headers)
+    assert outsider_response.status_code == 404
+
+
 def test_project_responses_include_current_user_role(client, auth_headers, register_user, add_project_member_for_test):
     project_id, _ = _create_project_with_document(client, auth_headers)
     viewer_headers = _member(register_user, add_project_member_for_test, project_id, "viewer")
