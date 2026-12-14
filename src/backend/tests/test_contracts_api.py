@@ -1964,6 +1964,57 @@ def test_compare_overview_intent_distinguishes_generic_and_topic_specific_questi
     assert contract_chat._is_compare_overview_query("What changed about payment terms?") is False
 
 
+@pytest.mark.parametrize(
+    "query",
+    [
+        "What is the retention period in this contract?",
+        "Is the content of this document final?",
+        "What is the extension clause in the contract?",
+        "Is written notice required under this contract?",
+        "What are the maintenance terms in this contract?",
+        "What is the entitlement in this document?",
+        "What is the unnamed clause in this contract?",
+    ],
+)
+def test_contract_chat_intent_classifiers_do_not_match_substrings(query):
+    normalized = contract_chat._normalize_query_for_intent(query)
+    assert contract_chat._is_contract_title_query(normalized) is False
+    assert contract_chat._is_contract_metadata_query(normalized) is False
+    assert contract_chat._is_vietnamese_name_query(query) is False
+    assert contract_chat._is_vietnamese_metadata_query(query) is False
+
+
+@pytest.mark.parametrize(
+    ("query", "expected_vietnamese"),
+    [
+        ("What is the name of this contract?", False),
+        ("What is the title of this document?", False),
+        ("Tên tài liệu là gì?", True),
+        ("ten hop dong la gi", True),
+        ("Tên hợp đồng này là gì?", True),
+    ],
+)
+def test_contract_chat_title_queries_still_match_whole_words_and_phrases(query, expected_vietnamese):
+    normalized = contract_chat._normalize_query_for_intent(query)
+    assert contract_chat._is_contract_title_query(normalized) is True
+    assert contract_chat._is_vietnamese_metadata_query(query) is expected_vietnamese
+
+
+def test_contract_chat_identity_and_name_recall_respect_word_boundaries():
+    assert contract_chat._is_contract_identity_query(
+        contract_chat._normalize_query_for_intent("Tài liệu giao dịch này quy định gì?")
+    ) is False
+    assert contract_chat._is_contract_identity_query(
+        contract_chat._normalize_query_for_intent("Tài liệu này là tài liệu gì?")
+    ) is True
+    assert contract_chat._is_name_recall_query("Who am in charge of compliance?") is False
+    assert contract_chat._is_name_recall_query("Who am I?") is True
+    assert contract_chat._is_name_recall_query("What's my name?") is True
+    assert contract_chat._is_name_recall_query("Tôi tên là gì?") is True
+    assert contract_chat._is_vietnamese_name_query("Tôi tên là gì?") is True
+    assert contract_chat._is_vietnamese_name_query("What is my stoic clause?") is False
+
+
 def test_partial_patch_contract_and_draft_preserve_omitted_fields(client, auth_headers):
     project_response = client.post(
         "/api/v1/projects",
