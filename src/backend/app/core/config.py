@@ -104,14 +104,14 @@ class Settings(BaseSettings):
     tesseract_cmd: str | None = None
     tessdata_prefix: str | None = None
     pdf_ocr_languages: str = "eng+vie"
-    pdf_ocr_min_confidence: float = 80.0
+    pdf_ocr_min_confidence: float = 65.0
     pdf_ocr_min_retained_tokens: int = 12
-    pdf_ocr_max_low_confidence_token_ratio: float = 0.25
+    pdf_ocr_max_low_confidence_token_ratio: float = 0.40
     pdf_ocr_dpi: int = 200
     pdf_text_min_chars_per_page: int = 40
     pdf_text_min_tokens_per_page: int = 8
     pdf_text_min_printable_ratio: float = 0.85
-    pdf_text_max_duplicate_token_ratio: float = 0.35
+    pdf_text_max_duplicate_token_ratio: float = 0.85
     pdf_blank_page_max_ink_ratio: float = 0.005
     docx_max_entries: int = 500
     docx_max_uncompressed_bytes: int = 100_000_000

@@ -848,7 +848,12 @@ def _partition_text_blocks(
     for block in blocks:
         if block.block_type == "table_row":
             continue
-        partitions[(block.surface.surface_type, block.surface.surface_key)].append(block)
+        partition_key = (
+            ("page", "pdf-pages")
+            if block.surface.surface_type == "page"
+            else (block.surface.surface_type, block.surface.surface_key)
+        )
+        partitions[partition_key].append(block)
     return partitions
 
 

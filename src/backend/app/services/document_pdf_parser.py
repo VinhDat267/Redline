@@ -30,6 +30,13 @@ from app.services.text_normalization import nfc
 _TOKEN_RE = re.compile(r"\w+", re.UNICODE)
 _NUMBERED_HEADING_RE = re.compile(r"^(?P<number>\d+(?:\.\d+){0,5})\.?\s+\S")
 _LIST_ITEM_RE = re.compile(r"^(?:\([A-Za-z0-9]+\)|[A-Za-z0-9]+[.)]|[-*+])\s+\S")
+_PAGE_NUMBER_LINE_RE = re.compile(
+    r"^(?:(?:page|trang)\s+\d+(?:\s*(?:of|/|trên)\s*\d+)?|-\s*\d+\s*-|\d{1,4})$",
+    re.IGNORECASE,
+)
+_SENTENCE_END_RE = re.compile(r"""[.!?:;…]["')\]]*$""")
+_HYPHEN_WORD_END_RE = re.compile(r"\w-$")
+_WORD_START_RE = re.compile(r"^\w")
 _LEGAL_HEADING_RE = re.compile(
     r"^(?:"
     r"(?:article|section|clause)\s+\d+"
@@ -237,7 +244,12 @@ def build_pdf_document_draft(
             page_number = page_index + 1
             _ensure_pixmap_within_bounds(page, page_index, 1.0, parser_settings)
             native_text = page.get_text("text") or ""
-            if _text_layer_is_reliable(native_text, parser_settings):
+            has_large_image = _has_large_raster_image(page)
+            if _text_layer_is_reliable(
+                native_text,
+                parser_settings,
+                has_large_raster_image=has_large_image,
+            ):
                 pages.append(
                     _PageText(
                         page_number=page_number,
@@ -385,6 +397,20 @@ def build_pdf_document_draft(
         default=None,
     )
 
+    failed_page_count = sum(1 for mode in extraction_modes_by_page.values() if mode == "failed")
+    non_blank_page_count = len(pages) + failed_page_count
+    if pages and failed_page_count > 0 and failed_page_count * 2 < non_blank_page_count:
+        for diagnostic in diagnostics:
+            if diagnostic.severity == "error" and diagnostic.code in {
+                "pdf_ocr_quality_failed",
+                "pdf_ocr_runtime_failed",
+                "pdf_text_layer_unreliable",
+            }:
+                diagnostic.severity = "warning"
+                failed_page = diagnostic.metadata.get("page")
+                if failed_page is not None:
+                    warnings.append(f"Skipped unreadable PDF page {failed_page}: {diagnostic.message}")
+
     has_errors = any(diagnostic.severity == "error" for diagnostic in diagnostics)
     if not surfaces and not has_errors:
         diagnostics.append(
@@ -406,12 +432,29 @@ def build_pdf_document_draft(
         page_count=page_count,
         text_layer_page_count=sum(1 for page in pages if page.extraction_mode == "text_layer"),
         ocr_page_count=sum(1 for page in pages if page.extraction_mode == "ocr"),
-        failed_page_count=sum(1 for mode in extraction_modes_by_page.values() if mode == "failed"),
+        failed_page_count=failed_page_count,
         table_like_page_count=len(table_like_pages),
         extraction_modes_by_page=extraction_modes_by_page,
         ocr_languages=parser_settings.pdf_ocr_languages,
         average_ocr_confidence=round(mean(ocr_confidences), 2) if ocr_confidences else None,
     )
+    failure_message: str | None = None
+    if policy_result == "fail":
+        error_details = [
+            (
+                f"page {d.metadata['page']}: {d.message}"
+                if d.metadata.get("page") is not None
+                else d.message
+            )
+            for d in diagnostics
+            if d.severity == "error"
+        ]
+        detail_suffix = "; ".join(error_details[:3])
+        failure_message = (
+            f"PDF parser quality policy failed ({detail_suffix})"
+            if detail_suffix
+            else "PDF parser quality policy failed"
+        )
     quality_report = ParserQualityReport(
         policy_result=policy_result,
         coverage=ParserCoverage(
@@ -423,7 +466,7 @@ def build_pdf_document_draft(
             low_confidence_token_ratio=max_low_confidence_ratio,
         ),
         diagnostics=diagnostics,
-        failure_message="PDF parser quality policy failed" if policy_result == "fail" else None,
+        failure_message=failure_message,
     )
 
     return ParsedDocumentDraft(
@@ -550,14 +593,46 @@ def run_ocr_for_page(
     )
 
 
-def _text_layer_is_reliable(text: str, parser_settings: Settings) -> bool:
+def _has_large_raster_image(page) -> bool:
+    rect = getattr(page, "rect", None)
+    page_area = float(rect.width * rect.height) if rect is not None else 0.0
+    if page_area <= 0:
+        return False
+    get_image_info = getattr(page, "get_image_info", None)
+    if callable(get_image_info):
+        try:
+            images = get_image_info(xrefs=False)
+        except Exception:
+            images = []
+        for info in images:
+            bbox = info.get("bbox") if isinstance(info, dict) else None
+            if bbox and len(bbox) == 4:
+                img_area = max(0.0, (bbox[2] - bbox[0]) * (bbox[3] - bbox[1]))
+                if img_area / page_area >= 0.25:
+                    return True
+        return False
+    return False
+
+
+def _text_layer_is_reliable(
+    text: str,
+    parser_settings: Settings,
+    *,
+    has_large_raster_image: bool = False,
+) -> bool:
     normalized = normalize_content(text)
-    if len(normalized) < parser_settings.pdf_text_min_chars_per_page:
+    if not normalized:
         return False
 
     tokens = _tokens(normalized)
-    if len(tokens) < parser_settings.pdf_text_min_tokens_per_page:
+    if not tokens:
         return False
+
+    if has_large_raster_image:
+        if len(normalized) < parser_settings.pdf_text_min_chars_per_page:
+            return False
+        if len(tokens) < parser_settings.pdf_text_min_tokens_per_page:
+            return False
 
     non_space = [character for character in normalized if not character.isspace()]
     if not non_space:
@@ -566,7 +641,16 @@ def _text_layer_is_reliable(text: str, parser_settings: Settings) -> bool:
     if printable_ratio < parser_settings.pdf_text_min_printable_ratio:
         return False
 
+    replacement_ratio = sum(1 for character in non_space if character == "\ufffd") / len(non_space)
+    if replacement_ratio > 0.05:
+        return False
+
     token_counts = Counter(token.lower() for token in tokens)
+    if len(tokens) >= 12:
+        top_token_share = token_counts.most_common(1)[0][1] / len(tokens)
+        if top_token_share > 0.35:
+            return False
+
     duplicate_ratio = sum(count - 1 for count in token_counts.values()) / len(tokens)
     return duplicate_ratio <= parser_settings.pdf_text_max_duplicate_token_ratio
 
@@ -594,17 +678,51 @@ def _ocr_quality_failure(
     parser_settings: Settings,
 ) -> str | None:
     if ocr_result.average_confidence < parser_settings.pdf_ocr_min_confidence:
-        return "OCR average confidence is below the configured parser truth threshold."
+        return (
+            f"OCR average confidence ({ocr_result.average_confidence:.1f}) is below "
+            f"the configured parser truth threshold ({parser_settings.pdf_ocr_min_confidence:.1f})."
+        )
     if ocr_result.retained_token_count < parser_settings.pdf_ocr_min_retained_tokens:
-        # Cho phép các trang OCR ngắn (như trang chữ ký) nếu độ tự tin trung bình cao và đáng tin cậy (>= 85.0)
-        if ocr_result.average_confidence < 85.0:
-            return "OCR retained too few tokens for reliable parser truth."
+        short_page_min_confidence = max(parser_settings.pdf_ocr_min_confidence, 70.0)
+        if ocr_result.retained_token_count < 1 or ocr_result.average_confidence < short_page_min_confidence:
+            return (
+                f"OCR retained too few tokens ({ocr_result.retained_token_count}) "
+                "for reliable parser truth."
+            )
     if (
         ocr_result.low_confidence_token_ratio
         > parser_settings.pdf_ocr_max_low_confidence_token_ratio
     ):
-        return "OCR has too many low-confidence tokens for reliable parser truth."
+        return (
+            f"OCR has too many low-confidence tokens ({ocr_result.low_confidence_token_ratio:.2%}) "
+            f"above threshold ({parser_settings.pdf_ocr_max_low_confidence_token_ratio:.2%})."
+        )
     return None
+
+
+def _looks_like_page_number_line(normalized_text: str) -> bool:
+    return bool(_PAGE_NUMBER_LINE_RE.match(normalized_text.strip()))
+
+
+def _should_stitch_cross_page(previous_block: ParsedBlockDraft, next_normalized: str, next_block_type: str) -> bool:
+    if previous_block.block_type != "paragraph" or next_block_type != "paragraph":
+        return False
+    if _looks_like_page_number_line(previous_block.normalized_content) or _looks_like_page_number_line(next_normalized):
+        return False
+    prev_text = previous_block.normalized_content.rstrip()
+    if not prev_text:
+        return False
+    if _HYPHEN_WORD_END_RE.search(prev_text) and _WORD_START_RE.search(next_normalized):
+        return True
+    return not _SENTENCE_END_RE.search(prev_text)
+
+
+def _join_cross_page_text(previous_text: str, next_text: str) -> str:
+    prev_stripped = previous_text.rstrip()
+    next_stripped = next_text.lstrip()
+    if _HYPHEN_WORD_END_RE.search(prev_stripped) and _WORD_START_RE.search(next_stripped):
+        return f"{prev_stripped[:-1]}{next_stripped}"
+    return f"{prev_stripped} {next_stripped}"
 
 
 def _build_page_surfaces(pages: list[_PageText]) -> tuple[list[ParsedSurfaceDraft], str]:
@@ -612,34 +730,60 @@ def _build_page_surfaces(pages: list[_PageText]) -> tuple[list[ParsedSurfaceDraf
     canonical_parts: list[str] = []
     next_order_index = 0
     current_section_title: str | None = None
+    last_page_block: ParsedBlockDraft | None = None
 
     for page in pages:
         blocks: list[ParsedBlockDraft] = []
-        for raw_block in _split_text_blocks(page.text):
+        raw_blocks = _split_text_blocks(page.text)
+        stitched_first_block = False
+
+        for block_index, raw_block in enumerate(raw_blocks):
             normalized = normalize_content(raw_block)
             if not normalized:
                 continue
 
             block_type, heading_level = _classify_pdf_block(normalized)
+            if (
+                not stitched_first_block
+                and block_index == 0
+                and last_page_block is not None
+                and _should_stitch_cross_page(last_page_block, normalized, block_type)
+            ):
+                merged_raw = _join_cross_page_text(last_page_block.raw_content, raw_block)
+                merged_normalized = normalize_content(
+                    _join_cross_page_text(last_page_block.normalized_content, normalized)
+                )
+                last_page_block.raw_content = merged_raw
+                last_page_block.normalized_content = merged_normalized
+                last_page_block.block_key = build_block_key(
+                    last_page_block.order_index,
+                    last_page_block.block_type,
+                    merged_normalized,
+                )
+                if canonical_parts:
+                    canonical_parts[-1] = merged_normalized
+                stitched_first_block = True
+                continue
+
             section_title = current_section_title
             if block_type == "heading":
                 section_title = normalized[:_SECTION_TITLE_MAX_LENGTH]
                 current_section_title = section_title
 
-            blocks.append(
-                ParsedBlockDraft(
-                    block_key=build_block_key(next_order_index, block_type, normalized),
-                    block_type=block_type,
-                    section_title=section_title,
-                    heading_level=heading_level,
-                    order_index=next_order_index,
-                    surface_order_index=len(blocks),
-                    raw_content=raw_block,
-                    normalized_content=normalized,
-                )
+            block_draft = ParsedBlockDraft(
+                block_key=build_block_key(next_order_index, block_type, normalized),
+                block_type=block_type,
+                section_title=section_title,
+                heading_level=heading_level,
+                order_index=next_order_index,
+                surface_order_index=len(blocks),
+                raw_content=raw_block,
+                normalized_content=normalized,
             )
+            blocks.append(block_draft)
             canonical_parts.append(normalized)
             next_order_index += 1
+            last_page_block = block_draft
 
         if not blocks:
             continue
@@ -672,8 +816,9 @@ def _split_text_blocks(text: str) -> list[str]:
 
         is_heading = _NUMBERED_HEADING_RE.match(normalized_line) or _LEGAL_HEADING_RE.match(normalized_line)
         is_list = _LIST_ITEM_RE.match(normalized_line)
+        is_page_number = _looks_like_page_number_line(normalized_line)
 
-        if is_heading or is_list:
+        if is_heading or is_list or is_page_number:
             if paragraph_lines:
                 blocks.append(" ".join(paragraph_lines))
                 paragraph_lines = []
