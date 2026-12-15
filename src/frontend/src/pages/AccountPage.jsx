@@ -218,8 +218,12 @@ export function AccountPage() {
         setVerificationStatus("Your email address is already verified.");
       } else if (result?.email_sent) {
         setVerificationStatus("Verification email sent. Please check your inbox.");
+      } else if (result?.provider === "disabled") {
+        setVerificationError("Email delivery is not enabled on this server yet.");
       } else {
-        setVerificationStatus("Email delivery is not enabled on this server yet.");
+        setVerificationError(
+          `Verification email could not be delivered${result?.provider ? ` via ${result.provider}` : ""}. Please try again later.`
+        );
       }
     } catch (error) {
       handleAccountError(error, setVerificationError, "Verification email could not be sent.");

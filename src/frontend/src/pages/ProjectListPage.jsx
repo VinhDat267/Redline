@@ -394,10 +394,14 @@ export function ProjectListPage() {
             )
           );
           const failedCount = inviteResults.filter(r => r.status === "rejected").length;
+          const succeeded = inviteResults.filter(r => r.status === "fulfilled");
+          const emailedCount = succeeded.filter(r => r.value?.email_sent === true).length;
           if (failedCount > 0) {
-            feedbackMsg = `Project created. ${validInvites.length - failedCount} invite(s) sent, ${failedCount} failed.`;
+            feedbackMsg = `Project created. ${succeeded.length} invite(s) created, ${failedCount} failed.`;
+          } else if (emailedCount === succeeded.length) {
+            feedbackMsg = `Project created. ${succeeded.length} invite(s) emailed successfully.`;
           } else {
-            feedbackMsg = `Project created. ${validInvites.length} invite(s) sent successfully.`;
+            feedbackMsg = `Project created. ${succeeded.length} invite(s) created — open Team to share invite links.`;
           }
         }
         startTransition(() => {

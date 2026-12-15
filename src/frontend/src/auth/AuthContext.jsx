@@ -463,10 +463,15 @@ export function AuthProvider({ children, initialSession = null }) {
     return resendVerificationEmailApi(csrfToken);
   }, []);
 
+  const pollInvitationsRef = useRef(null);
+
   const verifyEmail = useCallback(async (verificationToken) => {
     const result = await verifyEmailApi(verificationToken);
     if (result?.user && sessionUserIdRef.current === result.user.id) {
       commitUser(result.user);
+      if (typeof pollInvitationsRef.current === "function") {
+        void pollInvitationsRef.current();
+      }
     }
     return result;
   }, [commitUser]);
@@ -565,6 +570,7 @@ export function AuthProvider({ children, initialSession = null }) {
     }
   }, [csrfToken, currentUserId]);
 
+  pollInvitationsRef.current = pollInvitations;
   useVisibilityInterval(pollInvitations, 30_000, { enabled: Boolean(csrfToken) });
 
   // Merge: prefer liveInvitations (poll) over session snapshot

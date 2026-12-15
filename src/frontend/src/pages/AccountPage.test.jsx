@@ -541,4 +541,28 @@ describe("AccountPage", () => {
       })
     );
   });
+
+  test("shows alert error instead of green status when verification email fails to deliver", async () => {
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+      if (url.endsWith("/api/v1/auth/resend-verification") && method === "POST") {
+        return Promise.resolve(
+          jsonResponse({ data: { email_sent: false, already_verified: false, provider: "resend" } })
+        );
+      }
+      return Promise.resolve(jsonResponse({ data: [] }));
+    });
+
+    const unverifiedSession = {
+      ...localSession,
+      user: { ...localSession.user, email_verified: false }
+    };
+
+    renderAccountPage(unverifiedSession);
+    fireEvent.click(screen.getByRole("button", { name: /verify email/i }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/could not be delivered/i);
+  });
 });

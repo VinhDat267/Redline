@@ -25,6 +25,22 @@ class EmailDeliveryResult:
     error: str | None = None
 
 
+def _sanitize_header_text(value: str | None, *, fallback: str = "") -> str:
+    if not value:
+        return fallback
+    cleaned = " ".join(part.strip() for part in value.replace("\r", "\n").splitlines() if part.strip())
+    return cleaned or fallback
+
+
+def _is_safe_header_email(address: str | None) -> bool:
+    if not address or not isinstance(address, str):
+        return False
+    if "\r" in address or "\n" in address:
+        return False
+    stripped = address.strip()
+    return bool(stripped) and "@" in stripped and not any(ch.isspace() for ch in stripped)
+
+
 def resolve_frontend_base_url() -> str:
     if settings.frontend_base_url:
         return settings.frontend_base_url.rstrip("/")
@@ -54,28 +70,40 @@ def send_email(
     if provider == "disabled":
         return EmailDeliveryResult(delivered=False, provider="disabled")
 
+    if not _is_safe_header_email(to_email) or not _is_safe_header_email(settings.email_from_address):
+        logger.warning("Refused to send email with unsafe header address.")
+        return EmailDeliveryResult(
+            delivered=False,
+            provider=provider,
+            error="Invalid email header address",
+        )
+
+    safe_to = to_email.strip()
+    safe_subject = _sanitize_header_text(subject, fallback="Redline Notification")
+
     if provider == "console":
         message_id = f"console-{secrets.token_hex(8)}"
         logger.info(
-            "Email [console] message_id=%s to=%s subject=%r",
+            "Email [console] message_id=%s to=%s subject=%r\n%s",
             message_id,
-            to_email,
-            subject,
+            safe_to,
+            safe_subject,
+            text_body,
         )
         return EmailDeliveryResult(delivered=True, provider="console", message_id=message_id)
 
     if provider == "smtp":
         return _send_via_smtp(
-            to_email=to_email,
-            subject=subject,
+            to_email=safe_to,
+            subject=safe_subject,
             text_body=text_body,
             html_body=html_body,
         )
 
     if provider == "resend":
         return _send_via_resend(
-            to_email=to_email,
-            subject=subject,
+            to_email=safe_to,
+            subject=safe_subject,
             text_body=text_body,
             html_body=html_body,
         )
@@ -95,16 +123,18 @@ def _send_via_smtp(
     if not host:
         return EmailDeliveryResult(delivered=False, provider="smtp", error="SMTP host is not configured")
 
-    message = EmailMessage()
-    message["From"] = formataddr((settings.email_from_name, settings.email_from_address))
-    message["To"] = to_email
-    message["Subject"] = subject
-    message.set_content(text_body)
-    if html_body:
-        message.add_alternative(html_body, subtype="html")
-
+    safe_from_name = _sanitize_header_text(settings.email_from_name, fallback="Redline")
+    safe_from_addr = settings.email_from_address.strip()
     smtp_cls = smtplib.SMTP_SSL if settings.smtp_use_ssl else smtplib.SMTP
     try:
+        message = EmailMessage()
+        message["From"] = formataddr((safe_from_name, safe_from_addr))
+        message["To"] = to_email
+        message["Subject"] = subject
+        message.set_content(text_body)
+        if html_body:
+            message.add_alternative(html_body, subtype="html")
+
         with smtp_cls(host, settings.smtp_port, timeout=settings.email_timeout_seconds) as client:
             if not settings.smtp_use_ssl and settings.smtp_use_tls:
                 client.starttls()
@@ -132,8 +162,10 @@ def _send_via_resend(
     if not api_key:
         return EmailDeliveryResult(delivered=False, provider="resend", error="Resend API key is not configured")
 
+    safe_from_name = _sanitize_header_text(settings.email_from_name, fallback="Redline")
+    safe_from_addr = settings.email_from_address.strip()
     payload: dict[str, object] = {
-        "from": formataddr((settings.email_from_name, settings.email_from_address)),
+        "from": formataddr((safe_from_name, safe_from_addr)),
         "to": [to_email],
         "subject": subject,
         "text": text_body,
@@ -172,7 +204,7 @@ def send_verification_email(
     verification_token: str,
 ) -> EmailDeliveryResult:
     verify_url = build_verification_link(verification_token)
-    safe_name = display_name.strip() or "there"
+    safe_name = _sanitize_header_text(display_name, fallback="there")
     subject = "Verify your Redline email address"
     text_body = (
         f"Hi {safe_name},\n\n"
@@ -206,18 +238,19 @@ def send_project_invitation_email(
     invite_token: str,
 ) -> EmailDeliveryResult:
     invite_url = build_invitation_link(invitation_id, invite_token)
-    safe_inviter = inviter_name.strip() or "A teammate"
-    safe_project = project_name.strip() or "a Redline project"
+    safe_inviter = _sanitize_header_text(inviter_name, fallback="A teammate")
+    safe_project = _sanitize_header_text(project_name, fallback="a Redline project")
+    safe_role = _sanitize_header_text(role, fallback="member")
     subject = f'You are invited to join "{safe_project}" on Redline'
     text_body = (
-        f"{safe_inviter} invited you to join \"{safe_project}\" as {role} on Redline.\n\n"
+        f"{safe_inviter} invited you to join \"{safe_project}\" as {safe_role} on Redline.\n\n"
         f"Open this link to review and accept the invitation:\n"
         f"{invite_url}\n\n"
         f"This invitation expires in {settings.invitation_ttl_days} days.\n"
     )
     html_body = (
         f"<p><strong>{html.escape(safe_inviter)}</strong> invited you to join "
-        f"<strong>{html.escape(safe_project)}</strong> as <strong>{html.escape(role)}</strong> on Redline.</p>"
+        f"<strong>{html.escape(safe_project)}</strong> as <strong>{html.escape(safe_role)}</strong> on Redline.</p>"
         f'<p><a href="{html.escape(invite_url, quote=True)}">Review Invitation</a></p>'
         f"<p>This invitation expires in {settings.invitation_ttl_days} days.</p>"
     )

@@ -5,6 +5,8 @@ import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { ApiError } from "../lib/api";
 
+const inFlightVerifications = new Map();
+
 function extractVerificationToken(location) {
   if (typeof location.hash === "string" && location.hash.startsWith("#")) {
     const hashToken = new URLSearchParams(location.hash.slice(1)).get("token");
@@ -34,7 +36,15 @@ export function VerifyEmailPage() {
     }
 
     let cancelled = false;
-    verifyEmail(token)
+    let verificationPromise = inFlightVerifications.get(token);
+    if (!verificationPromise) {
+      verificationPromise = verifyEmail(token).finally(() => {
+        inFlightVerifications.delete(token);
+      });
+      inFlightVerifications.set(token, verificationPromise);
+    }
+
+    verificationPromise
       .then(() => {
         if (!cancelled) {
           setStatus("verified");
@@ -44,10 +54,12 @@ export function VerifyEmailPage() {
       .catch((error) => {
         if (!cancelled) {
           setStatus("error");
-          setMessage(
+          const baseMessage =
             error instanceof ApiError && error.message
               ? error.message
-              : "This verification link is invalid or has expired."
+              : "This verification link is invalid or has expired.";
+          setMessage(
+            `${baseMessage} Sign in and open Account settings to request a fresh verification link.`
           );
         }
       });

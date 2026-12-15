@@ -943,7 +943,11 @@ export function ProjectDetailPage() {
             email: invitedEmail,
             url: buildInviteLink(result.invitation.id, result.invite_token)
           });
-          setFeedback(`Invitation created for ${invitedEmail}. Share the invite link below with them.`);
+          setFeedback(
+            result.email_sent
+              ? `Invitation created and emailed to ${invitedEmail}. You can also share the invite link below.`
+              : `Invitation created for ${invitedEmail}. Share the invite link below with them.`
+          );
         } else {
           setFeedback(`Invitation created for ${invitedEmail}.`);
         }
@@ -977,7 +981,11 @@ export function ProjectDetailPage() {
         email: invitation.email,
         url: buildInviteLink(invitation.id, result.invite_token)
       });
-      setFeedback(`New invite link created for ${invitation.email}. Earlier links for this invitation no longer work.`);
+      setFeedback(
+        result.email_sent
+          ? `New invite link created and emailed to ${invitation.email}. Earlier links for this invitation no longer work.`
+          : `New invite link created for ${invitation.email}. Earlier links for this invitation no longer work.`
+      );
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return logout();
       setError(err instanceof ApiError ? err.message : "Failed to create a new invite link.");

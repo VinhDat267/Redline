@@ -327,6 +327,22 @@ class Settings(BaseSettings):
         if email_provider == "resend" and not self.resend_api_key:
             raise ValueError("REDLINE_RESEND_API_KEY is required when REDLINE_EMAIL_PROVIDER=resend")
 
+        if normalized_environment not in LOCAL_ENVIRONMENTS:
+            if email_provider == "console":
+                raise ValueError("REDLINE_EMAIL_PROVIDER=console is only allowed in local development")
+            if email_provider in {"smtp", "resend"}:
+                if "@" not in self.email_from_address or self.email_from_address.lower().endswith(".local"):
+                    raise ValueError(
+                        "REDLINE_EMAIL_FROM_ADDRESS must be a routable non-.local email address "
+                        "outside local development"
+                    )
+            if self.frontend_base_url is not None:
+                parsed_frontend = urlparse(self.frontend_base_url)
+                if parsed_frontend.scheme != "https" or parsed_frontend.hostname in LOCAL_CORS_HOSTS:
+                    raise ValueError(
+                        "REDLINE_FRONTEND_BASE_URL must be an HTTPS non-localhost URL outside local development"
+                    )
+
         return self
 
     @property

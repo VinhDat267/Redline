@@ -61,7 +61,12 @@ def get_user_by_google_sub(session: Session, google_sub: str) -> User | None:
     return session.scalar(select(User).where(User.google_sub == google_sub))
 
 
-def register_user(session: Session, payload: AuthRegisterRequest) -> User:
+def register_user(
+    session: Session,
+    payload: AuthRegisterRequest,
+    *,
+    dispatch_verification: bool = True,
+) -> User:
     email = normalize_email(payload.email)
     existing_user = get_user_by_email(session, email)
     if existing_user is not None:
@@ -77,22 +82,38 @@ def register_user(session: Session, payload: AuthRegisterRequest) -> User:
     session.add(user)
     session.commit()
     session.refresh(user)
-    dispatch_verification_email(user)
+    if dispatch_verification:
+        dispatch_verification_email(user)
     return user
+
+
+def dispatch_verification_email_for_identity(
+    *,
+    user_id: int,
+    email: str,
+    display_name: str,
+    token_version: int,
+) -> email_service.EmailDeliveryResult:
+    verification_token = create_email_verification_token(
+        user_id,
+        email,
+        token_version=token_version,
+    )
+    return email_service.send_verification_email(
+        to_email=email,
+        display_name=display_name,
+        verification_token=verification_token,
+    )
 
 
 def dispatch_verification_email(user: User) -> email_service.EmailDeliveryResult:
     if user.email_verified:
         return email_service.EmailDeliveryResult(delivered=False, provider=settings.email_provider)
-    verification_token = create_email_verification_token(
-        user.id,
-        user.email,
-        token_version=user.token_version,
-    )
-    return email_service.send_verification_email(
-        to_email=user.email,
+    return dispatch_verification_email_for_identity(
+        user_id=user.id,
+        email=user.email,
         display_name=user.display_name,
-        verification_token=verification_token,
+        token_version=user.token_version,
     )
 
 

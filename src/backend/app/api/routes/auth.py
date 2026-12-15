@@ -1,7 +1,7 @@
 import logging
 import re
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user, get_db_session
@@ -108,6 +108,7 @@ def register_user(
     payload: AuthRegisterRequest,
     request: Request,
     response: Response,
+    background_tasks: BackgroundTasks,
     database: Session = Depends(get_db_session),
 ):
     auth_rate_limit.enforce_register_rate_limit(
@@ -115,7 +116,15 @@ def register_user(
         auth_rate_limit.get_client_ip(request),
         payload.email,
     )
-    user = auth_service.register_user(database, payload)
+    user = auth_service.register_user(database, payload, dispatch_verification=False)
+    if not user.email_verified:
+        background_tasks.add_task(
+            auth_service.dispatch_verification_email_for_identity,
+            user_id=user.id,
+            email=user.email,
+            display_name=user.display_name,
+            token_version=user.token_version,
+        )
     session_payload = auth_service.build_session_payload(database, user)
     return _build_auth_session_response(response, session_payload)
 

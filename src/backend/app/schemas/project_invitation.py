@@ -24,3 +24,4 @@ class ProjectInvitationRead(ReadModel):
 class ProjectInvitationLinkRead(BaseModel):
     invitation: ProjectInvitationRead
     invite_token: str
+    email_sent: bool = False

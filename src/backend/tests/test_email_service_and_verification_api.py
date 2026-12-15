@@ -352,3 +352,116 @@ def test_email_verification_unlocks_email_bound_invitations_and_invalidates_afte
     assert len(after.json()["data"]) == 1
     assert after.json()["data"][0]["project_id"] == project_id
 
+
+def test_email_header_crlf_sanitization_production_guards_console_body_and_link_rotation_resend(
+    client,
+    auth_headers,
+    monkeypatch,
+    caplog,
+):
+    import logging
+    from app.services import email as email_service
+
+    # 1. Production config rejects console provider, .local sender, and non-HTTPS frontend_base_url.
+    prod_base = dict(
+        _env_file=None,
+        environment="production",
+        auth_secret="s" * 40,
+        database_url="postgresql+psycopg://u:p@db.example.com:5432/redline",
+        upload_storage_backend="persistent-local",
+        cors_origins=("https://app.redline.example",),
+        cors_origin_regex=None,
+    )
+    with pytest.raises(ValueError, match="console"):
+        Settings(**prod_base, email_provider="console")
+    with pytest.raises(ValueError, match="REDLINE_EMAIL_FROM_ADDRESS"):
+        Settings(**prod_base, email_provider="resend", resend_api_key="re_live_123")
+    with pytest.raises(ValueError, match="REDLINE_FRONTEND_BASE_URL"):
+        Settings(
+            **prod_base,
+            email_provider="resend",
+            resend_api_key="re_live_123",
+            email_from_address="noreply@redline.example",
+            frontend_base_url="http://localhost:5173",
+        )
+
+    # 2. Console mode logs text_body so devs can open verification/invitation links locally.
+    monkeypatch.setattr(settings, "email_provider", "console")
+    with caplog.at_level(logging.INFO):
+        res = email_service.send_email(
+            to_email="dev@example.com",
+            subject="Verify",
+            text_body="Open https://app.redline.test/verify-email#token=abc123",
+        )
+    assert res.delivered is True
+    assert "https://app.redline.test/verify-email#token=abc123" in caplog.text
+
+    # 3. SMTP & Resend sanitize CRLF in subjects/display names and reject CRLF in addresses without raising.
+    smtp_client = MagicMock()
+    smtp_cm = MagicMock()
+    smtp_cm.__enter__.return_value = smtp_client
+    monkeypatch.setattr(email_service.smtplib, "SMTP", MagicMock(return_value=smtp_cm))
+    monkeypatch.setattr(settings, "email_provider", "smtp")
+    monkeypatch.setattr(settings, "smtp_host", "smtp.example.com")
+    monkeypatch.setattr(settings, "smtp_port", 587)
+    monkeypatch.setattr(settings, "smtp_use_tls", False)
+    monkeypatch.setattr(settings, "smtp_use_ssl", False)
+    monkeypatch.setattr(settings, "email_from_name", "Redline\r\nBcc: evil@attacker.com")
+
+    crlf_res = email_service.send_project_invitation_email(
+        to_email="clean@example.com",
+        project_name="Deal\r\nInjected-Header: yes",
+        inviter_name="Owner\nName",
+        role="reviewer",
+        invitation_id=7,
+        invite_token="tok-7",
+    )
+    assert crlf_res.delivered is True
+    sent_msg = smtp_client.send_message.call_args[0][0]
+    assert "\r" not in sent_msg["Subject"] and "\n" not in sent_msg["Subject"]
+    assert "\r" not in sent_msg["From"] and "\n" not in sent_msg["From"]
+
+    bad_addr = email_service.send_email(
+        to_email="victim@example.com\r\nBcc: attacker@evil.com",
+        subject="Hi",
+        text_body="Body",
+    )
+    assert bad_addr.delivered is False
+
+    # 4. Rotating an invitation link resends email with the new token and returns email_sent=True.
+    sent_emails: list[dict] = []
+
+    def capture_send_email(*, to_email, subject, text_body, html_body=None):
+        sent_emails.append({"to_email": to_email, "subject": subject, "text_body": text_body})
+        return email_service.EmailDeliveryResult(delivered=True, provider="console", message_id="rot-1")
+
+    monkeypatch.setattr(email_service, "send_email", capture_send_email)
+    monkeypatch.setattr(settings, "email_provider", "console")
+    monkeypatch.setattr(settings, "frontend_base_url", "https://app.redline.test")
+
+    proj = client.post("/api/v1/projects", json={"name": "Rotate Invite Project"}, headers=auth_headers)
+    assert proj.status_code == 201
+    project_id = proj.json()["data"]["id"]
+
+    inv = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        json={"user_email": "rotatee@example.com", "role": "reviewer"},
+        headers=auth_headers,
+    )
+    assert inv.status_code == 201
+    inv_id = inv.json()["data"]["invitation"]["id"]
+    first_token = inv.json()["data"]["invite_token"]
+    assert len(sent_emails) == 1
+
+    rot = client.post(
+        f"/api/v1/projects/{project_id}/invitations/{inv_id}/link",
+        headers=auth_headers,
+    )
+    assert rot.status_code == 200
+    rot_data = rot.json()["data"]
+    assert rot_data["invite_token"] != first_token
+    assert rot_data["email_sent"] is True
+    assert len(sent_emails) == 2
+    assert f"#token={rot_data['invite_token']}" in sent_emails[1]["text_body"]
+
+
