@@ -240,94 +240,94 @@ export function TraceabilityImpactPage() {
   }, [changeItem?.id, changeItem?.old_content, changeItem?.new_content]);
 
   const CT_CFG = {
-    added: ["#EBF9F4", "#2EBD85", "#16714E", "+"],
-    removed: ["#FFF1F0", "#F6465D", "#C03050", "−"],
-    modified: ["#FFF8E6", "#F0B90B", "#B07D0A", "~"],
+    added: ["#EAF1FB", "#1D5FBF", "#1D5FBF", "+"],
+    removed: ["#FFEDEA", "#C4242A", "#C4242A", "−"],
+    modified: ["#EEEEEE", "#0A0A0A", "#3D3D3D", "~"],
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", overflow: "hidden", width: "100%", height: "calc(100vh - 64px)", background: "#F5F5F5", color: "#1E2026", fontFamily: "Inter, sans-serif", position: "relative" }}>
+    <div className="ws-root" style={{ display: "flex", flexDirection: "column", overflow: "hidden", width: "100%", height: "calc(100vh - 52px)", background: "#F8F8F8", color: "#0A0A0A", fontFamily: "inherit", position: "relative" }}>
 
       {/* ── Global Styles ─────────────────────────────────────── */}
       <style>{`
         @keyframes tiSpin { to { transform:rotate(360deg); } }
         @keyframes tiFade { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:translateY(0); } }
         .ti-fade { animation: tiFade 220ms ease-out both; }
-        .ti-card { background:#fff; border:1px solid #E6E8EA; border-radius:10px; }
-        .ti-label { font-size:9px; font-weight:700; text-transform:uppercase; letter-spacing:.07em; color:#848E9C; }
-        .ti-req-row { display:flex; align-items:center; gap:8px; padding:8px 10px; border-radius:7px; border:1px solid #E6E8EA; background:#fff; transition:all 120ms; }
-        .ti-req-row:hover { border-color:#F0B90B88; background:#FFFDF0; }
-        .ti-tc-row { display:flex; align-items:center; justify-content:space-between; padding:6px 8px; border-radius:6px; border:1px solid #E6E8EA; background:#fff; }
-        .ti-del-btn { opacity:0; padding:3px; border-radius:4px; border:none; background:transparent; cursor:pointer; color:#848E9C; transition:all 120ms; }
+        .ti-card { background:#fff; border:1px solid #E6E6E6; border-radius:10px; }
+        .ti-label { font-size: 13px; font-weight: 600; letter-spacing: 0; color:#6B6B6B; }
+        .ti-req-row { display:flex; align-items:center; gap:8px; padding:8px 10px; border-radius:7px; border:1px solid #E6E6E6; background:#fff; transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease; }
+        .ti-req-row:hover { border-color:#3D3D3D; background:#F8F8F8; }
+        .ti-tc-row { display:flex; align-items:center; justify-content:space-between; padding:6px 8px; border-radius:6px; border:1px solid #E6E6E6; background:#fff; }
+        .ti-del-btn { opacity:0; padding:3px; border-radius:4px; border:none; background:transparent; cursor:pointer; color:#6B6B6B; transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease; }
         .ti-req-row:hover .ti-del-btn, .ti-tc-row:hover .ti-del-btn { opacity:1; }
-        .ti-del-btn:hover { color:#F6465D; background:rgba(246,70,93,0.1); }
-        .ti-del-btn:focus-visible { opacity:1; outline:2px solid #F0B90B; outline-offset:2px; }
-        .ti-chain-arrow { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; color:#C0C6CF; flex-shrink:0; }
+        .ti-del-btn:hover { color:#C4242A; background:rgba(246,70,93,0.1); }
+        .ti-del-btn:focus-visible { opacity:1; outline:2px solid #0A0A0A; outline-offset:2px; }
+        .ti-chain-arrow { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; color:#6B6B6B; flex-shrink:0; }
         .ti-node { flex:1; display:flex; flex-direction:column; min-height:0; }
-        .ti-select { width:100%; padding:6px 10px; border-radius:7px; border:1px solid #E6E8EA; background:#F4F5F7; color:#1E2026; font-size:12px; outline:none; transition:border-color 150ms; }
-        .ti-select:focus { border-color:#F0B90B; }
-        .ti-btn-primary { display:flex; align-items:center; justify-content:center; gap:5px; padding:8px 16px; border-radius:50px; background:#F0B90B; color:#1E2026; border:none; font-size:12px; font-weight:700; cursor:pointer; transition:all 150ms; box-shadow:0 2px 4px rgba(240,185,11,0.12); }
-        .ti-btn-primary:hover:not(:disabled) { background:#FFD000; transform:translateY(-1px); }
+        .ti-select { width:100%; padding:6px 10px; border-radius:7px; border:1px solid #E6E6E6; background:#F8F8F8; color:#0A0A0A; font-size: 13px; outline:none; transition:border-color 150ms; }
+        .ti-select:focus { border-color:#0A0A0A; }
+        .ti-btn-primary { display:flex; align-items:center; justify-content:center; gap:5px; padding:8px 16px; border-radius:50px; background:#141414; color:#FFFFFF; border:none; font-size: 13px; font-weight: 600; cursor:pointer; transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease; }
+        .ti-btn-primary:hover:not(:disabled) { background:#2E2E2E; transform:translateY(-1px); }
         .ti-btn-primary:disabled { opacity:0.4; cursor:not-allowed; }
-        .ti-diff-old mark { background:rgba(246,70,93,0.15); color:#A82045; text-decoration:line-through; text-decoration-color:#F6465D; border-radius:3px; padding:0 2px; font-weight:600; }
-        .ti-diff-new mark { background:rgba(46,189,133,0.18); color:#15643E; border-radius:3px; padding:0 2px; font-weight:600; }
+        .ti-diff-old mark { background:var(--del-bg); color:var(--del); text-decoration:line-through; text-decoration-thickness:1px; font-weight:inherit; border-radius:2px; padding:0 1px; }
+        .ti-diff-new mark { background:var(--ins-bg); color:var(--ins); text-decoration:underline; text-decoration-thickness:1px; text-underline-offset:3px; font-weight:inherit; border-radius:2px; padding:0 1px; }
       `}</style>
 
       {/* ── TOP BAR ───────────────────────────────────────────── */}
-      <div role="region" aria-label="Impact command" style={{ flexShrink: 0, height: "52px", borderBottom: "1px solid #E6E8EA", background: "#fff", display: "flex", alignItems: "center", padding: "0 20px", gap: "12px", zIndex: 10 }}>
+      <div role="region" aria-label="Impact command" className="ws-toolbar" style={{ flexShrink: 0, height: "52px", borderBottom: "1px solid #E6E6E6", background: "#fff", display: "flex", alignItems: "center", padding: "0 20px", gap: "12px", zIndex: 10 }}>
 
         {/* Back */}
-        <Link to={comparePath} style={{ display: "flex", alignItems: "center", gap: "5px", padding: "5px 12px", borderRadius: "7px", border: "1px solid #E6E8EA", background: "#fff", color: "#474D57", fontSize: "12px", fontWeight: 700, textDecoration: "none", transition: "all 150ms", flexShrink: 0 }}
-          onMouseEnter={e => { e.currentTarget.style.background = "#F4F5F7"; }}
+        <Link to={comparePath} style={{ display: "flex", alignItems: "center", gap: "5px", padding: "5px 12px", borderRadius: "7px", border: "1px solid #E6E6E6", background: "#fff", color: "#3D3D3D", fontSize: "13px", fontWeight: 600, textDecoration: "none", transition: "background-color 150ms ease, border-color 150ms ease, color 150ms ease", flexShrink: 0 }}
+          onMouseEnter={e => { e.currentTarget.style.background = "#F8F8F8"; }}
           onMouseLeave={e => { e.currentTarget.style.background = "#fff"; }}>
           <ArrowLeft size={13} /> Back
         </Link>
 
         {/* Divider */}
-        <div style={{ width: "1px", height: "20px", background: "#E6E8EA", flexShrink: 0 }} />
+        <div style={{ width: "1px", height: "20px", background: "#F3F3F3", flexShrink: 0 }} />
 
         {/* Title + badges */}
-        <div style={{ flex: 1, display: "flex", alignItems: "center", gap: "8px", minWidth: 0, overflow: "hidden" }}>
-          <span style={{ fontSize: "10px", fontWeight: 700, color: "#848E9C", textTransform: "uppercase", letterSpacing: ".06em", flexShrink: 0 }}>Traceability</span>
-          <ChevronRight size={12} style={{ color: "#C0C6CF", flexShrink: 0 }} />
+        <div className="ws-title" style={{ flex: 1, display: "flex", alignItems: "center", gap: "8px", minWidth: 0, overflow: "hidden" }}>
+          <span style={{ fontSize: "13px", fontWeight: 600, color: "#6B6B6B", textTransform: "", flexShrink: 0 }}>Traceability</span>
+          <ChevronRight size={12} style={{ color: "#6B6B6B", flexShrink: 0 }} />
           {changeItem ? (
             <>
-              <h1 style={{ fontSize: "14px", fontWeight: 700, color: "#1E2026", margin: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              <h1 style={{ fontSize: "16px", fontWeight: 600, color: "#0A0A0A", margin: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 {buildChangeHeadline(changeItem)}
               </h1>
               {(() => {
                 const ct = changeItem.change_type || "modified";
                 const [bg, , col] = CT_CFG[ct] || CT_CFG.modified;
-                return <span style={{ fontSize: "9px", fontWeight: 800, padding: "2px 7px", borderRadius: "4px", background: bg, color: col, textTransform: "uppercase", letterSpacing: ".04em", flexShrink: 0 }}>{ct}</span>;
+                return <span style={{ fontSize: "13px", fontWeight: 600, padding: "2px 7px", borderRadius: "4px", background: bg, color: col, textTransform: "", flexShrink: 0 }}>{ct}</span>;
               })()}
-              {compareRun && <span style={{ fontSize: "9px", fontWeight: 700, padding: "2px 6px", borderRadius: "4px", background: "#F4F5F7", color: "#848E9C", border: "1px solid #E6E8EA", flexShrink: 0 }}>{formatCompareRunCode(compareRun.id)}</span>}
+              {compareRun && <span style={{ fontSize: "13px", fontWeight: 600, padding: "2px 6px", borderRadius: "4px", background: "#F8F8F8", color: "#6B6B6B", border: "1px solid #E6E6E6", flexShrink: 0 }}>{formatCompareRunCode(compareRun.id)}</span>}
             </>
           ) : (
-            <span style={{ fontSize: "13px", color: "#848E9C" }}>Impact Analysis</span>
+            <span style={{ fontSize: "14px", color: "#6B6B6B" }}>Impact Analysis</span>
           )}
         </div>
 
         {/* Metric pills */}
         <div style={{ display: "flex", gap: "8px", flexShrink: 0 }}>
           {[
-            [linkedRequirementCount, "Obligations", "#F0B90B22", "#B07D0A", Database],
-            [impactedTestCount, "Checks", "#1EAEDB22", "#0369A1", GitCommit],
+            [linkedRequirementCount, "Obligations", "#EEEEEE", "#3D3D3D", Database],
+            [impactedTestCount, "Checks", "#EEEEEE", "#3D3D3D", GitCommit],
           ].map(([n, lbl, bg, col, Icon]) => (
             <div key={lbl} style={{ display: "flex", alignItems: "center", gap: "5px", padding: "4px 12px", borderRadius: "20px", background: bg, border: `1px solid ${col}44` }}>
               <Icon size={12} style={{ color: col }} />
-              <span style={{ fontSize: "18px", fontWeight: 800, color: "#1E2026", lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>{n}</span>
-              <span style={{ fontSize: "9px", fontWeight: 700, color: col, textTransform: "uppercase", letterSpacing: ".05em" }}>{lbl}</span>
+              <span style={{ fontSize: "18px", fontWeight: 600, color: "#0A0A0A", lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>{n}</span>
+              <span style={{ fontSize: "13px", fontWeight: 600, color: col, textTransform: "", }}>{lbl}</span>
             </div>
           ))}
         </div>
 
         {/* Divider */}
-        <div style={{ width: "1px", height: "20px", background: "#E6E8EA", flexShrink: 0 }} />
+        <div style={{ width: "1px", height: "20px", background: "#F3F3F3", flexShrink: 0 }} />
 
         {/* Export */}
-        <Link to={summaryPath} style={{ display: "flex", alignItems: "center", gap: "5px", padding: "6px 14px", borderRadius: "7px", background: "#F0B90B", color: "#1E2026", fontSize: "12px", fontWeight: 700, textDecoration: "none", boxShadow: "0 2px 6px rgba(240,185,11,0.25)", transition: "all 150ms", flexShrink: 0 }}
-          onMouseEnter={e => { e.currentTarget.style.transform = "translateY(-1px)"; e.currentTarget.style.boxShadow = "0 4px 12px rgba(240,185,11,0.4)"; }}
-          onMouseLeave={e => { e.currentTarget.style.transform = ""; e.currentTarget.style.boxShadow = "0 2px 6px rgba(240,185,11,0.25)"; }}>
+        <Link to={summaryPath} style={{ display: "flex", alignItems: "center", gap: "5px", padding: "6px 14px", borderRadius: "7px", background: "#141414", color: "#FFFFFF", fontSize: "13px", fontWeight: 600, textDecoration: "none", boxShadow: "0 2px 6px rgba(0,0,0,0)", transition: "background-color 150ms ease, border-color 150ms ease, color 150ms ease", flexShrink: 0 }}
+          onMouseEnter={e => { e.currentTarget.style.transform = "translateY(-1px)"; e.currentTarget.style.boxShadow = "0 4px 12px rgba(0,0,0,0)"; }}
+          onMouseLeave={e => { e.currentTarget.style.transform = ""; e.currentTarget.style.boxShadow = "0 2px 6px rgba(0,0,0,0)"; }}>
           <Sparkles size={12} /> Summary / Export
         </Link>
       </div>
@@ -338,7 +338,7 @@ export function TraceabilityImpactPage() {
       {!canEditContent && (
         <p
           role="note"
-          style={{ flexShrink: 0, margin: 0, padding: "8px 20px", fontSize: "12px", color: "#474D57", background: "#F5F5F5", borderBottom: "1px solid #E6E8EA" }}
+          style={{ flexShrink: 0, margin: 0, padding: "8px 20px", fontSize: "13px", color: "#3D3D3D", background: "#F8F8F8", borderBottom: "1px solid #E6E6E6" }}
         >
           You have <strong>{projectRole || "viewer"}</strong> access to this project. Only editors, admins, and owners can
           link obligations or manage compliance check mappings.
@@ -346,47 +346,47 @@ export function TraceabilityImpactPage() {
       )}
 
       {/* ── MAIN 3-PANEL ─────────────────────────────────────── */}
-      <div style={{ flex: 1, display: "flex", overflow: "hidden", padding: "16px", gap: "12px" }}>
+      <div className="ws-panes" style={{ flex: 1, display: "flex", overflow: "hidden", padding: "16px", gap: "12px" }}>
 
         {/* LEFT — Diff Context ──────────────────────────────── */}
-        <div className="ti-card" style={{ width: "280px", flexShrink: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+        <div className="ti-card ws-pane" style={{ width: "280px", flexShrink: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
           {/* Header */}
-          <div style={{ flexShrink: 0, padding: "10px 14px", borderBottom: "1px solid #E6E8EA", display: "flex", alignItems: "center", gap: "7px" }}>
-            <FileDiff size={14} style={{ color: "#848E9C" }} />
-            <h2 style={{ fontSize: "11px", fontWeight: 700, color: "#1E2026", margin: 0 }}>Change Context</h2>
+          <div style={{ flexShrink: 0, padding: "10px 14px", borderBottom: "1px solid #E6E6E6", display: "flex", alignItems: "center", gap: "7px" }}>
+            <FileDiff size={14} style={{ color: "#6B6B6B" }} />
+            <h2 style={{ fontSize: "13px", fontWeight: 600, color: "#0A0A0A", margin: 0 }}>Change Context</h2>
           </div>
 
           {isLoading ? (
             <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center" }}>
-              <div style={{ width: "20px", height: "20px", borderRadius: "50%", border: "2px solid #E6E8EA", borderTopColor: "#F0B90B", animation: "tiSpin 0.8s linear infinite" }} />
+              <div style={{ width: "20px", height: "20px", borderRadius: "50%", border: "2px solid #E6E6E6", borderTopColor: "#0A0A0A", animation: "tiSpin 0.8s linear infinite" }} />
             </div>
           ) : changeItem ? (
             <>
               {/* Meta */}
-              <div style={{ flexShrink: 0, padding: "10px 14px", borderBottom: "1px solid #E6E8EA", display: "flex", flexDirection: "column", gap: "8px" }}>
+              <div style={{ flexShrink: 0, padding: "10px 14px", borderBottom: "1px solid #E6E6E6", display: "flex", flexDirection: "column", gap: "8px" }}>
                 {[
                   { icon: FileCode, label: "Section", text: changeItem.section_title || changeItem.surface_key },
                   { icon: Activity, label: "Status", text: formatReviewStatus(changeItem.review_status) },
                 ].map(({ icon: Icon, label, text }) => (
                   <div key={label} style={{ display: "flex", alignItems: "flex-start", gap: "7px" }}>
-                    <Icon size={13} style={{ color: "#848E9C", marginTop: "1px", flexShrink: 0 }} />
+                    <Icon size={13} style={{ color: "#6B6B6B", marginTop: "1px", flexShrink: 0 }} />
                     <div>
                       <div className="ti-label">{label}</div>
-                      <div style={{ fontSize: "12px", color: "#1E2026", fontWeight: 600, marginTop: "1px" }}>{text}</div>
+                      <div style={{ fontSize: "13px", color: "#0A0A0A", fontWeight: 600, marginTop: "1px" }}>{text}</div>
                     </div>
                   </div>
                 ))}
               </div>
 
               {/* Mini Diff OLD */}
-              <div style={{ flexShrink: 0, padding: "8px 12px", borderBottom: "1px solid #F6465D22", background: "#FFF5F5" }}>
+              <div style={{ flexShrink: 0, padding: "8px 14px", borderBottom: "1px solid #E6E6E6", background: "#FFFFFF" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "5px", marginBottom: "5px" }}>
-                  <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "#F6465D", flexShrink: 0, display: "block" }} />
-                  <span className="ti-label" title={compareRun?.source_version?.version_label ?? 'v1'} style={{ color: "#C03050", maxWidth: '120px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'inline-block' }}>Original · {compareRun?.source_version?.version_label ?? "v1"}</span>
+                  <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "#C4242A", flexShrink: 0, display: "block" }} />
+                  <span className="ti-label" title={compareRun?.source_version?.version_label ?? 'v1'} style={{ color: "#0A0A0A", maxWidth: '120px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'inline-block' }}>Original · {compareRun?.source_version?.version_label ?? "v1"}</span>
                 </div>
-                <div className="ti-diff-old" style={{ fontFamily: "JetBrains Mono,monospace", fontSize: "11px", lineHeight: 1.7, color: "#2B2F36", whiteSpace: "pre-wrap", wordBreak: "break-word", maxHeight: "90px", overflowY: "auto" }}>
+                <div className="ti-diff-old" style={{ fontFamily: "inherit", fontSize: "14px", lineHeight: 1.7, color: "#0A0A0A", whiteSpace: "pre-wrap", wordBreak: "break-word", maxHeight: "90px", overflowY: "auto" }}>
                   {diffParts.length === 0
-                    ? <span style={{ color: "#C0C6CF", fontStyle: "italic" }}>No content</span>
+                    ? <span style={{ color: "#6B6B6B", fontStyle: "italic" }}>No content</span>
                     : diffParts.filter(p => !p.added).map((part, i) =>
                       part.removed
                         ? <mark key={i}>{part.value}</mark>
@@ -396,14 +396,14 @@ export function TraceabilityImpactPage() {
               </div>
 
               {/* Mini Diff NEW */}
-              <div style={{ flex: 1, overflowY: "auto", padding: "8px 12px", background: "#F8FFFC" }}>
+              <div style={{ flex: 1, overflowY: "auto", padding: "8px 14px", background: "#FFFFFF" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "5px", marginBottom: "5px" }}>
-                  <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "#2EBD85", flexShrink: 0, display: "block" }} />
-                  <span className="ti-label" title={compareRun?.target_version?.version_label ?? 'v2'} style={{ color: "#16714E", maxWidth: '120px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'inline-block' }}>Revised · {compareRun?.target_version?.version_label ?? "v2"}</span>
+                  <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "#1D5FBF", flexShrink: 0, display: "block" }} />
+                  <span className="ti-label" title={compareRun?.target_version?.version_label ?? 'v2'} style={{ color: "#0A0A0A", maxWidth: '120px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'inline-block' }}>Revised · {compareRun?.target_version?.version_label ?? "v2"}</span>
                 </div>
-                <div className="ti-diff-new" style={{ fontFamily: "JetBrains Mono,monospace", fontSize: "11px", lineHeight: 1.7, color: "#2B2F36", whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+                <div className="ti-diff-new" style={{ fontFamily: "inherit", fontSize: "14px", lineHeight: 1.7, color: "#0A0A0A", whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
                   {diffParts.length === 0
-                    ? <span style={{ color: "#C0C6CF", fontStyle: "italic" }}>No content</span>
+                    ? <span style={{ color: "#6B6B6B", fontStyle: "italic" }}>No content</span>
                     : diffParts.filter(p => !p.removed).map((part, i) =>
                       part.added
                         ? <mark key={i}>{part.value}</mark>
@@ -414,34 +414,34 @@ export function TraceabilityImpactPage() {
             </>
           ) : (
             <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", padding: "20px", textAlign: "center" }}>
-              <p style={{ fontSize: "12px", color: "#848E9C" }}>No change selected.</p>
+              <p style={{ fontSize: "13px", color: "#6B6B6B" }}>No change selected.</p>
             </div>
           )}
         </div>
 
         {/* CENTER — Impact Chain ────────────────────────────── */}
-        <div className="ti-card" style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", minWidth: 0 }}>
+        <div className="ti-card ws-pane ws-pane-main" style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", minWidth: 0 }}>
           {/* Header */}
-          <div style={{ flexShrink: 0, padding: "10px 16px", borderBottom: "1px solid #E6E8EA", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <div style={{ flexShrink: 0, padding: "10px 16px", borderBottom: "1px solid #E6E6E6", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "7px" }}>
-              <GitCommit size={14} style={{ color: "#848E9C" }} />
-              <h2 style={{ fontSize: "11px", fontWeight: 700, color: "#1E2026", margin: 0 }}>Impact Chain</h2>
+              <GitCommit size={14} style={{ color: "#6B6B6B" }} />
+              <h2 style={{ fontSize: "13px", fontWeight: 600, color: "#0A0A0A", margin: 0 }}>Impact Chain</h2>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <span style={{ fontSize: "10px", fontWeight: 700, padding: "2px 9px", borderRadius: "20px", background: "#FFF8E6", color: "#B07D0A", border: "1px solid #F0B90B44" }}>{linkedRequirementCount} obligations</span>
-              <ArrowRight size={12} style={{ color: "#C0C6CF" }} />
-              <span style={{ fontSize: "10px", fontWeight: 700, padding: "2px 9px", borderRadius: "20px", background: "#EFF6FF", color: "#0369A1", border: "1px solid #1EAEDB44" }}>{impactedTestCount} checks</span>
+              <span style={{ fontSize: "13px", fontWeight: 600, padding: "2px 9px", borderRadius: "20px", background: "#EEEEEE", color: "#3D3D3D", border: "1px solid #E6E6E6" }}>{linkedRequirementCount} obligations</span>
+              <ArrowRight size={12} style={{ color: "#6B6B6B" }} />
+              <span style={{ fontSize: "13px", fontWeight: 600, padding: "2px 9px", borderRadius: "20px", background: "#EEEEEE", color: "#3D3D3D", border: "1px solid #E6E6E6" }}>{impactedTestCount} checks</span>
               {canEditContent && changeItem && (
                 <button
                   type="button"
                   onClick={handleSuggestLinks}
                   disabled={isSuggesting || !changeItem}
-                  style={{ display: "flex", alignItems: "center", gap: "5px", padding: "5px 14px", borderRadius: "50px", background: isSuggesting ? "#F5F5F5" : "#fff", border: "1px solid #F0B90B", color: "#B07D0A", fontSize: "11px", fontWeight: 700, cursor: isSuggesting ? "not-allowed" : "pointer", transition: "all 150ms", opacity: isSuggesting ? 0.7 : 1, boxShadow: "0 1px 3px rgba(240,185,11,0.12)" }}
+                  style={{ display: "flex", alignItems: "center", gap: "5px", padding: "5px 14px", borderRadius: "6px", background: isSuggesting ? "#F8F8F8" : "#fff", border: "1px solid #0A0A0A", color: "#3D3D3D", fontSize: "13px", fontWeight: 600, cursor: isSuggesting ? "not-allowed" : "pointer", transition: "background-color 150ms ease, border-color 150ms ease, color 150ms ease", opacity: isSuggesting ? 0.7 : 1, boxShadow: "none" }}
                   title="Ask AI to suggest obligation links for this change"
                 >
                   {isSuggesting
-                    ? <><div style={{ width: "10px", height: "10px", borderRadius: "50%", border: "2px solid #E6E8EA", borderTopColor: "#F0B90B", animation: "tiSpin 0.8s linear infinite" }} />Analyzing…</>
-                    : <><Sparkles size={11} style={{ color: "#F0B90B" }} />Suggest Links</>}
+                    ? <><div style={{ width: "10px", height: "10px", borderRadius: "50%", border: "2px solid #E6E6E6", borderTopColor: "#0A0A0A", animation: "tiSpin 0.8s linear infinite" }} />Analyzing…</>
+                    : <><Sparkles size={11} style={{ color: "#0A0A0A" }} />Suggest Links</>}
                 </button>
               )}
             </div>
@@ -449,63 +449,63 @@ export function TraceabilityImpactPage() {
 
           {/* AI Suggestion Panel */}
           {canEditContent && showSuggestions && (
-            <div style={{ flexShrink: 0, borderBottom: "1px solid #E6E8EA", borderLeft: "3px solid #F0B90B", background: "#FAFAFA", padding: "12px 16px", animation: "tiFade 220ms ease-out both" }}>
+            <div style={{ flexShrink: 0, borderBottom: "1px solid #E6E6E6", borderLeft: "3px solid #0A0A0A", background: "#F8F8F8", padding: "12px 16px", animation: "tiFade 220ms ease-out both" }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "10px" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                  <Sparkles size={13} style={{ color: "#F0B90B" }} />
-                  <span style={{ fontSize: "11px", fontWeight: 700, color: "#1E2026" }}>AI Suggested Links</span>
+                  <Sparkles size={13} style={{ color: "#0A0A0A" }} />
+                  <span style={{ fontSize: "13px", fontWeight: 600, color: "#0A0A0A" }}>AI Suggested Links</span>
                   {aiSuggestions.length > 0 && (
-                    <span style={{ fontSize: "10px", fontWeight: 700, background: "rgba(240,185,11,0.1)", color: "#B07D0A", padding: "1px 7px", borderRadius: "20px", border: "1px solid rgba(240,185,11,0.3)" }}>{aiSuggestions.length} found</span>
+                    <span style={{ fontSize: "13px", fontWeight: 600, background: "#EEEEEE", color: "#3D3D3D", padding: "1px 7px", borderRadius: "20px", border: "1px solid #E6E6E6" }}>{aiSuggestions.length} found</span>
                   )}
                 </div>
                 <button type="button" aria-label="Close AI suggestions" onClick={() => { setShowSuggestions(false); setAiSuggestions([]); }}
-                  style={{ fontSize: "11px", color: "#848E9C", background: "transparent", border: "none", cursor: "pointer", padding: "2px 6px", borderRadius: "4px", transition: "color 120ms" }}
-                  onMouseEnter={e => { e.currentTarget.style.color = "#F6465D"; }}
-                  onMouseLeave={e => { e.currentTarget.style.color = "#848E9C"; }}
-                >✕ Close</button>
+                  style={{ fontSize: "13px", color: "#6B6B6B", background: "transparent", border: "none", cursor: "pointer", padding: "2px 6px", borderRadius: "4px", transition: "color 120ms" }}
+                  onMouseEnter={e => { e.currentTarget.style.color = "#C4242A"; }}
+                  onMouseLeave={e => { e.currentTarget.style.color = "#6B6B6B"; }}
+                >Close</button>
               </div>
               {isSuggesting ? (
-                <div style={{ display: "flex", alignItems: "center", gap: "8px", padding: "12px", color: "#686A6C", fontSize: "12px" }}>
-                  <div style={{ width: "14px", height: "14px", borderRadius: "50%", border: "2px solid #E6E8EA", borderTopColor: "#F0B90B", animation: "tiSpin 0.8s linear infinite" }} />
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", padding: "12px", color: "#6B6B6B", fontSize: "13px" }}>
+                  <div style={{ width: "14px", height: "14px", borderRadius: "50%", border: "2px solid #E6E6E6", borderTopColor: "#0A0A0A", animation: "tiSpin 0.8s linear infinite" }} />
                   Analyzing clause change against project obligations…
                 </div>
               ) : aiSuggestions.length === 0 ? (
-                <div style={{ padding: "12px", color: "#848E9C", fontSize: "12px", textAlign: "center" }}>No suggestions above 30% confidence threshold.</div>
+                <div style={{ padding: "12px", color: "#6B6B6B", fontSize: "13px", textAlign: "center" }}>No suggestions above 30% confidence threshold.</div>
               ) : (
                 <div style={{ display: "flex", flexDirection: "column", gap: "8px", maxHeight: "240px", overflowY: "auto" }}>
                   {aiSuggestions.map(s => {
                     const pct = Math.round(s.confidence * 100);
-                    const barColor = pct >= 80 ? "#0ECB81" : pct >= 50 ? "#F0B90B" : "#848E9C";
+                    const barColor = pct >= 80 ? "#2E7D32" : pct >= 50 ? "#0A0A0A" : "#6B6B6B";
                     const relevanceLabel = { directly_affected: "Direct", indirectly_affected: "Indirect", related: "Related" }[s.relevance_type] ?? s.relevance_type;
                     return (
-                      <div key={s.requirement_id} style={{ background: "#fff", border: "1px solid #E6E8EA", borderRadius: "8px", padding: "10px 12px", display: "flex", gap: "10px", alignItems: "flex-start", flexShrink: 0, borderLeft: "3px solid #F0B90B", boxShadow: "0 1px 3px rgba(32,32,37,0.04)" }}>
+                      <div key={s.requirement_id} style={{ background: "#fff", border: "1px solid #E6E6E6", borderRadius: "8px", padding: "10px 12px", display: "flex", gap: "10px", alignItems: "flex-start", flexShrink: 0, borderLeft: "3px solid #0A0A0A", boxShadow: "none" }}>
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "4px", flexWrap: "wrap" }}>
-                            <span style={{ fontSize: "10px", fontWeight: 700, color: "#B07D0A" }}>{s.requirement_code}</span>
-                            <span style={{ fontSize: "9px", fontWeight: 600, padding: "1px 6px", borderRadius: "4px", background: `${barColor}15`, color: barColor, border: `1px solid ${barColor}33` }}>{relevanceLabel}</span>
-                            <span style={{ marginLeft: "auto", fontSize: "10px", fontWeight: 700, color: barColor }}>{pct}%</span>
+                            <span style={{ fontSize: "13px", fontWeight: 600, color: "#3D3D3D" }}>{s.requirement_code}</span>
+                            <span style={{ fontSize: "13px", fontWeight: 600, padding: "1px 6px", borderRadius: "4px", background: `${barColor}15`, color: barColor, border: `1px solid ${barColor}33` }}>{relevanceLabel}</span>
+                            <span style={{ marginLeft: "auto", fontSize: "13px", fontWeight: 600, color: barColor }}>{pct}%</span>
                           </div>
                           {/* Confidence bar */}
-                          <div style={{ height: "3px", background: "#E6E8EA", borderRadius: "2px", marginBottom: "6px" }}>
+                          <div style={{ height: "3px", background: "#F3F3F3", borderRadius: "2px", marginBottom: "6px" }}>
                             <div style={{ height: "100%", width: `${pct}%`, background: barColor, borderRadius: "2px", transition: "width 600ms ease" }} />
                           </div>
-                          <div style={{ fontSize: "11px", color: "#474D57", fontWeight: 600, marginBottom: "3px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.title}</div>
-                          {s.rationale && <div style={{ fontSize: "10px", color: "#848E9C", lineHeight: 1.5 }}>{s.rationale}</div>}
+                          <div style={{ fontSize: "13px", color: "#3D3D3D", fontWeight: 600, marginBottom: "3px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.title}</div>
+                          {s.rationale && <div style={{ fontSize: "13px", color: "#6B6B6B", lineHeight: 1.5 }}>{s.rationale}</div>}
                         </div>
                         <div style={{ display: "flex", flexDirection: "column", gap: "5px", flexShrink: 0 }}>
                           <button type="button"
                             aria-label={`Link AI suggestion ${s.requirement_code}`}
                             disabled={acceptingReqId === s.requirement_id}
                             onClick={() => handleAcceptSuggestion(s)}
-                            style={{ padding: "4px 12px", borderRadius: "50px", background: "#F0B90B", color: "#1E2026", border: "none", fontSize: "11px", fontWeight: 700, cursor: acceptingReqId === s.requirement_id ? "not-allowed" : "pointer", opacity: acceptingReqId === s.requirement_id ? 0.6 : 1, transition: "all 120ms", boxShadow: "0 1px 2px rgba(240,185,11,0.15)" }}
+                            style={{ padding: "4px 12px", borderRadius: "6px", background: "#141414", color: "#FFFFFF", border: "none", fontSize: "13px", fontWeight: 600, cursor: acceptingReqId === s.requirement_id ? "not-allowed" : "pointer", opacity: acceptingReqId === s.requirement_id ? 0.6 : 1, transition: "background-color 150ms ease, border-color 150ms ease, color 150ms ease", boxShadow: "none" }}
                           >
-                            {acceptingReqId === s.requirement_id ? "…" : "✓ Link"}
+                            {acceptingReqId === s.requirement_id ? "…" : "Link"}
                           </button>
                           <button type="button"
                             aria-label={`Dismiss AI suggestion ${s.requirement_code}`}
                             onClick={() => handleDismissSuggestion(s.requirement_id)}
-                            style={{ padding: "4px 12px", borderRadius: "50px", background: "#fff", color: "#848E9C", border: "1px solid #E6E8EA", fontSize: "11px", fontWeight: 600, cursor: "pointer", transition: "all 120ms" }}
-                          >✕</button>
+                            style={{ padding: "4px 12px", borderRadius: "6px", background: "#fff", color: "#6B6B6B", border: "1px solid #E6E6E6", fontSize: "13px", fontWeight: 600, cursor: "pointer", transition: "background-color 150ms ease, border-color 150ms ease, color 150ms ease" }}
+                          >Dismiss</button>
                         </div>
                       </div>
                     );
@@ -521,26 +521,26 @@ export function TraceabilityImpactPage() {
             {/* Obligations column */}
             <div className="ti-node">
               <div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "10px" }}>
-                <Database size={13} style={{ color: "#F0B90B" }} />
+                <Database size={13} style={{ color: "#0A0A0A" }} />
                 <span className="ti-label">Linked Obligations</span>
-                <span style={{ marginLeft: "auto", fontSize: "10px", fontWeight: 700, background: "#FFF8E6", color: "#B07D0A", padding: "1px 7px", borderRadius: "20px", border: "1px solid #F0B90B44" }}>{linkedRequirementCount}</span>
+                <span style={{ marginLeft: "auto", fontSize: "13px", fontWeight: 600, background: "#EEEEEE", color: "#3D3D3D", padding: "1px 7px", borderRadius: "20px", border: "1px solid #E6E6E6" }}>{linkedRequirementCount}</span>
               </div>
               <div style={{ display: "flex", flexDirection: "column", gap: "6px", flex: 1 }}>
                 {linkedReqs.length ? linkedReqs.map(req => (
                   <div key={req.requirement_id} className="ti-req-row" style={{ flexShrink: 0 }}>
-                    <Database size={12} style={{ color: "#F0B90B", flexShrink: 0 }} />
+                    <Database size={12} style={{ color: "#0A0A0A", flexShrink: 0 }} />
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                        <span style={{ fontSize: "10px", fontWeight: 700, color: "#0369A1" }}>{req.requirement_code}</span>
+                        <span style={{ fontSize: "13px", fontWeight: 600, color: "#3D3D3D" }}>{req.requirement_code}</span>
                         {req.link_type === "ai_suggested" && (
-                          <span style={{ fontSize: "8px", fontWeight: 800, padding: "1px 5px", borderRadius: "10px", background: "rgba(240, 185, 11, 0.12)", color: "#B07D0A", border: "1px solid rgba(240, 185, 11, 0.3)", textTransform: "uppercase" }}>✨ AI</span>
+                          <span style={{ fontSize: "13px", fontWeight: 600, padding: "1px 5px", borderRadius: "10px", background: "#EEEEEE", color: "#3D3D3D", border: "1px solid #E6E6E6", textTransform: "" }}>AI</span>
                         )}
                       </div>
-                      <div style={{ fontSize: "11px", color: "#474D57", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{req.title}</div>
+                      <div style={{ fontSize: "13px", color: "#3D3D3D", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{req.title}</div>
                       {req.mapped_test_cases?.length > 0 && (
                         <div style={{ marginTop: "3px", display: "flex", gap: "3px", flexWrap: "wrap" }}>
                           {req.mapped_test_cases.map(tc => (
-                            <span key={tc.test_case_id} style={{ fontSize: "9px", fontWeight: 600, padding: "1px 5px", borderRadius: "4px", background: "#EFF6FF", color: "#0369A1", border: "1px solid #1EAEDB22" }}>
+                            <span key={tc.test_case_id} style={{ fontSize: "13px", fontWeight: 600, padding: "1px 5px", borderRadius: "4px", background: "#EEEEEE", color: "#3D3D3D", border: "1px solid #E6E6E6" }}>
                               {tc.test_case_code}
                             </span>
                           ))}
@@ -554,18 +554,18 @@ export function TraceabilityImpactPage() {
                         onClick={() => handleUnlinkRequirement(req.requirement_id)}
                         title={`Unlink ${req.requirement_code}`}>
                         {unlinkingId === req.requirement_id
-                          ? <div style={{ width: "11px", height: "11px", borderRadius: "50%", border: "2px solid #E6E8EA", borderTopColor: "#F6465D", animation: "tiSpin 0.8s linear infinite" }} />
+                          ? <div style={{ width: "11px", height: "11px", borderRadius: "50%", border: "2px solid #E6E6E6", borderTopColor: "#C4242A", animation: "tiSpin 0.8s linear infinite" }} />
                           : <Trash2 size={12} />}
                       </button>
                     )}
                   </div>
                 )) : (
-                  <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "12px", padding: "32px 24px", border: "1px dashed #E6E8EA", borderRadius: "10px", background: "#FAFAFA" }}>
-                    <div style={{ width: "48px", height: "48px", borderRadius: "12px", background: "#FFF8E6", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                      <Database size={24} style={{ color: "#F0B90B" }} />
+                  <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "12px", padding: "32px 24px", border: "1px dashed #E6E6E6", borderRadius: "10px", background: "#F8F8F8" }}>
+                    <div style={{ width: "48px", height: "48px", borderRadius: "12px", background: "#EEEEEE", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                      <Database size={24} style={{ color: "#0A0A0A" }} />
                     </div>
-                    <p style={{ fontSize: "13px", fontWeight: 600, color: "#848E9C", textAlign: "center", lineHeight: 1.5, margin: 0 }}>No obligations linked yet</p>
-                    <p style={{ fontSize: "11px", color: "#C0C6CF", textAlign: "center", margin: 0 }}>Use the Action Console on the right to link your first obligation.</p>
+                    <p style={{ fontSize: "14px", fontWeight: 600, color: "#6B6B6B", textAlign: "center", lineHeight: 1.5, margin: 0 }}>No obligations linked yet</p>
+                    <p style={{ fontSize: "13px", color: "#6B6B6B", textAlign: "center", margin: 0 }}>Use the Action Console on the right to link your first obligation.</p>
                   </div>
                 )}
               </div>
@@ -574,40 +574,40 @@ export function TraceabilityImpactPage() {
             {/* Arrow — hidden when both sides are empty */}
             {(linkedReqs.length > 0 || impactedTestCount > 0) && (
               <div className="ti-chain-arrow" style={{ width: "28px" }}>
-                <div style={{ flex: 1, width: "2px", background: "linear-gradient(to bottom, #E6E8EA 0%, #F0B90B44 100%)", borderRadius: "1px" }} />
-                <ArrowRight size={16} style={{ color: "#F0B90B" }} />
-                <div style={{ flex: 1, width: "2px", background: "linear-gradient(to bottom, #F0B90B44 0%, #1EAEDB44 100%)", borderRadius: "1px" }} />
-                <ArrowRight size={16} style={{ color: "#1EAEDB" }} />
-                <div style={{ flex: 1, width: "2px", background: "linear-gradient(to bottom, #1EAEDB44 0%, #E6E8EA 100%)", borderRadius: "1px" }} />
+                <div style={{ flex: 1, width: "2px", background: "#E6E6E6", borderRadius: "1px" }} />
+                <ArrowRight size={16} style={{ color: "#0A0A0A" }} />
+                <div style={{ flex: 1, width: "2px", background: "#E6E6E6", borderRadius: "1px" }} />
+                <ArrowRight size={16} style={{ color: "#3D3D3D" }} />
+                <div style={{ flex: 1, width: "2px", background: "#E6E6E6", borderRadius: "1px" }} />
               </div>
             )}
 
             {/* Test Checks column */}
             <div className="ti-node">
               <div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "10px" }}>
-                <TestTubeDiagonal size={13} style={{ color: "#1EAEDB" }} />
+                <TestTubeDiagonal size={13} style={{ color: "#3D3D3D" }} />
                 <span className="ti-label">Impacted Checks</span>
-                <span style={{ marginLeft: "auto", fontSize: "10px", fontWeight: 700, background: "#EFF6FF", color: "#0369A1", padding: "1px 7px", borderRadius: "20px", border: "1px solid #1EAEDB44" }}>{impactedTestCount}</span>
+                <span style={{ marginLeft: "auto", fontSize: "13px", fontWeight: 600, background: "#EEEEEE", color: "#3D3D3D", padding: "1px 7px", borderRadius: "20px", border: "1px solid #E6E6E6" }}>{impactedTestCount}</span>
               </div>
               <div style={{ display: "flex", flexDirection: "column", gap: "6px", flex: 1 }}>
                 {changeItem?.impacted_tests?.length ? changeItem.impacted_tests.map(tc => (
                   <div key={tc.test_case_id} className="ti-req-row" style={{ cursor: "default", flexShrink: 0 }}>
-                    <TestTubeDiagonal size={12} style={{ color: "#1EAEDB", flexShrink: 0 }} />
+                    <TestTubeDiagonal size={12} style={{ color: "#3D3D3D", flexShrink: 0 }} />
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: "10px", fontWeight: 700, color: "#0369A1" }}>{tc.test_case_code}</div>
-                      <div style={{ fontSize: "11px", color: "#474D57", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{tc.title}</div>
+                      <div style={{ fontSize: "13px", fontWeight: 600, color: "#3D3D3D" }}>{tc.test_case_code}</div>
+                      <div style={{ fontSize: "13px", color: "#3D3D3D", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{tc.title}</div>
                     </div>
-                    <span style={{ fontSize: "9px", fontWeight: 700, padding: "1px 6px", borderRadius: "4px", background: "#FFF8E6", color: "#B07D0A", border: "1px solid #F0B90B44", flexShrink: 0 }}>
+                    <span style={{ fontSize: "13px", fontWeight: 600, padding: "1px 6px", borderRadius: "4px", background: "#EEEEEE", color: "#3D3D3D", border: "1px solid #E6E6E6", flexShrink: 0 }}>
                       {tc.priority || "–"}
                     </span>
                   </div>
                 )) : (
-                  <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "12px", padding: "32px 24px", border: "1px dashed #E6E8EA", borderRadius: "10px", background: "#FAFAFA" }}>
-                    <div style={{ width: "48px", height: "48px", borderRadius: "12px", background: "#EFF6FF", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                      <TestTubeDiagonal size={24} style={{ color: "#1EAEDB" }} />
+                  <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "12px", padding: "32px 24px", border: "1px dashed #E6E6E6", borderRadius: "10px", background: "#F8F8F8" }}>
+                    <div style={{ width: "48px", height: "48px", borderRadius: "12px", background: "#EEEEEE", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                      <TestTubeDiagonal size={24} style={{ color: "#3D3D3D" }} />
                     </div>
-                    <p style={{ fontSize: "13px", fontWeight: 600, color: "#848E9C", textAlign: "center", lineHeight: 1.5, margin: 0 }}>No impacted checks yet</p>
-                    <p style={{ fontSize: "11px", color: "#C0C6CF", textAlign: "center", margin: 0 }}>Link obligations first — checks will appear automatically.</p>
+                    <p style={{ fontSize: "14px", fontWeight: 600, color: "#6B6B6B", textAlign: "center", lineHeight: 1.5, margin: 0 }}>No impacted checks yet</p>
+                    <p style={{ fontSize: "13px", color: "#6B6B6B", textAlign: "center", margin: 0 }}>Link obligations first — checks will appear automatically.</p>
                   </div>
                 )}
               </div>
@@ -616,14 +616,14 @@ export function TraceabilityImpactPage() {
         </div>
 
         {/* RIGHT — Action Console ───────────────────────────── */}
-        <div style={{ width: "360px", flexShrink: 0, display: "flex", flexDirection: "column", gap: "12px", overflowY: "auto" }}>
+        <div className="ws-pane" style={{ width: "360px", flexShrink: 0, display: "flex", flexDirection: "column", gap: "12px", overflowY: "auto" }}>
 
           {/* Link Obligation card */}
           {canEditContent && (
             <div className="ti-card" style={{ flexShrink: 0, padding: "14px" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "7px", marginBottom: "12px" }}>
-                <LinkIcon size={13} style={{ color: "#F0B90B" }} />
-                <span style={{ fontSize: "11px", fontWeight: 700, color: "#1E2026" }}>Link Obligation</span>
+                <LinkIcon size={13} style={{ color: "#0A0A0A" }} />
+                <span style={{ fontSize: "13px", fontWeight: 600, color: "#0A0A0A" }}>Link Obligation</span>
               </div>
               <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
                 <div>
@@ -639,7 +639,7 @@ export function TraceabilityImpactPage() {
                   disabled={!selectedReqId || isLinking || isLoading}
                   onClick={handleLinkRequirement}>
                   {isLinking
-                    ? <><div style={{ width: "11px", height: "11px", borderRadius: "50%", border: "2px solid rgba(30,32,38,0.2)", borderTopColor: "#1E2026", animation: "tiSpin 0.8s linear infinite" }} /> Linking…</>
+                    ? <><div style={{ width: "11px", height: "11px", borderRadius: "50%", border: "2px solid rgba(30,32,38,0.2)", borderTopColor: "#0A0A0A", animation: "tiSpin 0.8s linear infinite" }} /> Linking…</>
                     : <><LinkIcon size={13} /> Link Obligation</>}
                 </button>
               </div>
@@ -650,8 +650,8 @@ export function TraceabilityImpactPage() {
           {canEditContent && (
             <div className="ti-card" style={{ flexShrink: 0, padding: "14px" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "7px", marginBottom: "12px" }}>
-                <GitCommit size={13} style={{ color: "#1EAEDB" }} />
-                <h2 style={{ fontSize: "11px", fontWeight: 700, color: "#1E2026", margin: 0 }}>Mapping Console</h2>
+                <GitCommit size={13} style={{ color: "#3D3D3D" }} />
+                <h2 style={{ fontSize: "13px", fontWeight: 600, color: "#0A0A0A", margin: 0 }}>Mapping Console</h2>
               </div>
               <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
                 <div>
@@ -682,7 +682,7 @@ export function TraceabilityImpactPage() {
                   disabled={!selectedMappingReqId || !selectedMappingTcId || !selectedRequirement || isMappingCreating}
                   onClick={handleCreateMapping}>
                   {isMappingCreating
-                    ? <><div style={{ width: "11px", height: "11px", borderRadius: "50%", border: "2px solid rgba(30,32,38,0.2)", borderTopColor: "#1E2026", animation: "tiSpin 0.8s linear infinite" }} /> Mapping…</>
+                    ? <><div style={{ width: "11px", height: "11px", borderRadius: "50%", border: "2px solid rgba(30,32,38,0.2)", borderTopColor: "#0A0A0A", animation: "tiSpin 0.8s linear infinite" }} /> Mapping…</>
                     : <><TestTubeDiagonal size={13} /> Create Mapping</>}
                 </button>
               </div>
@@ -692,22 +692,22 @@ export function TraceabilityImpactPage() {
           {/* Active Mappings card */}
           <div className="ti-card" style={{ flex: 1, minHeight: "100px", padding: "14px", display: "flex", flexDirection: "column" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "7px", marginBottom: "12px", flexShrink: 0 }}>
-              <Activity size={13} style={{ color: "#848E9C" }} />
-              <span style={{ fontSize: "11px", fontWeight: 700, color: "#1E2026" }}>Active Mappings</span>
+              <Activity size={13} style={{ color: "#6B6B6B" }} />
+              <span style={{ fontSize: "13px", fontWeight: 600, color: "#0A0A0A" }}>Active Mappings</span>
             </div>
             <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", gap: "8px" }}>
               {linkedReqs.length ? linkedReqs.map(req => {
                 const reqTests = req.mapped_test_cases ?? [];
                 return (
-                  <div key={req.requirement_id} style={{ borderRadius: "7px", border: "1px solid #E6E8EA", overflow: "hidden", flexShrink: 0, background: "#fff", display: "flex", flexDirection: "column" }}>
-                    <div style={{ padding: "8px 10px", background: "#F8F9FA", borderBottom: reqTests.length ? "1px solid #E6E8EA" : "none", borderLeft: "3px solid #F0B90B", display: "flex", alignItems: "center", gap: "6px" }}>
-                      <Database size={12} style={{ color: "#F0B90B", flexShrink: 0 }} />
-                      <span style={{ fontSize: "11px", fontWeight: 700, color: "#1E2026", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{req.requirement_code}</span>
+                  <div key={req.requirement_id} style={{ borderRadius: "7px", border: "1px solid #E6E6E6", overflow: "hidden", flexShrink: 0, background: "#fff", display: "flex", flexDirection: "column" }}>
+                    <div style={{ padding: "8px 10px", background: "#F8F8F8", borderBottom: reqTests.length ? "1px solid #E6E6E6" : "none", borderLeft: "3px solid #0A0A0A", display: "flex", alignItems: "center", gap: "6px" }}>
+                      <Database size={12} style={{ color: "#0A0A0A", flexShrink: 0 }} />
+                      <span style={{ fontSize: "13px", fontWeight: 600, color: "#0A0A0A", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{req.requirement_code}</span>
                       {req.link_type === "ai_suggested" && (
-                        <span style={{ fontSize: "8px", fontWeight: 800, padding: "1px 5px", borderRadius: "10px", background: "rgba(240, 185, 11, 0.12)", color: "#B07D0A", border: "1px solid rgba(240, 185, 11, 0.3)", textTransform: "uppercase", flexShrink: 0 }}>✨ AI</span>
+                        <span style={{ fontSize: "13px", fontWeight: 600, padding: "1px 5px", borderRadius: "10px", background: "#EEEEEE", color: "#3D3D3D", border: "1px solid #E6E6E6", textTransform: "", flexShrink: 0 }}>AI</span>
                       )}
-                      <span style={{ fontSize: "11px", color: "#686A6C", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }}>{req.title}</span>
-                      <span style={{ fontSize: "10px", fontWeight: 700, background: "#E6E8EA", color: "#1E2026", padding: "1px 6px", borderRadius: "10px", flexShrink: 0 }}>{reqTests.length}</span>
+                      <span style={{ fontSize: "13px", color: "#6B6B6B", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }}>{req.title}</span>
+                      <span style={{ fontSize: "13px", fontWeight: 600, background: "#F3F3F3", color: "#0A0A0A", padding: "1px 6px", borderRadius: "10px", flexShrink: 0 }}>{reqTests.length}</span>
                     </div>
                     {reqTests.length ? (
                       <div style={{ display: "flex", flexDirection: "column", gap: "4px", padding: "6px 8px" }}>
@@ -716,9 +716,9 @@ export function TraceabilityImpactPage() {
                           return (
                             <div key={key} className="ti-tc-row" style={{ minHeight: "28px" }}>
                               <div style={{ display: "flex", alignItems: "center", gap: "6px", minWidth: 0, flex: 1 }}>
-                                <TestTubeDiagonal size={11} style={{ color: "#1EAEDB", flexShrink: 0 }} />
-                                <span style={{ fontSize: "10px", fontWeight: 700, color: "#1EAEDB", marginRight: "4px" }}>{tc.test_case_code}</span>
-                                <span style={{ fontSize: "10px", color: "#474D57", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{tc.title}</span>
+                                <TestTubeDiagonal size={11} style={{ color: "#3D3D3D", flexShrink: 0 }} />
+                                <span style={{ fontSize: "13px", fontWeight: 600, color: "#3D3D3D", marginRight: "4px" }}>{tc.test_case_code}</span>
+                                <span style={{ fontSize: "13px", color: "#3D3D3D", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{tc.title}</span>
                               </div>
                               {canEditContent && (
                                 <button type="button" className="ti-del-btn"
@@ -727,7 +727,7 @@ export function TraceabilityImpactPage() {
                                   onClick={() => handleDeleteMapping(req.requirement_id, tc.test_case_id)}
                                   title={`Delete mapping ${req.requirement_code} ${tc.test_case_code}`}>
                                   {mappingDeletingKey === key
-                                    ? <div style={{ width: "10px", height: "10px", borderRadius: "50%", border: "1.5px solid #E6E8EA", borderTopColor: "#F6465D", animation: "tiSpin 0.8s linear infinite" }} />
+                                    ? <div style={{ width: "10px", height: "10px", borderRadius: "50%", border: "1.5px solid #E6E6E6", borderTopColor: "#C4242A", animation: "tiSpin 0.8s linear infinite" }} />
                                     : <Trash2 size={11} />}
                                 </button>
                               )}
@@ -736,17 +736,17 @@ export function TraceabilityImpactPage() {
                         })}
                       </div>
                     ) : (
-                      <div style={{ fontSize: "10.5px", color: "#848E9C", padding: "8px 10px", display: "flex", alignItems: "center", gap: "5px" }}>
-                        <span style={{ width: "4px", height: "4px", borderRadius: "50%", background: "#C0C6CF", display: "block" }} />
+                      <div style={{ fontSize: "13px", color: "#6B6B6B", padding: "8px 10px", display: "flex", alignItems: "center", gap: "5px" }}>
+                        <span style={{ width: "4px", height: "4px", borderRadius: "50%", background: "#D4D4D4", display: "block" }} />
                         No compliance checks mapped.
                       </div>
                     )}
                   </div>
                 );
               }) : (
-                <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "6px", color: "#C0C6CF" }}>
+                <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "6px", color: "#6B6B6B" }}>
                   <LinkIcon size={20} />
-                  <p style={{ fontSize: "11px", textAlign: "center" }}>Link obligations first<br />to manage mappings.</p>
+                  <p style={{ fontSize: "13px", textAlign: "center" }}>Link obligations first<br />to manage mappings.</p>
                 </div>
               )}
             </div>

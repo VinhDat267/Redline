@@ -358,7 +358,7 @@ describe("ContractDetailPage", () => {
     // Should show Recent Comparisons section
     expect(screen.getByRole("heading", { name: /recent comparisons/i })).toBeInTheDocument();
     expect(screen.getByText("3 changes")).toBeInTheDocument();
-    expect(screen.getByText("✦ AI")).toBeInTheDocument();
+    expect(screen.getByText("AI draft")).toBeInTheDocument();
   });
   test("navigates to existing compare run when Resume Compare is clicked", async () => {
     const existingCompareRun = {
@@ -454,7 +454,7 @@ describe("ContractDetailPage", () => {
     await screen.findByRole("heading", { name: /draft history/i });
     // Should show friendly labels not raw parse_status strings (the heading renders before the drafts load)
     expect(await screen.findByText("Parsed")).toBeInTheDocument();
-    expect(screen.getByText(/parsed ⚠/i)).toBeInTheDocument();
+    expect(screen.getByText(/parsed with warnings/i)).toBeInTheDocument();
     expect(screen.getByText("Failed")).toBeInTheDocument();
     expect(screen.getByText("Pending")).toBeInTheDocument();
     // Should NOT render raw snake_case status strings

@@ -3,7 +3,7 @@ import { Link, matchPath, useLocation, useNavigate } from "react-router-dom";
 import {
   FolderOpen, FileText, ScanSearch, GitCompare, ClipboardCheck,
   MessageSquare, BarChart3, LogOut, Settings, X, ChevronDown, Bell, Check,
-  History, ShieldCheck, UserCheck, Play, Pencil, ClipboardList, Trash2,
+  History, ShieldCheck, UserCheck, Play, Pencil, ClipboardList, Trash2, Menu,
 } from "lucide-react";
 import { encodeId } from "../lib/idCodec";
 import { useAuth } from "../auth/AuthContext";
@@ -90,59 +90,22 @@ function ProfileDropdown({ displayName, email, initial, avatarUrl, onLogout }) {
         aria-label="Open profile menu"
         aria-expanded={isOpen}
         aria-haspopup="true"
-        className="flex items-center gap-2 pl-1 pr-2.5 py-1 border cursor-pointer"
-        style={{
-          borderRadius: "999px",
-          border: isOpen ? "1px solid #F0B90B" : "1px solid #E6E8EA",
-          background: isOpen ? "#FFF8E6" : "#FFFFFF",
-          transition: "all 200ms ease",
-        }}
+        className="app-profile-trigger"
         onClick={() => setIsOpen((prev) => !prev)}
-        onMouseEnter={(e) => {
-          if (!isOpen) {
-            e.currentTarget.style.borderColor = "#F0B90B";
-            e.currentTarget.style.background = "#FFF8E6";
-          }
-        }}
-        onMouseLeave={(e) => {
-          if (!isOpen) {
-            e.currentTarget.style.borderColor = "#E6E8EA";
-            e.currentTarget.style.background = "#FFFFFF";
-          }
-        }}
       >
         {avatarUrl ? (
-          <img
-            src={avatarUrl}
-            alt={displayName}
-            className="w-7 h-7 min-w-[1.75rem] shrink-0 object-cover"
-            style={{ borderRadius: "50%" }}
-          />
+          <img src={avatarUrl} alt={displayName} className="app-avatar" />
         ) : (
-          <div
-            className="w-7 h-7 min-w-[1.75rem] shrink-0 bg-[#F0B90B] flex items-center justify-center text-[#1E2026] font-bold text-xs"
-            style={{ borderRadius: "50%" }}
-          >
-            {initial}
-          </div>
+          <span className="app-avatar" aria-hidden="true">{initial}</span>
         )}
-        <span className="text-[13px] font-semibold text-[#1E2026] hidden sm:block max-w-[100px] truncate">
-          {displayName}
-        </span>
-        <ChevronDown
-          size={14}
-          className="text-[#848E9C] shrink-0 hidden sm:block"
-          style={{
-            transition: "transform 200ms ease",
-            transform: isOpen ? "rotate(180deg)" : "rotate(0deg)",
-          }}
-        />
+        <span className="app-profile-name">{displayName}</span>
+        <ChevronDown size={14} className="app-profile-chevron" />
       </button>
 
       {/* Dropdown panel */}
       {isOpen && (
         <div
-          className="absolute right-0 mt-2 w-[240px] bg-white border border-[#E6E8EA] overflow-hidden"
+          className="absolute right-0 mt-2 w-[240px] bg-white border border-[#E6E6E6] overflow-hidden"
           style={{
             borderRadius: "12px",
             boxShadow:
@@ -161,19 +124,14 @@ function ProfileDropdown({ displayName, email, initial, avatarUrl, onLogout }) {
                   style={{ borderRadius: "50%" }}
                 />
               ) : (
-                <div
-                  className="w-10 h-10 min-w-[2.5rem] shrink-0 bg-[#F0B90B] flex items-center justify-center text-[#1E2026] font-bold text-sm"
-                  style={{ borderRadius: "50%" }}
-                >
-                  {initial}
-                </div>
+                <span className="app-avatar app-avatar-lg" aria-hidden="true">{initial}</span>
               )}
               <div className="min-w-0">
-                <p className="text-[14px] font-semibold text-[#1E2026] truncate m-0 leading-snug">
+                <p className="text-[14px] font-semibold text-[#0A0A0A] truncate m-0 leading-snug">
                   {displayName}
                 </p>
                 {email && (
-                  <p className="text-[12px] text-[#848E9C] truncate m-0 mt-0.5 leading-snug">
+                  <p className="text-[12px] text-[#6B6B6B] truncate m-0 mt-0.5 leading-snug">
                     {email}
                   </p>
                 )}
@@ -188,7 +146,7 @@ function ProfileDropdown({ displayName, email, initial, avatarUrl, onLogout }) {
               className="flex items-center gap-3 w-full px-4 py-2.5 text-left bg-transparent border-none cursor-pointer"
               style={{ transition: "background 150ms ease" }}
               onMouseEnter={(e) => {
-                e.currentTarget.style.background = "#F5F5F5";
+                e.currentTarget.style.background = "#F8F8F8";
               }}
               onMouseLeave={(e) => {
                 e.currentTarget.style.background = "transparent";
@@ -198,8 +156,8 @@ function ProfileDropdown({ displayName, email, initial, avatarUrl, onLogout }) {
                 navigate("/account");
               }}
             >
-              <Settings size={16} className="text-[#848E9C] shrink-0" />
-              <span className="text-[13px] font-medium text-[#1E2026]">
+              <Settings size={16} className="text-[#6B6B6B] shrink-0" />
+              <span className="text-[14px] font-medium text-[#0A0A0A]">
                 Account
               </span>
             </button>
@@ -222,8 +180,8 @@ function ProfileDropdown({ displayName, email, initial, avatarUrl, onLogout }) {
                 onLogout();
               }}
             >
-              <LogOut size={16} className="text-[#F6465D] shrink-0" />
-              <span className="text-[13px] font-medium text-[#F6465D]">
+              <LogOut size={16} className="text-[#C4242A] shrink-0" />
+              <span className="text-[14px] font-medium text-[#C4242A]">
                 Sign Out
               </span>
             </button>
@@ -249,103 +207,103 @@ function getNotificationVisuals(notif) {
       return {
         icon: <LogOut size={13} />,
         bgColor: "rgba(246, 70, 93, 0.10)",
-        color: "#F6465D"
+        color: "#C4242A"
       };
     case "project_invite":
       return {
         icon: (notif.project_name || "P")[0]?.toUpperCase() || "I",
-        bgColor: "rgba(240, 185, 11, 0.12)",
-        color: "#B07D00"
+        bgColor: "#EEEEEE",
+        color: "#3D3D3D"
       };
     case "document_uploaded":
       return {
         icon: <FolderOpen size={13} />,
         bgColor: "rgba(52, 152, 219, 0.12)",
-        color: "#2980B9"
+        color: "#3D3D3D"
       };
     case "version_uploaded":
       return {
         icon: <History size={13} />,
         bgColor: "rgba(155, 89, 182, 0.12)",
-        color: "#8E44AD"
+        color: "#3D3D3D"
       };
     case "compare_started":
       return {
         icon: <Play size={13} />,
         bgColor: "rgba(243, 156, 18, 0.12)",
-        color: "#D35400"
+        color: "#92400E"
       };
     case "compare_completed":
       return {
         icon: <GitCompare size={13} />,
         bgColor: "rgba(46, 204, 113, 0.12)",
-        color: "#27AE60"
+        color: "#2E7D32"
       };
     case "review_comment":
       return {
         icon: <MessageSquare size={13} />,
         bgColor: "rgba(26, 188, 156, 0.12)",
-        color: "#16A085"
+        color: "#2E7D32"
       };
     case "change_reviewed":
       return {
         icon: <ShieldCheck size={13} />,
         bgColor: "rgba(241, 196, 15, 0.12)",
-        color: "#D68910"
+        color: "#3D3D3D"
       };
     case "change_assigned":
       return {
         icon: <UserCheck size={13} />,
         bgColor: "rgba(52, 152, 219, 0.12)",
-        color: "#2980B9"
+        color: "#3D3D3D"
       };
     case "change_updated":
       return {
         icon: <Pencil size={13} />,
         bgColor: "rgba(127, 140, 141, 0.12)",
-        color: "#7F8C8D"
+        color: "#6B6B6B"
       };
     case "requirement_created":
       return {
         icon: <ClipboardList size={13} />,
         bgColor: "rgba(46, 204, 113, 0.12)",
-        color: "#27AE60"
+        color: "#2E7D32"
       };
     case "requirement_updated":
       return {
         icon: <Pencil size={13} />,
         bgColor: "rgba(243, 156, 18, 0.12)",
-        color: "#D35400"
+        color: "#92400E"
       };
     case "requirement_deleted":
       return {
         icon: <Trash2 size={13} />,
         bgColor: "rgba(246, 70, 93, 0.10)",
-        color: "#F6465D"
+        color: "#C4242A"
       };
     case "test_case_created":
       return {
         icon: <ClipboardCheck size={13} />,
         bgColor: "rgba(52, 152, 219, 0.12)",
-        color: "#2980B9"
+        color: "#3D3D3D"
       };
     case "test_case_updated":
       return {
         icon: <Pencil size={13} />,
         bgColor: "rgba(127, 140, 141, 0.12)",
-        color: "#7F8C8D"
+        color: "#6B6B6B"
       };
     case "test_case_deleted":
       return {
         icon: <Trash2 size={13} />,
         bgColor: "rgba(246, 70, 93, 0.10)",
-        color: "#F6465D"
+        color: "#C4242A"
       };
     default:
       return {
         icon: <Bell size={13} />,
-        bgColor: "#F5F5F5",
-        color: "#848E9C"
+        bgColor: "#6B6B6B",
+        color: "#6B6B6B"
       };
   }
 }
@@ -542,23 +500,13 @@ function NotificationBell({ invitations: pendingInvitations, onAccept, onDecline
       <button
         type="button"
         aria-label={`Notifications — ${totalBadge} unread`}
-        className="relative flex items-center justify-center w-9 h-9 cursor-pointer"
-        style={{
-          borderRadius: "50%",
-          transition: "all 200ms ease",
-          border: isOpen ? "1px solid #F0B90B" : "1px solid #E6E8EA",
-          background: isOpen ? "#FFF8E6" : "#FFFFFF",
-        }}
+        aria-expanded={isOpen}
+        className="app-icon-btn relative"
         onClick={() => setIsOpen(prev => !prev)}
-        onMouseEnter={e => { if (!isOpen) { e.currentTarget.style.borderColor = "#F0B90B"; e.currentTarget.style.background = "#FFF8E6"; } }}
-        onMouseLeave={e => { if (!isOpen) { e.currentTarget.style.borderColor = "#E6E8EA"; e.currentTarget.style.background = "#FFFFFF"; } }}
       >
-        <Bell size={16} className="text-[#474D57]" />
+        <Bell size={16} />
         {totalBadge > 0 && (
-          <span
-            className="absolute -top-1 -right-1 flex items-center justify-center text-white text-[9px] font-bold bg-[#F6465D] min-w-[16px] h-4 px-0.5"
-            style={{ borderRadius: "50px", lineHeight: 1 }}
-          >
+          <span className="app-count-badge">
             {totalBadge > 9 ? "9+" : totalBadge}
           </span>
         )}
@@ -567,7 +515,7 @@ function NotificationBell({ invitations: pendingInvitations, onAccept, onDecline
       {/* Dropdown */}
       {isOpen && (
         <div
-          className="absolute right-0 mt-2 w-[340px] bg-white border border-[#E6E8EA] overflow-hidden"
+          className="absolute right-0 mt-2 w-[340px] bg-white border border-[#E6E6E6] overflow-hidden"
           style={{
             borderRadius: "12px",
             boxShadow: "0 8px 30px rgba(0,0,0,0.10), 0 2px 8px rgba(0,0,0,0.05)",
@@ -578,14 +526,14 @@ function NotificationBell({ invitations: pendingInvitations, onAccept, onDecline
           {/* Header */}
           <div className="px-4 py-3 border-b border-[#F0F0F0] flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Bell size={14} className="text-[#F0B90B]" />
-              <span className="text-[13px] font-semibold text-[#1E2026]">Notifications</span>
+              <Bell size={14} className="text-[#0A0A0A]" />
+              <span className="text-[14px] font-semibold text-[#0A0A0A]">Notifications</span>
             </div>
             {unreadNotifs.length > 0 && (
               <button
                 type="button"
                 onClick={handleMarkAllRead}
-                className="text-[11px] font-semibold text-[#848E9C] bg-transparent border-none cursor-pointer hover:text-[#1E2026]"
+                className="text-[12px] font-semibold text-[#6B6B6B] bg-transparent border-none cursor-pointer hover:text-[#0A0A0A]"
                 style={{ transition: "color 150ms ease" }}
               >
                 Mark all read
@@ -596,27 +544,27 @@ function NotificationBell({ invitations: pendingInvitations, onAccept, onDecline
           {/* Content */}
           {!hasAny ? (
             <div className="flex flex-col items-center justify-center py-8 text-center">
-              <Bell size={24} className="text-[#C0C6CF] mb-2" />
-              <p className="text-[13px] font-medium text-[#848E9C]">You're all caught up!</p>
+              <Bell size={24} className="text-[#6B6B6B] mb-2" />
+              <p className="text-[14px] font-medium text-[#6B6B6B]">You're all caught up!</p>
             </div>
           ) : (
             <ul style={{ listStyle: "none", margin: 0, padding: 0 }} className="max-h-[380px] overflow-y-auto">
 
               {/* ── Pending Invitations ── */}
               {pendingInvitations.map(inv => (
-                <li key={`inv-${inv.id}`} className="px-4 py-3 border-b border-[#F5F5F5] bg-[#FFFDF5]">
+                <li key={`inv-${inv.id}`} className="px-4 py-3 border-b border-[#F0F0F0] bg-[#F8F8F8]">
                   <div className="flex items-start gap-2.5">
                     <div
-                      className="w-8 h-8 flex items-center justify-center text-[12px] font-bold text-[#B07D00] flex-shrink-0 mt-0.5"
-                      style={{ borderRadius: "50%", background: "rgba(240,185,11,0.12)" }}
+                      className="w-8 h-8 flex items-center justify-center text-[12px] font-semibold text-[#3D3D3D] flex-shrink-0 mt-0.5"
+                      style={{ borderRadius: "50%", background: "#EEEEEE" }}
                     >
                       {(inv.project_name || "P")[0]?.toUpperCase()}
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className="text-[12px] font-semibold text-[#1E2026] truncate">
-                        You were invited to <span className="text-[#B07D00]">{inv.project_name || `Project #${inv.project_id}`}</span>
+                      <p className="text-[12px] font-semibold text-[#0A0A0A] truncate">
+                        You were invited to <span className="text-[#3D3D3D]">{inv.project_name || `Project #${inv.project_id}`}</span>
                       </p>
-                      <p className="text-[11px] text-[#848E9C] mt-0.5">
+                      <p className="text-[12px] text-[#6B6B6B] mt-0.5">
                         By <span className="font-semibold">{inv.invited_by_display_name || "Someone"}</span>
                         {inv.role ? ` · ${inv.role}` : ""}
                       </p>
@@ -625,10 +573,10 @@ function NotificationBell({ invitations: pendingInvitations, onAccept, onDecline
                           type="button"
                           disabled={processing?.id === inv.id}
                           onClick={() => handleAccept(inv)}
-                          className="flex items-center gap-1 px-2.5 py-1 bg-[#F0B90B] border-none text-[#1E2026] text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                          className="flex items-center gap-1 px-2.5 py-1 bg-[#141414] border-none text-white text-[12px] font-semibold cursor-pointer disabled:opacity-50"
                           style={{ borderRadius: "6px", transition: "background 150ms ease" }}
-                          onMouseEnter={e => { if (processing?.id !== inv.id) e.currentTarget.style.background = "#E0AB0A"; }}
-                          onMouseLeave={e => { e.currentTarget.style.background = "#F0B90B"; }}
+                          onMouseEnter={e => { if (processing?.id !== inv.id) e.currentTarget.style.background = "#2E2E2E"; }}
+                          onMouseLeave={e => { e.currentTarget.style.background = "#141414"; }}
                         >
                           {processing?.id === inv.id && processing?.action === "accept" ? "…" : <><Check size={11} /> Accept</>}
                         </button>
@@ -636,8 +584,8 @@ function NotificationBell({ invitations: pendingInvitations, onAccept, onDecline
                           type="button"
                           disabled={processing?.id === inv.id}
                           onClick={() => handleDecline(inv)}
-                          className="flex items-center gap-1 px-2.5 py-1 bg-white border border-[#E6E8EA] text-[#848E9C] text-[11px] font-semibold cursor-pointer disabled:opacity-50 hover:text-[#F6465D] hover:border-[#F6465D]"
-                          style={{ borderRadius: "6px", transition: "all 150ms ease" }}
+                          className="flex items-center gap-1 px-2.5 py-1 bg-white border border-[#E6E6E6] text-[#6B6B6B] text-[12px] font-semibold cursor-pointer disabled:opacity-50 hover:text-[#C4242A] hover:border-[#C4242A]"
+                          style={{ borderRadius: "6px", transition: "background-color 150ms ease, border-color 150ms ease, color 150ms ease" }}
                         >
                           {processing?.id === inv.id && processing?.action === "decline" ? "…" : <><X size={11} /> Decline</>}
                         </button>
@@ -660,10 +608,10 @@ function NotificationBell({ invitations: pendingInvitations, onAccept, onDecline
                 const visuals = getNotificationVisuals(notif);
 
                 return (
-                  <li key={`notif-${notif.id}`} className={`px-4 py-3 border-b border-[#F5F5F5] ${isRemoved ? "bg-[#FFF5F5]" : isInvite ? "bg-[#FFFDF5]" : "bg-white"}`}>
+                  <li key={`notif-${notif.id}`} className={`px-4 py-3 border-b border-[#F0F0F0] ${isRemoved ? "bg-[#FFEDEA]" : isInvite ? "bg-[#F8F8F8]" : "bg-white"}`}>
                     <div className="flex items-start gap-2.5">
                       <div
-                        className="w-8 h-8 flex items-center justify-center text-[12px] font-bold flex-shrink-0 mt-0.5"
+                        className="w-8 h-8 flex items-center justify-center text-[12px] font-semibold flex-shrink-0 mt-0.5"
                         style={{
                           borderRadius: "50%",
                           background: visuals.bgColor,
@@ -673,8 +621,8 @@ function NotificationBell({ invitations: pendingInvitations, onAccept, onDecline
                         {visuals.icon}
                       </div>
                       <div className="flex-1 min-w-0">
-                        <p className="text-[12px] font-semibold text-[#1E2026]">{notif.title}</p>
-                        {notif.body && <p className="text-[11px] text-[#848E9C] mt-0.5">{notif.body}</p>}
+                        <p className="text-[12px] font-semibold text-[#0A0A0A]">{notif.title}</p>
+                        {notif.body && <p className="text-[12px] text-[#6B6B6B] mt-0.5">{notif.body}</p>}
 
                         {/* Invite: show Accept/Decline if pending invitation still exists */}
                         {isInvite && matchedInvitation ? (
@@ -683,10 +631,10 @@ function NotificationBell({ invitations: pendingInvitations, onAccept, onDecline
                               type="button"
                               disabled={processing?.id === matchedInvitation.id}
                               onClick={() => handleAccept(matchedInvitation)}
-                              className="flex items-center gap-1 px-2.5 py-1 bg-[#F0B90B] border-none text-[#1E2026] text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                              className="flex items-center gap-1 px-2.5 py-1 bg-[#141414] border-none text-white text-[12px] font-semibold cursor-pointer disabled:opacity-50"
                               style={{ borderRadius: "6px", transition: "background 150ms ease" }}
-                              onMouseEnter={e => { if (processing?.id !== matchedInvitation.id) e.currentTarget.style.background = "#E0AB0A"; }}
-                              onMouseLeave={e => { e.currentTarget.style.background = "#F0B90B"; }}
+                              onMouseEnter={e => { if (processing?.id !== matchedInvitation.id) e.currentTarget.style.background = "#2E2E2E"; }}
+                              onMouseLeave={e => { e.currentTarget.style.background = "#141414"; }}
                             >
                               {processing?.id === matchedInvitation.id && processing?.action === "accept" ? "…" : <><Check size={11} /> Accept</>}
                             </button>
@@ -694,8 +642,8 @@ function NotificationBell({ invitations: pendingInvitations, onAccept, onDecline
                               type="button"
                               disabled={processing?.id === matchedInvitation.id}
                               onClick={() => handleDecline(matchedInvitation)}
-                              className="flex items-center gap-1 px-2.5 py-1 bg-white border border-[#E6E8EA] text-[#848E9C] text-[11px] font-semibold cursor-pointer disabled:opacity-50 hover:text-[#F6465D] hover:border-[#F6465D]"
-                              style={{ borderRadius: "6px", transition: "all 150ms ease" }}
+                              className="flex items-center gap-1 px-2.5 py-1 bg-white border border-[#E6E6E6] text-[#6B6B6B] text-[12px] font-semibold cursor-pointer disabled:opacity-50 hover:text-[#C4242A] hover:border-[#C4242A]"
+                              style={{ borderRadius: "6px", transition: "background-color 150ms ease, border-color 150ms ease, color 150ms ease" }}
                             >
                               {processing?.id === matchedInvitation.id && processing?.action === "decline" ? "…" : <><X size={11} /> Decline</>}
                             </button>
@@ -706,7 +654,7 @@ function NotificationBell({ invitations: pendingInvitations, onAccept, onDecline
                             type="button"
                             disabled={processing?.id === notif.id}
                             onClick={() => handleDismissNotif(notif)}
-                            className="mt-1.5 text-[11px] font-semibold text-[#848E9C] bg-transparent border-none cursor-pointer hover:text-[#1E2026] disabled:opacity-50"
+                            className="mt-1.5 text-[12px] font-semibold text-[#6B6B6B] bg-transparent border-none cursor-pointer hover:text-[#0A0A0A] disabled:opacity-50"
                             style={{ transition: "color 150ms ease" }}
                           >
                             {processing?.id === notif.id ? "…" : "Dismiss"}
@@ -746,7 +694,7 @@ function NotificationBell({ invitations: pendingInvitations, onAccept, onDecline
               }}
             >
               <div
-                className="w-7 h-7 flex items-center justify-center text-[12px] font-bold flex-shrink-0 mt-0.5"
+                className="w-7 h-7 flex items-center justify-center text-[12px] font-semibold flex-shrink-0 mt-0.5"
                 style={{
                   borderRadius: "50%",
                   background: visuals.bgColor,
@@ -756,11 +704,11 @@ function NotificationBell({ invitations: pendingInvitations, onAccept, onDecline
                 {visuals.icon}
               </div>
               <div className="flex-1 min-w-0">
-                <p className="text-[12px] font-bold text-[#1E2026] leading-tight">
+                <p className="text-[12px] font-semibold text-[#0A0A0A] leading-tight">
                   {activeToast.title}
                 </p>
                 {activeToast.body && (
-                  <p className="text-[11px] text-[#848E9C] mt-1.5 leading-normal line-clamp-2">
+                  <p className="text-[12px] text-[#6B6B6B] mt-1.5 leading-normal line-clamp-2">
                     {activeToast.body}
                   </p>
                 )}
@@ -768,7 +716,7 @@ function NotificationBell({ invitations: pendingInvitations, onAccept, onDecline
               <button
                 type="button"
                 onClick={() => setActiveToast(null)}
-                className="text-[#848E9C] hover:text-[#1E2026] bg-transparent border-none cursor-pointer p-0 flex-shrink-0 mt-0.5"
+                className="text-[#6B6B6B] hover:text-[#0A0A0A] bg-transparent border-none cursor-pointer p-0 flex-shrink-0 mt-0.5"
                 style={{ transition: "color 150ms ease" }}
                 aria-label="Close alert"
               >
@@ -787,6 +735,21 @@ export function AppNavbar() {
   const { activeProject, clearActiveProject } = useActiveProject();
   const location = useLocation();
   const navigate = useNavigate();
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+
+  /* The menu sheet closes whenever the route changes or Escape is pressed */
+  useEffect(() => {
+    setIsMenuOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!isMenuOpen) return undefined;
+    function handleEscape(event) {
+      if (event.key === "Escape") setIsMenuOpen(false);
+    }
+    document.addEventListener("keydown", handleEscape);
+    return () => document.removeEventListener("keydown", handleEscape);
+  }, [isMenuOpen]);
 
   /*
    * ── Active-tab resolution ──
@@ -801,14 +764,6 @@ export function AppNavbar() {
     );
   }
 
-  /* If a tab is clicked without an active project, go to Projects dashboard */
-  function handleProjectLink(e) {
-    if (!activeProject) {
-      e.preventDefault();
-      navigate("/dashboard");
-    }
-  }
-
   const displayName =
     user?.display_name || user?.email?.split("@")[0] || "User";
   const email = user?.email || "";
@@ -820,111 +775,70 @@ export function AppNavbar() {
   /* Projects link is active only on /dashboard */
   const isProjectsLinkActive = Boolean(matchPath({ path: "/dashboard", end: true }, location.pathname));
 
+  /* Project-scoped links appear only once a project is chosen */
+  const navLinks = [
+    { key: "projects", label: "Projects", to: "/dashboard", active: isProjectsLinkActive },
+    ...(activeProject
+      ? PROJECT_LINKS.map((link) => ({
+        key: link.key,
+        label: link.label,
+        to: link.path(activeProject.id),
+        active: isActiveLink(link.key),
+      }))
+      : []),
+  ];
+
+  function renderLinks(className) {
+    return navLinks.map((link) => (
+      <Link
+        key={link.key}
+        to={link.to}
+        aria-current={link.active ? "page" : undefined}
+        className={className}
+      >
+        {link.label}
+      </Link>
+    ));
+  }
+
   return (
-    <header
-      className="sticky top-0 z-50 bg-white border-b border-[#E6E8EA]"
-      style={{ height: "64px" }}
-    >
-      <div className="max-w-[1200px] mx-auto px-8 h-full flex items-center justify-between">
-        {/* Brand + Nav */}
-        <div className="flex items-center gap-4">
-          <Link
-            to="/dashboard"
-            className="flex items-center gap-2.5 no-underline shrink-0"
-          >
-            <div
-              className="w-8 h-8 bg-[#F0B90B] flex items-center justify-center text-[#1E2026] font-bold text-sm"
-              style={{ borderRadius: "6px" }}
-            >
-              R
-            </div>
-            <span className="text-[16px] font-bold text-[#1E2026]">
-              Redline
-            </span>
-          </Link>
+    <header className="app-topbar">
+      <div className="app-topbar-inner">
+        <Link to="/dashboard" className="app-brand" aria-label="Redline home">
+          <span className="app-brand-mark" aria-hidden="true">R</span>
+          <span className="app-brand-name">Redline</span>
+        </Link>
 
-          {/* Projects link */}
-          <nav className="hidden md:flex items-center gap-0.5 ml-1">
+        {activeProject && (
+          <div className="app-scope">
+            <span className="app-scope-slash" aria-hidden="true">/</span>
             <Link
-              to="/dashboard"
-              aria-current={isProjectsLinkActive ? "page" : undefined}
-              className="flex items-center gap-1.5 px-3 py-1.5 no-underline text-[13px] font-semibold"
-              style={{
-                borderRadius: "6px",
-                color: isProjectsLinkActive ? "#1E2026" : "#848E9C",
-                background: isProjectsLinkActive ? "#F5F5F5" : "transparent",
-                transition: "all 200ms ease",
-              }}
-              onMouseEnter={(e) => {
-                if (!isProjectsLinkActive) {
-                  e.currentTarget.style.color = "#1E2026";
-                  e.currentTarget.style.background = "#F5F5F5";
-                }
-              }}
-              onMouseLeave={(e) => {
-                if (!isProjectsLinkActive) {
-                  e.currentTarget.style.color = "#848E9C";
-                  e.currentTarget.style.background = "transparent";
-                }
+              to={`/projects/${encodeId(activeProject.id)}`}
+              className="app-scope-name"
+              title={activeProject.name}
+            >
+              {activeProject.name}
+            </Link>
+            <button
+              type="button"
+              title="Clear active project"
+              aria-label="Clear active project"
+              className="app-scope-clear"
+              onClick={() => {
+                clearActiveProject();
+                navigate("/dashboard");
               }}
             >
-              <FolderOpen size={14} />
-              Projects
-            </Link>
+              <X size={12} />
+            </button>
+          </div>
+        )}
 
-            {/* Separator */}
-            <div className="w-px h-4 bg-[#E6E8EA] mx-1" />
+        <nav className="app-nav" aria-label="Main">
+          {renderLinks("app-nav-link")}
+        </nav>
 
-            {/* Project-scoped tabs */}
-            {PROJECT_LINKS.map((link) => {
-              const active = isActiveLink(link.key);
-              const enabled = Boolean(activeProject);
-              const href = enabled
-                ? link.path(activeProject.id)
-                : "/dashboard";
-              return (
-                <Link
-                  key={link.key}
-                  to={href}
-                  aria-current={active ? "page" : undefined}
-                  onClick={(e) => handleProjectLink(e, link)}
-                  title={!enabled ? "Select a project first" : link.label}
-                  className="flex items-center gap-1.5 px-3 py-1.5 no-underline text-[13px] font-semibold"
-                  style={{
-                    borderRadius: "6px",
-                    color: active
-                      ? "#1E2026"
-                      : enabled
-                        ? "#848E9C"
-                        : "#C0C6CF",
-                    background: active ? "#F5F5F5" : "transparent",
-                    transition: "all 200ms ease",
-                    cursor: enabled ? "pointer" : "default",
-                    opacity: enabled ? 1 : 0.6,
-                  }}
-                  onMouseEnter={(e) => {
-                    if (!active && enabled) {
-                      e.currentTarget.style.color = "#1E2026";
-                      e.currentTarget.style.background = "#F5F5F5";
-                    }
-                  }}
-                  onMouseLeave={(e) => {
-                    if (!active && enabled) {
-                      e.currentTarget.style.color = "#848E9C";
-                      e.currentTarget.style.background = "transparent";
-                    }
-                  }}
-                >
-                  <link.icon size={14} />
-                  {link.label}
-                </Link>
-              );
-            })}
-          </nav>
-        </div>
-
-        {/* Right side */}
-        <div className="flex items-center gap-3">
+        <div className="app-topbar-actions">
           <NotificationBell
             key={user?.id ?? "anon"}
             invitations={pendingProjectInvitations}
@@ -934,37 +848,6 @@ export function AppNavbar() {
             activeProjectId={activeProject?.id}
           />
 
-          {/* Active project badge */}
-          {activeProject && (
-            <div
-              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 border border-[#F0B90B44] bg-[#FFF8E6]"
-              style={{ borderRadius: "6px" }}
-            >
-              <span className="text-[11px] font-bold text-[#848E9C] uppercase tracking-wider">
-                Project
-              </span>
-              <span
-                className="text-[12px] font-semibold text-[#1E2026] max-w-[120px] truncate"
-                title={activeProject.name}
-              >
-                {activeProject.name}
-              </span>
-              <button
-                type="button"
-                title="Clear active project"
-                className="flex items-center justify-center w-4 h-4 bg-transparent border-none text-[#848E9C] cursor-pointer hover:text-[#F6465D] ml-0.5"
-                style={{ padding: 0 }}
-                onClick={() => {
-                  clearActiveProject();
-                  navigate("/dashboard");
-                }}
-              >
-                <X size={11} />
-              </button>
-            </div>
-          )}
-
-          {/* Profile dropdown */}
           <ProfileDropdown
             displayName={displayName}
             email={email}
@@ -972,8 +855,27 @@ export function AppNavbar() {
             avatarUrl={avatarUrl}
             onLogout={logout}
           />
+
+          <button
+            type="button"
+            className="app-icon-btn app-menu-toggle"
+            aria-label={isMenuOpen ? "Close menu" : "Open menu"}
+            aria-expanded={isMenuOpen}
+            aria-controls="app-menu-sheet"
+            onClick={() => setIsMenuOpen((open) => !open)}
+          >
+            {isMenuOpen ? <X size={18} /> : <Menu size={18} />}
+          </button>
         </div>
       </div>
+
+      {isMenuOpen && (
+        <div id="app-menu-sheet" className="app-menu-sheet">
+          <div className="app-menu-sheet-inner">
+            {renderLinks("app-menu-link")}
+          </div>
+        </div>
+      )}
     </header>
   );
 }

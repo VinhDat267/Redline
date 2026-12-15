@@ -261,19 +261,19 @@ function ParsedTablePreview({ table, selectedInspector, onSelectRow, onSelectTab
   const isTableSelected = selectedInspector?.kind === "table" && selectedInspector.table?.id === table.id;
 
   return (
-    <div className={`bg-white border rounded-lg overflow-hidden group transition-colors ${isTableSelected ? 'border-primary-container shadow-[0_0_15px_rgba(240,185,11,0.18)] ring-1 ring-primary-container' : 'border-border-standard'}`}>
+    <div className={`bg-white border rounded-lg overflow-hidden group transition-colors ${isTableSelected ? 'border-primary-container ring-1 ring-primary-container' : 'border-border-standard'}`}>
       <div
         className="bg-white/[0.02] px-4 py-2 flex items-center justify-between border-b border-border-subtle cursor-pointer hover:bg-white/[0.04]"
         onClick={() => onSelectTable(table)}
       >
         <div className="flex items-center gap-3">
-          <span className="font-mono-body text-[11px] text-text-quaternary uppercase">#{table.table_key}</span>
-          <span className="px-2 py-0.5 rounded text-[10px] font-mono-body uppercase bg-black/3 dark:bg-white/5 text-text-secondary border border-white/10 flex items-center gap-1">
+          <span className="font-mono-body text-[12px] text-text-quaternary ">#{table.table_key}</span>
+          <span className="px-2 py-0.5 rounded text-[12px] bg-black/3 dark:bg-white/5 text-text-secondary border border-white/10 flex items-center gap-1">
             <span className="material-symbols-outlined text-[12px]">table_chart</span>
             Table
           </span>
           {table.section_title && (
-            <span className="font-mono-body text-[10px] text-text-tertiary">§ {table.section_title}</span>
+            <span className="text-[12px] text-text-tertiary">§ {table.section_title}</span>
           )}
         </div>
       </div>
@@ -288,7 +288,7 @@ function ParsedTablePreview({ table, selectedInspector, onSelectRow, onSelectTab
               ))}
             </tr>
           </thead>
-          <tbody className="font-mono-body text-[12px] text-text-primary">
+          <tbody className="text-[14px] text-text-primary">
             {table.rows.map((row) => {
               const isRowSelected = selectedInspector?.kind === "row" && selectedInspector.row?.row_key === row.row_key;
               return (
@@ -320,10 +320,10 @@ function ParsedTablePreview({ table, selectedInspector, onSelectRow, onSelectTab
 function ParsedPreview({ surfaceDetail, selectedInspector, onSelectBlock, onSelectRow, onSelectTable }) {
   if (!surfaceDetail) {
     return (
-      <div className="flex flex-col items-center justify-center p-12 text-center" style={{ minHeight: '240px', borderRadius: '10px', border: '1px dashed #E6E8EA' }}>
-        <FileSearch size={32} style={{ color: '#848E9C', opacity: 0.5, marginBottom: '12px' }} />
-        <h3 className="text-[15px] font-semibold mb-1" style={{ color: '#1E2026' }}>No parsed content</h3>
-        <p className="text-[13px]" style={{ color: '#848E9C' }}>
+      <div className="flex flex-col items-center justify-center p-12 text-center" style={{ minHeight: '240px', borderRadius: '10px', border: '1px dashed #E6E6E6' }}>
+        <FileSearch size={32} style={{ color: '#6B6B6B', opacity: 0.5, marginBottom: '12px' }} />
+        <h3 className="text-[15px] font-semibold mb-1" style={{ color: '#0A0A0A' }}>No parsed content</h3>
+        <p className="text-[14px]" style={{ color: '#6B6B6B' }}>
           Select a version and run parse to view the document content here.
         </p>
       </div>
@@ -358,48 +358,48 @@ function ParsedPreview({ surfaceDetail, selectedInspector, onSelectBlock, onSele
 
         return (
           <div
-            className="overflow-hidden cursor-pointer transition-all"
+            className="overflow-hidden cursor-pointer transition-colors"
             key={`block-${item.block_id}`}
             onClick={() => onSelectBlock(item)}
             role="button"
             tabIndex={0}
             style={{
               borderRadius: '8px',
-              border: `1px solid ${isSelected ? '#F0B90B' : '#E6E8EA'}`,
-              background: isSelected ? '#FFF8E6' : '#fff',
-              boxShadow: isSelected ? '0 0 0 2px rgba(240,185,11,0.2)' : 'none',
-              transition: 'all 150ms ease'
+              border: `1px solid ${isSelected ? '#0A0A0A' : '#E6E6E6'}`,
+              background: isSelected ? '#EEEEEE' : '#fff',
+              boxShadow: isSelected ? 'none' : 'none',
+              transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease'
             }}
           >
             {/* Block metadata header */}
-            <div className="px-3 py-1.5 flex items-center gap-2" style={{ borderBottom: '1px solid #F0F1F3', background: '#FAFAFA' }}>
-              <span className="text-[10px] font-mono tabular-nums" style={{ color: '#C0C6CF' }}>#{item.surface_order_index}</span>
-              <span className="w-px h-3 flex-shrink-0" style={{ background: '#E6E8EA' }} />
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide" style={{
+            <div className="px-3 py-1.5 flex flex-wrap items-center gap-x-2 gap-y-1" style={{ borderBottom: '1px solid #F0F0F0', background: '#F8F8F8' }}>
+              <span className="text-[12px] font-mono tabular-nums" style={{ color: '#6B6B6B' }}>#{item.surface_order_index}</span>
+              <span className="w-px h-3 flex-shrink-0" style={{ background: '#F3F3F3' }} />
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[12px] font-semibold " style={{
                 borderRadius: '4px',
-                background: isSelected ? '#FFF8E6' : '#F5F5F5',
-                border: `1px solid ${isSelected ? '#F0B90B33' : '#E6E8EA'}`,
-                color: isSelected ? '#B07D0A' : '#848E9C'
+                background: isSelected ? '#EEEEEE' : '#F8F8F8',
+                border: `1px solid ${isSelected ? '#E6E6E6' : '#E6E6E6'}`,
+                color: isSelected ? '#3D3D3D' : '#6B6B6B'
               }}>
                 {blockTypeIcon(item.block_type)}
                 {item.block_type}
               </span>
               {item.section_title && (
-                <span className="text-[10px] truncate max-w-[200px]" style={{ color: '#C0C6CF' }}>§ {item.section_title}</span>
+                <span className="text-[12px] min-w-0" style={{ color: '#6B6B6B' }}>§ {item.section_title}</span>
               )}
             </div>
 
             {/* Block content */}
             <div className={`px-4 py-3 ${item.block_type === 'list_item' ? 'flex gap-2.5 items-start' : ''}`}>
               {item.block_type === 'heading' ? (
-                <h3 className="text-[15px] font-bold leading-snug" style={{ color: '#1E2026' }}>{item.raw_content}</h3>
+                <h3 className="text-[15px] font-semibold leading-snug" style={{ color: '#0A0A0A' }}>{item.raw_content}</h3>
               ) : item.block_type === 'list_item' ? (
                 <>
-                  <div className="w-1 h-1 rounded-full flex-shrink-0 mt-[7px]" style={{ background: '#C0C6CF' }} />
-                  <p className="text-[13px] leading-relaxed" style={{ color: '#474D57' }}>{item.raw_content}</p>
+                  <div className="w-1 h-1 rounded-full flex-shrink-0 mt-[7px]" style={{ background: '#D4D4D4' }} />
+                  <p className="text-[14px] leading-relaxed" style={{ color: '#3D3D3D' }}>{item.raw_content}</p>
                 </>
               ) : (
-                <p className="text-[13px] leading-relaxed" style={{ color: '#474D57' }}>{item.raw_content}</p>
+                <p className="text-[14px] leading-relaxed" style={{ color: '#3D3D3D' }}>{item.raw_content}</p>
               )}
             </div>
           </div>
@@ -433,28 +433,28 @@ function RequirementCandidatePanel({
   const total = summary.total ?? (summary.pending + summary.accepted + summary.rejected);
 
   const statusConfig = {
-    pending: { label: "Pending", color: "#B07D0A", dot: "#F0B90B" },
-    accepted: { label: "Accepted", color: "#0ECB81", dot: "#0ECB81" },
-    rejected: { label: "Rejected", color: "#F6465D", dot: "#F6465D" },
+    pending: { label: "Pending", color: "#3D3D3D", dot: "#141414" },
+    accepted: { label: "Accepted", color: "#2E7D32", dot: "#2E7D32" },
+    rejected: { label: "Rejected", color: "#C4242A", dot: "#C4242A" },
   };
 
   return (
     <section
       style={{
         background: "#fff",
-        border: "1px solid #E6E8EA",
+        border: "1px solid #E6E6E6",
         borderRadius: "12px",
         overflow: "hidden",
-        boxShadow: "rgba(32, 32, 37, 0.05) 0px 3px 5px 0px",
+        boxShadow: "none",
       }}
       aria-label="AI Obligation Extraction"
     >
       {/* ── Panel Header ────────────────────────────────── */}
       <div style={{
         padding: "18px 22px 16px",
-        background: "#FAFAFA",
-        borderBottom: "1px solid #E6E8EA",
-        borderLeft: "3px solid #F0B90B",
+        background: "#F8F8F8",
+        borderBottom: "1px solid #E6E6E6",
+        borderLeft: "3px solid #0A0A0A",
         display: "flex",
         alignItems: "flex-start",
         justifyContent: "space-between",
@@ -464,16 +464,16 @@ function RequirementCandidatePanel({
         <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
           <div style={{
             width: "34px", height: "34px", borderRadius: "8px",
-            background: "rgba(240,185,11,0.1)", border: "1px solid rgba(240,185,11,0.25)",
+            background: "#EEEEEE", border: "1px solid #E6E6E6",
             display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
           }}>
-            <Sparkles size={16} style={{ color: "#F0B90B" }} />
+            <Sparkles size={16} style={{ color: "#0A0A0A" }} />
           </div>
           <div>
-            <h2 style={{ margin: 0, fontSize: "15px", fontWeight: 700, color: "#1E2026", letterSpacing: "-0.01em" }}>
+            <h2 style={{ margin: 0, fontSize: "15px", fontWeight: 600, color: "#0A0A0A", letterSpacing: "-0.01em" }}>
               AI Obligation Extraction
             </h2>
-            <p style={{ margin: "2px 0 0", fontSize: "12px", color: "#848E9C", lineHeight: 1.4 }}>
+            <p style={{ margin: "2px 0 0", fontSize: "12px", color: "#6B6B6B", lineHeight: 1.4 }}>
               Review AI-detected candidates before they become project truth
             </p>
           </div>
@@ -491,13 +491,13 @@ function RequirementCandidatePanel({
               <span key={key} aria-label={`${cfg.label} ${count}`} style={{
                 display: "inline-flex", alignItems: "center", gap: "5px",
                 padding: "4px 10px", borderRadius: "10px",
-                background: "#fff", border: "1px solid #E6E8EA",
-                fontSize: "11px", fontWeight: 600,
-                boxShadow: "0 1px 2px rgba(32,32,37,0.04)",
+                background: "#fff", border: "1px solid #E6E6E6",
+                fontSize: "12px", fontWeight: 600,
+                boxShadow: "none",
               }}>
                 <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: cfg.dot, flexShrink: 0 }} />
-                <span style={{ color: "#848E9C", fontWeight: 400 }}>{cfg.label}</span>
-                <span style={{ color: cfg.color, fontWeight: 700 }}>{count}</span>
+                <span style={{ color: "#6B6B6B", fontWeight: 400 }}>{cfg.label}</span>
+                <span style={{ color: cfg.color, fontWeight: 600 }}>{count}</span>
               </span>
             );
           })}
@@ -506,15 +506,15 @@ function RequirementCandidatePanel({
 
       {/* ── Progress bar (only when there are candidates) ── */}
       {total > 0 && (
-        <div style={{ height: "4px", background: "#F0F1F3", display: "flex", overflow: "hidden" }}>
+        <div style={{ height: "4px", background: "#F8F8F8", display: "flex", overflow: "hidden" }}>
           {summary.accepted > 0 && (
-            <div style={{ width: `${(summary.accepted / total) * 100}%`, background: "#0ECB81", transition: "width 400ms ease" }} />
+            <div style={{ width: `${(summary.accepted / total) * 100}%`, background: "#2E7D32", transition: "width 400ms ease" }} />
           )}
           {summary.pending > 0 && (
-            <div style={{ width: `${(summary.pending / total) * 100}%`, background: "#F0B90B", transition: "width 400ms ease" }} />
+            <div style={{ width: `${(summary.pending / total) * 100}%`, background: "#141414", transition: "width 400ms ease" }} />
           )}
           {summary.rejected > 0 && (
-            <div style={{ width: `${(summary.rejected / total) * 100}%`, background: "#F6465D", transition: "width 400ms ease" }} />
+            <div style={{ width: `${(summary.rejected / total) * 100}%`, background: "#C4242A", transition: "width 400ms ease" }} />
           )}
         </div>
       )}
@@ -527,11 +527,11 @@ function RequirementCandidatePanel({
           <div style={{
             display: "flex", alignItems: "center", gap: "10px",
             padding: "10px 14px", borderRadius: "8px",
-            background: "rgba(240,185,11,0.06)", border: "1px solid rgba(240,185,11,0.22)",
+            background: "#F8F8F8", border: "1px solid #E6E6E6",
             marginBottom: "14px",
           }}>
-            <AlertTriangle size={14} style={{ color: "#B07D0A", flexShrink: 0 }} />
-            <p style={{ margin: 0, fontSize: "12px", color: "#B07D0A", lineHeight: 1.5 }}>
+            <AlertTriangle size={14} style={{ color: "#3D3D3D", flexShrink: 0 }} />
+            <p style={{ margin: 0, fontSize: "12px", color: "#3D3D3D", lineHeight: 1.5 }}>
               Parse this document version first before running AI obligation extraction.
             </p>
           </div>
@@ -546,19 +546,19 @@ function RequirementCandidatePanel({
               type="button"
               style={{
                 display: "inline-flex", alignItems: "center", gap: "6px",
-                padding: "9px 18px", borderRadius: "50px", border: "none",
-                background: !canExtract || allBusy || isGeneratingCandidates ? "#E6E8EA" : "#F0B90B",
-                color: !canExtract || allBusy || isGeneratingCandidates ? "#848E9C" : "#1E2026",
-                fontWeight: 700, fontSize: "13px", cursor: !canExtract || allBusy || isGeneratingCandidates ? "not-allowed" : "pointer",
-                transition: "all 180ms ease",
-                boxShadow: !canExtract || allBusy || isGeneratingCandidates ? "none" : "0 2px 8px rgba(240,185,11,0.24)",
+                padding: "9px 18px", borderRadius: "6px", border: "none",
+                background: !canExtract || allBusy || isGeneratingCandidates ? "#F3F3F3" : "#141414",
+                color: !canExtract || allBusy || isGeneratingCandidates ? "#6B6B6B" : "#FFFFFF",
+                fontWeight: 600, fontSize: "14px", cursor: !canExtract || allBusy || isGeneratingCandidates ? "not-allowed" : "pointer",
+                transition: "background-color 150ms ease, border-color 150ms ease, color 150ms ease",
+                boxShadow: !canExtract || allBusy || isGeneratingCandidates ? "none" : "0 2px 8px rgba(0,0,0,0)",
               }}
             >
               {isGeneratingCandidates ? (
                 <>
                   <span style={{
                     width: "13px", height: "13px", borderRadius: "50%",
-                    border: "2px solid #1E2026", borderTopColor: "transparent",
+                    border: "2px solid #0A0A0A", borderTopColor: "transparent",
                     animation: "spin 0.7s linear infinite", display: "inline-block",
                   }} />
                   Extracting…
@@ -579,12 +579,12 @@ function RequirementCandidatePanel({
               type="button"
               style={{
                 display: "inline-flex", alignItems: "center", gap: "6px",
-                padding: "8px 16px", borderRadius: "50px",
-                border: "1px solid #E6E8EA", background: "#fff",
-                color: "#474D57", fontSize: "13px", fontWeight: 600,
+                padding: "8px 16px", borderRadius: "6px",
+                border: "1px solid #E6E6E6", background: "#fff",
+                color: "#3D3D3D", fontSize: "14px", fontWeight: 600,
                 cursor: !canExtract || allBusy || isGeneratingCandidates ? "not-allowed" : "pointer",
                 opacity: !canExtract || allBusy || isGeneratingCandidates ? 0.5 : 1,
-                transition: "all 150ms ease",
+                transition: "background-color 150ms ease, border-color 150ms ease, color 150ms ease",
               }}
             >
               Rescan
@@ -592,7 +592,7 @@ function RequirementCandidatePanel({
           )}
 
           {candidateResult?.provider_used && (
-            <span style={{ fontSize: "11px", color: "#848E9C", marginLeft: "auto" }}>
+            <span style={{ fontSize: "12px", color: "#6B6B6B", marginLeft: "auto" }}>
               via {candidateResult.provider_used}{candidateResult.fallback_used ? " (fallback)" : ""}
             </span>
           )}
@@ -603,9 +603,9 @@ function RequirementCandidatePanel({
           <div style={{
             display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center",
             padding: "10px 12px", borderRadius: "8px", marginTop: "4px",
-            background: "rgba(240,185,11,0.04)", border: "1px solid rgba(240,185,11,0.16)",
+            background: "#F8F8F8", border: "1px solid #E6E6E6",
           }}>
-            <span style={{ fontSize: "11px", fontWeight: 600, color: "#B07D0A", flexGrow: 1 }}>
+            <span style={{ fontSize: "12px", fontWeight: 600, color: "#3D3D3D", flexGrow: 1 }}>
               {summary.pending} pending — bulk actions:
             </span>
             <button
@@ -614,9 +614,9 @@ function RequirementCandidatePanel({
               type="button"
               style={{
                 display: "inline-flex", alignItems: "center", gap: "5px",
-                padding: "6px 12px", borderRadius: "50px", border: "none",
-                background: "#F0B90B", color: "#1E2026",
-                fontSize: "12px", fontWeight: 700,
+                padding: "6px 12px", borderRadius: "6px", border: "none",
+                background: "#141414", color: "#FFFFFF",
+                fontSize: "12px", fontWeight: 600,
                 cursor: allBusy ? "not-allowed" : "pointer", opacity: allBusy ? 0.6 : 1,
                 transition: "background 200ms ease",
               }}
@@ -630,9 +630,9 @@ function RequirementCandidatePanel({
               type="button"
               style={{
                 display: "inline-flex", alignItems: "center", gap: "5px",
-                padding: "6px 12px", borderRadius: "50px",
-                border: "1px solid #E6E8EA", background: "#FFFFFF",
-                color: "#474D57", fontSize: "12px", fontWeight: 700,
+                padding: "6px 12px", borderRadius: "6px",
+                border: "1px solid #E6E6E6", background: "#FFFFFF",
+                color: "#3D3D3D", fontSize: "12px", fontWeight: 600,
                 cursor: allBusy ? "not-allowed" : "pointer", opacity: allBusy ? 0.6 : 1,
                 transition: "background 200ms ease",
               }}
@@ -650,8 +650,8 @@ function RequirementCandidatePanel({
             padding: "10px 14px", borderRadius: "8px", marginTop: "12px",
             background: "rgba(246,70,93,0.06)", border: "1px solid rgba(246,70,93,0.2)",
           }}>
-            <AlertTriangle size={14} style={{ color: "#F6465D", flexShrink: 0, marginTop: "1px" }} />
-            <p style={{ margin: 0, fontSize: "12px", color: "#F6465D", lineHeight: 1.5 }}>
+            <AlertTriangle size={14} style={{ color: "#C4242A", flexShrink: 0, marginTop: "1px" }} />
+            <p style={{ margin: 0, fontSize: "12px", color: "#C4242A", lineHeight: 1.5 }}>
               {candidateResult.error_message}
             </p>
           </div>
@@ -662,14 +662,14 @@ function RequirementCandidatePanel({
           <div style={{
             display: "flex", alignItems: "center", gap: "10px",
             padding: "16px", marginTop: "14px", borderRadius: "8px",
-            background: "#FAFAFA", border: "1px solid #F0F1F3",
+            background: "#F8F8F8", border: "1px solid #F0F0F0",
           }}>
             <span style={{
               width: "14px", height: "14px", borderRadius: "50%",
-              border: "2px solid #E6E8EA", borderTopColor: "#F0B90B",
+              border: "2px solid #E6E6E6", borderTopColor: "#0A0A0A",
               animation: "spin 0.7s linear infinite", display: "inline-block", flexShrink: 0,
             }} />
-            <p style={{ margin: 0, fontSize: "13px", color: "#848E9C" }}>Loading obligation candidates…</p>
+            <p style={{ margin: 0, fontSize: "14px", color: "#6B6B6B" }}>Loading obligation candidates…</p>
           </div>
         )}
 
@@ -687,27 +687,27 @@ function RequirementCandidatePanel({
                   key={candidate.id}
                   style={{
                     borderRadius: "8px",
-                    border: "1px solid #E6E8EA",
+                    border: "1px solid #E6E6E6",
                     borderLeft: `3px solid ${cfg.dot}`,
                     background: "#FFFFFF",
                     overflow: "hidden",
                     transition: "box-shadow 200ms ease",
-                    boxShadow: "0 1px 3px rgba(32, 32, 37, 0.05)",
+                    boxShadow: "none",
                   }}
                 >
                   {/* Card header — compact single row */}
                   <div style={{
                     display: "flex", alignItems: "center", gap: "8px",
                     padding: "7px 12px",
-                    background: "#FAFAFA",
-                    borderBottom: "1px solid #E6E8EA",
+                    background: "#F8F8F8",
+                    borderBottom: "1px solid #E6E6E6",
                     minHeight: "32px",
                   }}>
                     <span style={{
                       padding: "2px 7px", borderRadius: "4px",
-                      background: "#fff", border: "1px solid #E6E8EA",
-                      fontSize: "10px", fontWeight: 800, color: "#1E2026",
-                      fontFamily: "'JetBrains Mono', monospace", letterSpacing: "0.02em",
+                      background: "#fff", border: "1px solid #E6E6E6",
+                      fontSize: "12px", fontWeight: 600, color: "#0A0A0A",
+                      fontFamily: "inherit",
                       whiteSpace: "nowrap", flexShrink: 0,
                     }}>
                       {candidate.requirement_code}
@@ -716,8 +716,8 @@ function RequirementCandidatePanel({
                     <span style={{
                       padding: "1px 7px", borderRadius: "10px",
                       background: `${cfg.dot}12`, border: `1px solid ${cfg.dot}33`,
-                      fontSize: "9px", fontWeight: 700, color: cfg.color,
-                      textTransform: "uppercase", letterSpacing: "0.05em",
+                      fontSize: "12px", fontWeight: 600, color: cfg.color,
+                      textTransform: "",
                       whiteSpace: "nowrap", flexShrink: 0,
                     }}>
                       {candidate.status}
@@ -730,17 +730,17 @@ function RequirementCandidatePanel({
                     {confidence !== null && !isCandidateBusy && (
                       <span style={{
                         display: "inline-flex", alignItems: "center", gap: "4px",
-                        fontSize: "11px", fontWeight: 700, flexShrink: 0,
-                        color: confidence >= 80 ? "#0ECB81" : confidence >= 50 ? "#B07D0A" : "#F6465D",
+                        fontSize: "12px", fontWeight: 600, flexShrink: 0,
+                        color: confidence >= 80 ? "#2E7D32" : confidence >= 50 ? "#3D3D3D" : "#C4242A",
                       }}>
                         <span style={{
-                          width: "32px", height: "3px", borderRadius: "2px", background: "#E6E8EA", overflow: "hidden",
+                          width: "32px", height: "3px", borderRadius: "2px", background: "#F3F3F3", overflow: "hidden",
                           display: "inline-block", position: "relative",
                         }}>
                           <span style={{
                             position: "absolute", left: 0, top: 0, height: "100%",
                             width: `${confidence}%`,
-                            background: confidence >= 80 ? "#0ECB81" : confidence >= 50 ? "#F0B90B" : "#F6465D",
+                            background: confidence >= 80 ? "#2E7D32" : confidence >= 50 ? "#141414" : "#C4242A",
                             borderRadius: "2px",
                           }} />
                         </span>
@@ -752,7 +752,7 @@ function RequirementCandidatePanel({
                     {isCandidateBusy && (
                       <span style={{
                         width: "12px", height: "12px", borderRadius: "50%",
-                        border: "2px solid #E6E8EA", borderTopColor: "#F0B90B",
+                        border: "2px solid #E6E6E6", borderTopColor: "#0A0A0A",
                         animation: "spin 0.7s linear infinite", display: "inline-block", flexShrink: 0,
                       }} />
                     )}
@@ -760,28 +760,28 @@ function RequirementCandidatePanel({
 
                   {/* Card body */}
                   <div style={{ padding: "10px 12px 12px" }}>
-                    <h3 style={{ margin: "0 0 4px", fontSize: "13px", fontWeight: 700, color: "#1E2026", lineHeight: 1.4 }}>
+                    <h3 style={{ margin: "0 0 4px", fontSize: "14px", fontWeight: 600, color: "#0A0A0A", lineHeight: 1.4 }}>
                       {candidate.title}
                     </h3>
 
                     {candidate.description && (
-                      <p style={{ margin: "0 0 6px", fontSize: "12px", color: "#474D57", lineHeight: 1.55 }}>
+                      <p style={{ margin: "0 0 6px", fontSize: "12px", color: "#3D3D3D", lineHeight: 1.55 }}>
                         {candidate.description}
                       </p>
                     )}
 
-                    <div style={{ fontSize: "10px", color: "#848E9C", lineHeight: 1.4, display: "flex", alignItems: "center", gap: "4px" }}>
-                      <span style={{ fontWeight: 700, color: "#686A6C", textTransform: "uppercase", letterSpacing: "0.04em" }}>Source</span>
-                      <span style={{ color: "#C0C6CF" }}>·</span>
+                    <div style={{ fontSize: "12px", color: "#6B6B6B", lineHeight: 1.4, display: "flex", alignItems: "center", gap: "4px" }}>
+                      <span style={{ fontWeight: 600, color: "#6B6B6B", textTransform: "", }}>Source</span>
+                      <span style={{ color: "#6B6B6B" }}>·</span>
                       {candidate.source_section || "Unscoped"}{candidate.source_block_key ? ` / ${candidate.source_block_key}` : ""}
                     </div>
 
                     {candidate.rejection_reason && (
                       <div style={{
-                        marginTop: "6px", fontSize: "10px", color: "#B07D0A", lineHeight: 1.5,
-                        padding: "4px 8px", borderRadius: "4px", background: "rgba(240,185,11,0.06)", border: "1px solid rgba(240,185,11,0.15)",
+                        marginTop: "6px", fontSize: "12px", color: "#3D3D3D", lineHeight: 1.5,
+                        padding: "4px 8px", borderRadius: "4px", background: "#F8F8F8", border: "1px solid #E6E6E6",
                       }}>
-                        <span style={{ fontWeight: 700 }}>Rejection:</span> {candidate.rejection_reason}
+                        <span style={{ fontWeight: 600 }}>Rejection:</span> {candidate.rejection_reason}
                       </div>
                     )}
 
@@ -795,13 +795,13 @@ function RequirementCandidatePanel({
                           type="button"
                           style={{
                             display: "inline-flex", alignItems: "center", gap: "5px",
-                            padding: "5px 14px", borderRadius: "50px", border: "none",
-                            background: "#F0B90B", color: "#1E2026",
-                            fontSize: "11px", fontWeight: 700,
+                            padding: "5px 14px", borderRadius: "6px", border: "none",
+                            background: "#141414", color: "#FFFFFF",
+                            fontSize: "12px", fontWeight: 600,
                             cursor: isCandidateBusy || allBusy ? "not-allowed" : "pointer",
                             opacity: isCandidateBusy || allBusy ? 0.6 : 1,
-                            transition: "all 150ms ease",
-                            boxShadow: "0 1px 3px rgba(240,185,11,0.18)",
+                            transition: "background-color 150ms ease, border-color 150ms ease, color 150ms ease",
+                            boxShadow: "none",
                           }}
                         >
                           <CheckCircle2 size={12} />
@@ -814,12 +814,12 @@ function RequirementCandidatePanel({
                           type="button"
                           style={{
                             display: "inline-flex", alignItems: "center", gap: "5px",
-                            padding: "5px 12px", borderRadius: "50px",
-                            border: "1px solid #E6E8EA", background: "#fff",
-                            color: "#686A6C", fontSize: "11px", fontWeight: 600,
+                            padding: "5px 12px", borderRadius: "6px",
+                            border: "1px solid #E6E6E6", background: "#fff",
+                            color: "#6B6B6B", fontSize: "12px", fontWeight: 600,
                             cursor: isCandidateBusy || allBusy ? "not-allowed" : "pointer",
                             opacity: isCandidateBusy || allBusy ? 0.6 : 1,
-                            transition: "all 150ms ease",
+                            transition: "background-color 150ms ease, border-color 150ms ease, color 150ms ease",
                           }}
                         >
                           <XCircle size={12} />
@@ -839,19 +839,19 @@ function RequirementCandidatePanel({
           <div style={{
             display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
             padding: "32px 20px", textAlign: "center", marginTop: "14px",
-            borderRadius: "8px", border: "1px dashed #E6E8EA", background: "#F5F5F5",
+            borderRadius: "8px", border: "1px dashed #E6E6E6", background: "#F8F8F8",
           }}>
             <div style={{
               width: "44px", height: "44px", borderRadius: "12px", marginBottom: "12px",
-              background: "rgba(240,185,11,0.08)", border: "1px solid rgba(240,185,11,0.2)",
+              background: "#EEEEEE", border: "1px solid #E6E6E6",
               display: "flex", alignItems: "center", justifyContent: "center",
             }}>
-              <Sparkles size={20} style={{ color: "#F0B90B", opacity: 0.7 }} />
+              <Sparkles size={20} style={{ color: "#0A0A0A", opacity: 0.7 }} />
             </div>
-            <p style={{ margin: "0 0 4px", fontSize: "14px", fontWeight: 700, color: "#1E2026" }}>
+            <p style={{ margin: "0 0 4px", fontSize: "14px", fontWeight: 600, color: "#0A0A0A" }}>
               No candidates yet
             </p>
-            <p style={{ margin: 0, fontSize: "12px", color: "#848E9C", maxWidth: "240px", lineHeight: 1.6 }}>
+            <p style={{ margin: 0, fontSize: "12px", color: "#6B6B6B", maxWidth: "240px", lineHeight: 1.6 }}>
               Click <strong>Extract Obligations with AI</strong> to scan this document version.
             </p>
           </div>
@@ -1246,32 +1246,32 @@ export function ParserWorkspacePage() {
   });
 
   return (
-    <div className="flex overflow-hidden w-full" style={{ height: 'calc(100vh - 64px)', background: '#FAFAFA', color: '#1E2026', position: 'relative' }}>
+    <div className="ws-root ws-panes flex overflow-hidden w-full" style={{ height: 'calc(100vh - 52px)', background: '#F8F8F8', color: '#0A0A0A', position: 'relative' }}>
 
       {/* Left Panel: Context & Diagnostics */}
-      <aside className="flex-shrink-0 flex flex-col h-full overflow-y-auto" style={{ width: '340px', background: '#fff', borderRight: '1px solid #E6E8EA' }}>
+      <aside className="ws-pane flex-shrink-0 flex flex-col h-full overflow-y-auto" style={{ width: '340px', background: '#fff', borderRight: '1px solid #E6E6E6' }}>
         {/* Sidebar header: back nav only (Re-parse is now a FAB) */}
-        <div className="flex items-center gap-2 px-4 flex-shrink-0" style={{ height: '52px', borderBottom: '1px solid #E6E8EA' }}>
+        <div className="flex items-center gap-2 px-4 flex-shrink-0" style={{ height: '52px', borderBottom: '1px solid #E6E6E6' }}>
           <Link
             aria-label="Back to contract"
-            className="flex items-center justify-center w-6 h-6 transition-all no-underline flex-shrink-0"
-            style={{ borderRadius: '5px', color: '#848E9C' }}
+            className="flex items-center justify-center w-6 h-6 transition-colors no-underline flex-shrink-0"
+            style={{ borderRadius: '5px', color: '#6B6B6B' }}
             to={contractDetailHref}
-            onMouseEnter={e => e.currentTarget.style.background = '#F5F5F5'}
+            onMouseEnter={e => e.currentTarget.style.background = '#F8F8F8'}
             onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
           >
             <ArrowLeft size={14} />
           </Link>
-          <span className="text-[12px] font-semibold truncate" style={{ color: '#1E2026' }} title={workspace?.document?.title}>
+          <span className="text-[12px] font-semibold truncate" style={{ color: '#0A0A0A' }} title={workspace?.document?.title}>
             {workspace?.document?.title || 'Parser Workspace'}
           </span>
         </div>
         {error ? (
-          <div className="mx-4 mt-3 p-3 text-[13px]" style={{ background: '#FFF1F0', border: '1px solid #F6465D33', borderRadius: '8px', color: '#F6465D' }}>{error}</div>
+          <div className="mx-4 mt-3 p-3 text-[14px]" style={{ background: '#FFEDEA', border: '1px solid #F3C4C1', borderRadius: '8px', color: '#C4242A' }}>{error}</div>
         ) : null}
         {!canEditContent && (
           <p
-            className="mx-4 mt-3 mb-1 px-3 py-2.5 text-[12px] text-[#474D57] bg-[#F5F5F5] border border-[#E6E8EA]"
+            className="mx-4 mt-3 mb-1 px-3 py-2.5 text-[12px] text-[#3D3D3D] bg-[#F8F8F8] border border-[#E6E6E6]"
             role="note"
             style={{ borderRadius: '8px', lineHeight: '1.45' }}
           >
@@ -1281,31 +1281,31 @@ export function ParserWorkspacePage() {
         )}
 
         {/* ── ACCORDION: Versions ─────────────────────────────────────────── */}
-        <div style={{ borderBottom: '1px solid #E6E8EA' }}>
+        <div style={{ borderBottom: '1px solid #E6E6E6' }}>
           <button
             className="w-full flex items-center justify-between px-4 cursor-pointer transition-colors"
             style={{ height: '40px', background: 'none', border: 'none' }}
-            onMouseEnter={e => e.currentTarget.style.background = '#FAFAFA'}
+            onMouseEnter={e => e.currentTarget.style.background = '#F8F8F8'}
             onMouseLeave={e => e.currentTarget.style.background = 'none'}
             onClick={() => toggleSection('versions')}
             type="button"
           >
-            <span style={{ fontSize: '10px', fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: '#848E9C' }}>Versions</span>
+            <span style={{ fontSize: '12px', fontWeight: 600, color: '#6B6B6B' }}>Versions</span>
             <div className="flex items-center gap-2">
               {selectedVersion && (
-                <span className="text-[10px] font-bold px-1.5 py-0.5" title={selectedVersion.version_label} style={{ borderRadius: '4px', background: '#FFF8E6', color: '#B07D0A', maxWidth: '120px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'inline-block' }}>
+                <span className="text-[12px] font-semibold px-1.5 py-0.5" title={selectedVersion.version_label} style={{ borderRadius: '4px', background: '#EEEEEE', color: '#3D3D3D', maxWidth: '120px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'inline-block' }}>
                   {selectedVersion.version_label.length > 20 ? selectedVersion.version_label.slice(0, 20) + '…' : selectedVersion.version_label}
                 </span>
               )}
-              <ChevronDown size={13} style={{ color: '#848E9C', transform: sidebarOpen.versions ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 200ms ease' }} />
+              <ChevronDown size={13} style={{ color: '#6B6B6B', transform: sidebarOpen.versions ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 200ms ease' }} />
             </div>
           </button>
           {sidebarOpen.versions && (
             <div className="px-4 pb-3 space-y-1.5">
               {isWorkspaceLoading && !workspace ? (
                 <div className="flex items-center gap-2 py-2">
-                  <div className="w-4 h-4 rounded-full border-2 animate-spin" style={{ borderColor: '#F0B90B40', borderTopColor: '#F0B90B' }} />
-                  <p className="text-[12px]" style={{ color: '#848E9C' }}>Loading versions...</p>
+                  <div className="w-4 h-4 rounded-full border-2 animate-spin" style={{ borderColor: '#E6E6E6', borderTopColor: '#0A0A0A' }} />
+                  <p className="text-[12px]" style={{ color: '#6B6B6B' }}>Loading versions...</p>
                 </div>
               ) : (
                 (workspace?.versions ?? []).map((version) => {
@@ -1313,29 +1313,29 @@ export function ParserWorkspacePage() {
                   return (
                     <button
                       key={version.id}
-                      className="w-full flex items-center justify-between px-3 py-2.5 text-left transition-all cursor-pointer"
+                      className="w-full flex items-center justify-between px-3 py-2.5 text-left transition-colors cursor-pointer"
                       style={{
                         borderRadius: '8px',
-                        border: `1px solid ${isActive ? '#F0B90B66' : '#E6E8EA'}`,
-                        background: isActive ? '#FFF8E6' : '#FAFAFA',
+                        border: `1px solid ${isActive ? '#E6E6E6' : '#E6E6E6'}`,
+                        background: isActive ? '#EEEEEE' : '#F8F8F8',
                       }}
-                      onMouseEnter={e => { if (!isActive) e.currentTarget.style.background = '#F5F5F5'; }}
-                      onMouseLeave={e => { if (!isActive) e.currentTarget.style.background = '#FAFAFA'; }}
+                      onMouseEnter={e => { if (!isActive) e.currentTarget.style.background = '#F8F8F8'; }}
+                      onMouseLeave={e => { if (!isActive) e.currentTarget.style.background = '#F8F8F8'; }}
                       onClick={() => {
                         setSelectedVersionId(version.id);
                         void loadWorkspace(version.id, { preferredGroup: 'body' });
                       }}
                     >
                       <div className="flex items-center gap-2 min-w-0">
-                        <FileText size={13} style={{ color: isActive ? '#B07D0A' : '#848E9C', flexShrink: 0 }} />
-                        <span className="text-[12px] font-medium truncate" title={version.version_label} style={{ color: isActive ? '#1E2026' : '#474D57', maxWidth: '140px', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        <FileText size={13} style={{ color: isActive ? '#3D3D3D' : '#6B6B6B', flexShrink: 0 }} />
+                        <span className="text-[12px] font-medium truncate" title={version.version_label} style={{ color: isActive ? '#0A0A0A' : '#3D3D3D', maxWidth: '140px', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {version.version_label}
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5 flex-shrink-0 ml-2">
-                        {version.parse_status === 'parsed' && <CheckCircle2 size={13} style={{ color: '#2EBD85' }} />}
-                        {version.parse_status === 'parsed_with_warnings' && <AlertTriangle size={13} style={{ color: '#F0B90B' }} />}
-                        {isActive && <div className="w-1.5 h-1.5 rounded-full" style={{ background: '#F0B90B' }} />}
+                        {version.parse_status === 'parsed' && <CheckCircle2 size={13} style={{ color: '#2E7D32' }} />}
+                        {version.parse_status === 'parsed_with_warnings' && <AlertTriangle size={13} style={{ color: '#0A0A0A' }} />}
+                        {isActive && <div className="w-1.5 h-1.5 rounded-full" style={{ background: '#141414' }} />}
                       </div>
                     </button>
                   );
@@ -1346,40 +1346,40 @@ export function ParserWorkspacePage() {
         </div>
 
         {/* ── ACCORDION: Parse Summary ─────────────────────────────────────── */}
-        <div style={{ borderBottom: '1px solid #E6E8EA' }}>
+        <div style={{ borderBottom: '1px solid #E6E6E6' }}>
           <button
             className="w-full flex items-center justify-between px-4 cursor-pointer transition-colors"
             style={{ height: '40px', background: 'none', border: 'none' }}
-            onMouseEnter={e => e.currentTarget.style.background = '#FAFAFA'}
+            onMouseEnter={e => e.currentTarget.style.background = '#F8F8F8'}
             onMouseLeave={e => e.currentTarget.style.background = 'none'}
             onClick={() => toggleSection('summary')}
             type="button"
           >
-            <span style={{ fontSize: '10px', fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: '#848E9C' }}>Parse Summary</span>
+            <span style={{ fontSize: '12px', fontWeight: 600, color: '#6B6B6B' }}>Parse Summary</span>
             <div className="flex items-center gap-2">
               {selectedVersionReady && (
-                <span className="text-[10px] font-bold px-1.5 py-0.5" style={{ borderRadius: '4px', background: '#EBF9F4', color: '#2EBD85' }}>
+                <span className="text-[12px] font-semibold px-1.5 py-0.5" style={{ borderRadius: '4px', background: '#DCFAE5', color: '#2E7D32' }}>
                   {workspace?.summary?.total_blocks ?? 0} blocks
                 </span>
               )}
-              <ChevronDown size={13} style={{ color: '#848E9C', transform: sidebarOpen.summary ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 200ms ease' }} />
+              <ChevronDown size={13} style={{ color: '#6B6B6B', transform: sidebarOpen.summary ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 200ms ease' }} />
             </div>
           </button>
           {sidebarOpen.summary && (
             <div className="px-4 pb-3">
               <div className="grid grid-cols-2 gap-2">
                 {[
-                  { label: 'Blocks', value: workspace?.summary?.total_blocks ?? 0, icon: <FileText size={13} />, color: selectedVersionReady ? '#2EBD85' : '#B07D0A', bg: selectedVersionReady ? '#EBF9F4' : '#FFF8E6', border: selectedVersionReady ? '#2EBD8533' : '#F0B90B33' },
-                  { label: 'Surfaces', value: workspace?.summary?.total_surfaces ?? 0, icon: <FileSearch size={13} />, color: '#B07D0A', bg: '#FFF8E6', border: '#F0B90B33' },
-                  { label: 'Warnings', value: warningCount, icon: <AlertTriangle size={13} />, color: warningCount > 0 ? '#CF6600' : '#848E9C', bg: warningCount > 0 ? '#FFF5E6' : '#FAFAFA', border: warningCount > 0 ? '#F0B90B33' : '#E6E8EA' },
-                  { label: 'Errors', value: errorCount, icon: <XCircle size={13} />, color: errorCount > 0 ? '#F6465D' : '#848E9C', bg: errorCount > 0 ? '#FFF1F0' : '#FAFAFA', border: errorCount > 0 ? '#F6465D33' : '#E6E8EA' }
+                  { label: 'Blocks', value: workspace?.summary?.total_blocks ?? 0, icon: <FileText size={13} />, color: selectedVersionReady ? '#2E7D32' : '#3D3D3D', bg: selectedVersionReady ? '#DCFAE5' : '#EEEEEE', border: selectedVersionReady ? '#B7E4C7' : '#E6E6E6' },
+                  { label: 'Surfaces', value: workspace?.summary?.total_surfaces ?? 0, icon: <FileSearch size={13} />, color: '#3D3D3D', bg: '#EEEEEE', border: '#E6E6E6' },
+                  { label: 'Warnings', value: warningCount, icon: <AlertTriangle size={13} />, color: warningCount > 0 ? '#92400E' : '#6B6B6B', bg: warningCount > 0 ? '#EEEEEE' : '#F8F8F8', border: warningCount > 0 ? '#E6E6E6' : '#E6E6E6' },
+                  { label: 'Errors', value: errorCount, icon: <XCircle size={13} />, color: errorCount > 0 ? '#C4242A' : '#6B6B6B', bg: errorCount > 0 ? '#FFEDEA' : '#F8F8F8', border: errorCount > 0 ? '#F3C4C1' : '#E6E6E6' }
                 ].map((stat) => (
                   <div key={stat.label} className="p-3 flex flex-col gap-1" style={{ borderRadius: '8px', background: stat.bg, border: `1px solid ${stat.border}` }}>
                     <div className="flex items-center gap-1" style={{ color: stat.color }}>
                       {stat.icon}
-                      <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: '#848E9C' }}>{stat.label}</span>
+                      <span className="text-[12px] font-semibold " style={{ color: '#6B6B6B' }}>{stat.label}</span>
                     </div>
-                    <span className="text-[20px] font-bold leading-none" style={{ color: stat.color }}>{stat.value}</span>
+                    <span className="text-[20px] font-semibold leading-none" style={{ color: stat.color }}>{stat.value}</span>
                   </div>
                 ))}
               </div>
@@ -1388,36 +1388,36 @@ export function ParserWorkspacePage() {
         </div>
 
         {/* ── ACCORDION: Diagnostics Log ───────────────────────────────────── */}
-        <div style={{ borderBottom: '1px solid #E6E8EA' }}>
+        <div style={{ borderBottom: '1px solid #E6E6E6' }}>
           <button
             className="w-full flex items-center justify-between px-4 cursor-pointer transition-colors"
             style={{ height: '40px', background: 'none', border: 'none' }}
-            onMouseEnter={e => e.currentTarget.style.background = '#FAFAFA'}
+            onMouseEnter={e => e.currentTarget.style.background = '#F8F8F8'}
             onMouseLeave={e => e.currentTarget.style.background = 'none'}
             onClick={() => toggleSection('diagnostics')}
             type="button"
           >
-            <span style={{ fontSize: '10px', fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: '#848E9C' }}>Diagnostics Log</span>
+            <span style={{ fontSize: '12px', fontWeight: 600, color: '#6B6B6B' }}>Diagnostics Log</span>
             <div className="flex items-center gap-2">
               {diagnostics.length > 0 ? (
-                <span className="text-[10px] font-bold px-1.5 py-0.5" style={{ borderRadius: '4px', background: errorCount > 0 ? '#FFF1F0' : '#FFF5E6', color: errorCount > 0 ? '#F6465D' : '#CF6600' }}>
+                <span className="text-[12px] font-semibold px-1.5 py-0.5" style={{ borderRadius: '4px', background: errorCount > 0 ? '#FFEDEA' : '#EEEEEE', color: errorCount > 0 ? '#C4242A' : '#92400E' }}>
                   {diagnostics.length}
                 </span>
               ) : (
-                <CheckCircle2 size={12} style={{ color: '#2EBD85' }} />
+                <CheckCircle2 size={12} style={{ color: '#2E7D32' }} />
               )}
-              <ChevronDown size={13} style={{ color: '#848E9C', transform: sidebarOpen.diagnostics ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 200ms ease' }} />
+              <ChevronDown size={13} style={{ color: '#6B6B6B', transform: sidebarOpen.diagnostics ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 200ms ease' }} />
             </div>
           </button>
           {sidebarOpen.diagnostics && (
             <div className="px-4 pb-3 space-y-2">
               {selectedInspector ? (
-                <div className="p-3" style={{ background: '#EFF6FF', border: '1px solid #3B82F633', borderRadius: '8px' }}>
+                <div className="p-3" style={{ background: '#EEEEEE', border: '1px solid #E6E6E6', borderRadius: '8px' }}>
                   <div className="flex gap-2">
-                    <FileSearch size={14} style={{ color: '#2563EB', marginTop: '1px', flexShrink: 0 }} />
+                    <FileSearch size={14} style={{ color: '#3D3D3D', marginTop: '1px', flexShrink: 0 }} />
                     <div className="flex-1">
-                      <span className="text-[11px] font-bold uppercase" style={{ color: '#2563EB' }}>Selected Item</span>
-                      <p className="text-[12px] leading-snug mt-0.5" style={{ color: '#474D57' }}>
+                      <span className="text-[12px] font-semibold " style={{ color: '#3D3D3D' }}>Selected Item</span>
+                      <p className="text-[12px] leading-snug mt-0.5" style={{ color: '#3D3D3D' }}>
                         {selectedInspector.kind === 'block' ? `Type: ${selectedInspector.item.block_type} | Slot: ${selectedInspector.item.surface_order_index}` : null}
                         {selectedInspector.kind === 'table' ? `Table: ${selectedInspector.table.table_key}` : null}
                         {selectedInspector.kind === 'row' ? `Row: ${selectedInspector.row.row_key}` : null}
@@ -1430,17 +1430,17 @@ export function ParserWorkspacePage() {
                 diagnostics.map((diagnostic, index) => {
                   const isError = /^(error|failed?|critical)$/i.test(String(diagnostic.severity ?? ''));
                   return (
-                    <div key={`${diagnostic.code}-${index}`} className="p-3" style={{ background: isError ? '#FFF1F0' : '#FFFBEB', border: `1px solid ${isError ? '#F6465D33' : '#F0B90B33'}`, borderRadius: '8px' }}>
+                    <div key={`${diagnostic.code}-${index}`} className="p-3" style={{ background: isError ? '#FFEDEA' : '#EEEEEE', border: `1px solid ${isError ? '#F3C4C1' : '#E6E6E6'}`, borderRadius: '8px' }}>
                       <div className="flex gap-2">
-                        <XCircle size={14} style={{ color: isError ? '#F6465D' : '#CF6600', marginTop: '1px', flexShrink: 0 }} />
+                        <XCircle size={14} style={{ color: isError ? '#C4242A' : '#92400E', marginTop: '1px', flexShrink: 0 }} />
                         <div className="flex-1">
                           <div className="flex items-center justify-between mb-1">
-                            <span className="text-[11px] font-bold" style={{ color: isError ? '#F6465D' : '#CF6600' }}>{diagnostic.code}</span>
-                            <span className="text-[10px] font-semibold uppercase" style={{ color: '#848E9C' }}>{diagnostic.severity}</span>
+                            <span className="text-[12px] font-semibold" style={{ color: isError ? '#C4242A' : '#92400E' }}>{diagnostic.code}</span>
+                            <span className="text-[12px] font-semibold " style={{ color: '#6B6B6B' }}>{diagnostic.severity}</span>
                           </div>
-                          <p className="text-[12px] leading-snug" style={{ color: '#474D57' }}>{diagnostic.message}</p>
+                          <p className="text-[12px] leading-snug" style={{ color: '#3D3D3D' }}>{diagnostic.message}</p>
                           {diagnostic.metadata && Object.keys(diagnostic.metadata).length > 0 ? (
-                            <p className="text-[10px] mt-1" style={{ color: '#848E9C', fontFamily: 'monospace' }}>
+                            <p className="text-[12px] mt-1" style={{ color: '#6B6B6B', fontFamily: 'var(--font-app-mono)' }}>
                               {Object.entries(diagnostic.metadata).slice(0, 3).map(([k, v]) => `${k}: ${String(v)}`).join(' | ')}
                             </p>
                           ) : null}
@@ -1450,9 +1450,9 @@ export function ParserWorkspacePage() {
                   );
                 })
               ) : (
-                <div className="flex flex-col items-center gap-2 py-4 text-center" style={{ borderRadius: '10px', border: '1px dashed #E6E8EA' }}>
-                  <CheckCircle2 size={18} style={{ color: '#2EBD85', opacity: 0.7 }} />
-                  <p className="text-[12px]" style={{ color: '#848E9C' }}>No diagnostics — all clear.</p>
+                <div className="flex flex-col items-center gap-2 py-4 text-center" style={{ borderRadius: '10px', border: '1px dashed #E6E6E6' }}>
+                  <CheckCircle2 size={18} style={{ color: '#2E7D32', opacity: 0.7 }} />
+                  <p className="text-[12px]" style={{ color: '#6B6B6B' }}>No diagnostics — all clear.</p>
                 </div>
               )}
             </div>
@@ -1460,26 +1460,26 @@ export function ParserWorkspacePage() {
         </div>
 
         {/* ── ACCORDION: AI Obligation Extraction ─────────────────────────── */}
-        <div style={{ borderBottom: '1px solid #E6E8EA' }}>
+        <div style={{ borderBottom: '1px solid #E6E6E6' }}>
           <button
             className="w-full flex items-center justify-between px-4 cursor-pointer transition-colors"
             style={{ height: '40px', background: 'none', border: 'none' }}
-            onMouseEnter={e => e.currentTarget.style.background = '#FAFAFA'}
+            onMouseEnter={e => e.currentTarget.style.background = '#F8F8F8'}
             onMouseLeave={e => e.currentTarget.style.background = 'none'}
             onClick={() => toggleSection('ai')}
             type="button"
           >
             <div className="flex items-center gap-2">
-              <Sparkles size={12} style={{ color: '#848E9C' }} />
-              <span style={{ fontSize: '10px', fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: '#848E9C' }}>AI Extraction</span>
+              <Sparkles size={12} style={{ color: '#6B6B6B' }} />
+              <span style={{ fontSize: '12px', fontWeight: 600, color: '#6B6B6B' }}>AI Extraction</span>
             </div>
             <div className="flex items-center gap-2">
               {(candidateResult?.summary?.pending ?? 0) > 0 && (
-                <span className="text-[10px] font-bold px-1.5 py-0.5" style={{ borderRadius: '4px', background: '#FFF8E6', color: '#B07D0A' }}>
+                <span className="text-[12px] font-semibold px-1.5 py-0.5" style={{ borderRadius: '4px', background: '#EEEEEE', color: '#3D3D3D' }}>
                   {candidateResult.summary.pending} pending
                 </span>
               )}
-              <ChevronDown size={13} style={{ color: '#848E9C', transform: sidebarOpen.ai ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 200ms ease' }} />
+              <ChevronDown size={13} style={{ color: '#6B6B6B', transform: sidebarOpen.ai ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 200ms ease' }} />
             </div>
           </button>
           {sidebarOpen.ai && (
@@ -1505,35 +1505,35 @@ export function ParserWorkspacePage() {
         </div>
 
         {/* ── ACCORDION: Compare Readiness ─────────────────────────────────── */}
-        <div style={{ borderBottom: '1px solid #E6E8EA' }}>
+        <div style={{ borderBottom: '1px solid #E6E6E6' }}>
           <button
             className="w-full flex items-center justify-between px-4 cursor-pointer transition-colors"
             style={{ height: '40px', background: 'none', border: 'none' }}
-            onMouseEnter={e => e.currentTarget.style.background = '#FAFAFA'}
+            onMouseEnter={e => e.currentTarget.style.background = '#F8F8F8'}
             onMouseLeave={e => e.currentTarget.style.background = 'none'}
             onClick={() => toggleSection('compare')}
             type="button"
           >
             <div className="flex items-center gap-2">
-              <GitCompare size={12} style={{ color: '#848E9C' }} />
-              <span style={{ fontSize: '10px', fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: '#848E9C' }}>Compare Readiness</span>
+              <GitCompare size={12} style={{ color: '#6B6B6B' }} />
+              <span style={{ fontSize: '12px', fontWeight: 600, color: '#6B6B6B' }}>Compare Readiness</span>
             </div>
             <div className="flex items-center gap-2">
-              <div className="w-2 h-2 rounded-full" style={{ background: compareTarget.disabled ? '#C0C6CF' : '#2EBD85' }} />
-              <ChevronDown size={13} style={{ color: '#848E9C', transform: sidebarOpen.compare ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 200ms ease' }} />
+              <div className="w-2 h-2 rounded-full" style={{ background: compareTarget.disabled ? '#D4D4D4' : '#2E7D32' }} />
+              <ChevronDown size={13} style={{ color: '#6B6B6B', transform: sidebarOpen.compare ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 200ms ease' }} />
             </div>
           </button>
           {sidebarOpen.compare && (
             <div className="px-4 pb-3">
-              <p className="text-[12px] mb-3" style={{ color: '#474D57' }}>
+              <p className="text-[12px] mb-3" style={{ color: '#3D3D3D' }}>
                 {compareTarget.disabled ? 'Need at least 2 parsed versions to enable compare.' : 'Both versions parsed. Ready for compare setup.'}
               </p>
               {compareTarget.disabled ? (
-                <button className="w-full flex items-center justify-center gap-1.5 px-3 py-2 text-[12px] cursor-not-allowed" style={{ borderRadius: '6px', border: '1px solid #E6E8EA', color: '#848E9C', opacity: 0.5 }} disabled type="button">
+                <button className="w-full flex items-center justify-center gap-1.5 px-3 py-2 text-[12px] cursor-not-allowed" style={{ borderRadius: '6px', border: '1px solid #E6E6E6', color: '#6B6B6B', opacity: 0.5 }} disabled type="button">
                   <GitCompare size={13} /> {compareTarget.label}
                 </button>
               ) : (
-                <Link className="flex items-center justify-center gap-1.5 px-3 py-2 text-[12px] font-semibold no-underline" style={{ borderRadius: '6px', background: '#F0B90B', color: '#1E2026' }} to={compareTarget.href}>
+                <Link className="flex items-center justify-center gap-1.5 px-3 py-2 text-[12px] font-semibold no-underline" style={{ borderRadius: '6px', background: '#141414', color: '#FFFFFF' }} to={compareTarget.href}>
                   <GitCompare size={13} /> {compareTarget.label}
                 </Link>
               )}
@@ -1544,11 +1544,12 @@ export function ParserWorkspacePage() {
       </aside>
 
       {/* Right Panel: Main Preview Area */}
-      <section className="flex-1 flex flex-col min-w-0 relative" style={{ background: '#FAFAFA' }}>
+      <section className="ws-pane ws-pane-main flex-1 flex flex-col min-w-0 relative" style={{ background: '#F8F8F8' }}>
         {/* Accessible page heading (visually hidden) */}
         <h1 style={{ position: 'absolute', width: '1px', height: '1px', padding: 0, margin: '-1px', overflow: 'hidden', clip: 'rect(0,0,0,0)', whiteSpace: 'nowrap', border: 0 }}>Parser Workspace</h1>
         {/* Surface Group Tabs */}
-        <div className="flex items-end gap-5 px-5 overflow-x-auto flex-shrink-0" style={{ borderBottom: '1px solid #E6E8EA', background: '#fff' }} role="tablist" aria-label="Parsed surfaces">
+        <div className="flex items-center gap-3 px-5 flex-shrink-0" style={{ borderBottom: '1px solid #E6E6E6', background: '#fff' }}>
+          <div className="flex items-end gap-5 overflow-x-auto min-w-0" role="tablist" aria-label="Parsed surfaces">
           {SURFACE_GROUP_ORDER.map(([groupKey, label]) => {
             const entries = workspace?.surface_groups?.[groupKey] ?? [];
             const totalItems = entries.reduce((sum, e) => sum + (e.item_count ?? 0), 0);
@@ -1559,11 +1560,11 @@ export function ParserWorkspacePage() {
               <button
                 key={groupKey}
                 aria-selected={isActive}
-                className="flex items-center gap-1.5 text-[13px] font-semibold whitespace-nowrap transition-all cursor-pointer"
+                className="flex items-center gap-1.5 text-[14px] font-semibold whitespace-nowrap transition-colors cursor-pointer"
                 style={{
-                  color: isActive ? '#1E2026' : '#848E9C',
+                  color: isActive ? '#0A0A0A' : '#6B6B6B',
                   background: 'none', border: 'none',
-                  borderBottom: `2px solid ${isActive ? '#F0B90B' : 'transparent'}`,
+                  borderBottom: `2px solid ${isActive ? '#0A0A0A' : 'transparent'}`,
                   paddingBottom: '11px', paddingTop: '11px'
                 }}
                 onClick={() => {
@@ -1581,30 +1582,73 @@ export function ParserWorkspacePage() {
                 role="tab"
                 type="button"
               >
-                <span style={{ color: isActive ? '#B07D0A' : '#C0C6CF' }}>{icons[groupKey]}</span>
+                <span style={{ color: isActive ? '#3D3D3D' : '#6B6B6B' }}>{icons[groupKey]}</span>
                 {label}
-                <span className="text-[10px] font-bold px-1.5 py-0.5" style={{
+                <span className="text-[12px] font-semibold px-1.5 py-0.5" style={{
                   borderRadius: '99px',
-                  background: isActive ? '#FFF8E6' : '#F5F5F5',
-                  color: isActive ? '#B07D0A' : '#848E9C'
+                  background: isActive ? '#EEEEEE' : '#F8F8F8',
+                  color: isActive ? '#3D3D3D' : '#6B6B6B'
                 }}>{totalItems}</span>
               </button>
             );
           })}
+          </div>
+          {canEditContent && selectedVersion && (
+            <button
+              aria-label={parseActionVersionId === selectedVersion.id ? 'Parsing in progress…' : `${getParseActionLabel(selectedVersion)} ${selectedVersion.version_label}`}
+              onClick={() => handleParseVersion(selectedVersion)}
+              disabled={parseActionVersionId === selectedVersion.id}
+              type="button"
+              style={{
+                marginLeft: 'auto',
+                flexShrink: 0,
+                display: 'flex',
+                alignItems: 'center',
+                gap: '7px',
+                height: '32px',
+                padding: '0 14px',
+                borderRadius: '6px',
+                border: 'none',
+                background: parseActionVersionId === selectedVersion.id ? '#2E2E2E' : '#141414',
+                color: '#FFFFFF',
+                fontWeight: 600,
+                fontSize: '14px',
+
+                cursor: parseActionVersionId === selectedVersion.id ? 'not-allowed' : 'pointer',
+                boxShadow: 'none',
+                transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease',
+                opacity: parseActionVersionId === selectedVersion.id ? 0.75 : 1,
+              }}
+              onMouseEnter={e => { if (parseActionVersionId !== selectedVersion.id) e.currentTarget.style.background = '#2E2E2E'; }}
+              onMouseLeave={e => { e.currentTarget.style.background = parseActionVersionId === selectedVersion.id ? '#2E2E2E' : '#141414'; }}
+            >
+              {parseActionVersionId === selectedVersion.id ? (
+                <>
+                  <div style={{ width: '13px', height: '13px', borderRadius: '50%', border: '2px solid rgba(255,255,255,0.35)', borderTopColor: '#FFFFFF', animation: 'spin 0.8s linear infinite' }} />
+                  Parsing…
+                </>
+              ) : (
+                <>
+                  <Play size={13} fill="#FFFFFF" />
+                  {getParseActionLabel(selectedVersion)}
+                </>
+              )}
+            </button>
+          )}
         </div>
 
         {selectedGroupEntries.length > 1 && (
-          <div className="px-5 py-2 flex gap-2 overflow-x-auto flex-shrink-0" style={{ borderBottom: '1px solid #E6E8EA', background: '#FAFAFA' }} role="tablist" aria-label="Surface instances">
+          <div className="px-5 py-2 flex gap-2 overflow-x-auto flex-shrink-0" style={{ borderBottom: '1px solid #E6E6E6', background: '#F8F8F8' }} role="tablist" aria-label="Surface instances">
             {selectedGroupEntries.map(entry => (
               <button
                 key={entry.id}
                 aria-selected={entry.id === activeSurfaceId}
-                className="px-3 py-1 text-[12px] font-semibold whitespace-nowrap transition-all cursor-pointer"
+                className="px-3 py-1 text-[12px] font-semibold whitespace-nowrap transition-colors cursor-pointer"
                 style={{
-                  borderRadius: '99px',
-                  border: `1px solid ${entry.id === activeSurfaceId ? '#F0B90B' : '#E6E8EA'}`,
-                  background: entry.id === activeSurfaceId ? '#F0B90B' : '#fff',
-                  color: entry.id === activeSurfaceId ? '#1E2026' : '#474D57'
+                  borderRadius: '6px',
+                  border: `1px solid ${entry.id === activeSurfaceId ? '#0A0A0A' : '#E6E6E6'}`,
+                  background: entry.id === activeSurfaceId ? '#141414' : '#fff',
+                  color: entry.id === activeSurfaceId ? '#0A0A0A' : '#3D3D3D'
                 }}
                 onClick={() => {
                   setActiveSurfaceId(entry.id);
@@ -1627,8 +1671,8 @@ export function ParserWorkspacePage() {
           {isWorkspaceLoading || isSurfaceLoading ? (
             <div className="flex items-center justify-center h-48">
               <div className="flex items-center gap-3">
-                <div className="w-5 h-5 rounded-full border-2 animate-spin" style={{ borderColor: '#F0B90B40', borderTopColor: '#F0B90B' }} />
-                <p className="text-[14px]" style={{ color: '#848E9C' }}>Loading extracted document surface...</p>
+                <div className="w-5 h-5 rounded-full border-2 animate-spin" style={{ borderColor: '#E6E6E6', borderTopColor: '#0A0A0A' }} />
+                <p className="text-[14px]" style={{ color: '#6B6B6B' }}>Loading extracted document surface...</p>
               </div>
             </div>
           ) : selectedVersionReady ? (
@@ -1641,19 +1685,19 @@ export function ParserWorkspacePage() {
             />
           ) : (
             <div className="flex flex-col items-center justify-center text-center" style={{ minHeight: '360px' }}>
-              <div className="p-4 mb-4" style={{ borderRadius: '16px', background: '#F5F5F5' }}>
+              <div className="p-4 mb-4" style={{ borderRadius: '16px', background: '#F8F8F8' }}>
                 {selectedVersion?.parse_status === 'failed'
-                  ? <XCircle size={36} style={{ color: '#F6465D', opacity: 0.7 }} />
-                  : <FileSearch size={36} style={{ color: '#848E9C', opacity: 0.5 }} />}
+                  ? <XCircle size={36} style={{ color: '#C4242A', opacity: 0.7 }} />
+                  : <FileSearch size={36} style={{ color: '#6B6B6B', opacity: 0.5 }} />}
               </div>
-              <h3 className="text-[17px] font-bold mb-2" style={{ color: '#1E2026' }}>
+              <h3 className="text-[17px] font-semibold mb-2" style={{ color: '#0A0A0A' }}>
                 {!selectedVersion
                   ? 'No versions uploaded yet'
                   : selectedVersion.parse_status === 'failed'
                     ? 'Parse failed'
                     : 'Not parsed yet'}
               </h3>
-              <p className="text-[13px] max-w-xs" style={{ color: '#848E9C', lineHeight: '1.6' }}>
+              <p className="text-[14px] max-w-xs" style={{ color: '#6B6B6B', lineHeight: '1.6' }}>
                 {!selectedVersion
                   ? 'Upload a DOCX or PDF version to this document to inspect parsed content.'
                   : selectedVersion.parse_status === 'failed'
@@ -1662,8 +1706,8 @@ export function ParserWorkspacePage() {
               </p>
               {canEditContent && selectedVersion && selectedVersion.parse_status !== 'failed' && (
                 <button
-                  className="mt-5 flex items-center gap-1.5 font-semibold text-[13px] cursor-pointer"
-                  style={{ background: '#F0B90B', color: '#1E2026', padding: '8px 20px', borderRadius: '50px', border: 'none', transition: 'all 200ms ease' }}
+                  className="mt-5 flex items-center gap-1.5 font-semibold text-[14px] cursor-pointer"
+                  style={{ background: '#141414', color: '#FFFFFF', padding: '8px 20px', borderRadius: '6px', border: 'none', transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease' }}
                   disabled={parseActionVersionId === selectedVersion?.id}
                   onClick={() => handleParseVersion(selectedVersion)}
                   type="button"
@@ -1682,25 +1726,25 @@ export function ParserWorkspacePage() {
             <div
               {...rejectionModalA11y.dialogProps}
               className="w-full max-w-xl p-6"
-              style={{ borderRadius: '12px', border: '1px solid #E6E8EA', background: '#fff', boxShadow: '0 20px 60px rgba(0,0,0,0.15)' }}
+              style={{ borderRadius: '12px', border: '1px solid #E6E6E6', background: '#fff', boxShadow: '0 20px 60px rgba(0,0,0,0.15)' }}
               onClick={e => e.stopPropagation()}
             >
               <div className="space-y-2">
-                <p className="text-[12px] font-bold uppercase tracking-wider" style={{ color: '#F6465D' }}>Confirm Rejection</p>
-                <h2 className="text-[20px] font-bold" style={{ color: '#1E2026' }} id={rejectionModalA11y.titleId}>Rejection Reason</h2>
-                <p className="text-[15px] font-semibold" style={{ color: '#1E2026' }}>
+                <p className="text-[12px] font-semibold " style={{ color: '#C4242A' }}>Confirm Rejection</p>
+                <h2 className="text-[20px] font-semibold" style={{ color: '#0A0A0A' }} id={rejectionModalA11y.titleId}>Rejection Reason</h2>
+                <p className="text-[15px] font-semibold" style={{ color: '#0A0A0A' }}>
                   {rejectionTarget._batch ? `Reject all ${(candidateResult?.summary?.pending ?? 0)} pending candidates?` : `Reject ${rejectionTarget.requirement_code}?`}
                 </p>
-                <p className="text-[14px]" style={{ color: '#474D57' }}>
+                <p className="text-[14px]" style={{ color: '#3D3D3D' }}>
                   {rejectionTarget._batch ? 'All pending candidates will be marked as rejected.' : `"${rejectionTarget.title}" will be marked as rejected.`}
                 </p>
               </div>
               <div className="mt-5 flex flex-col gap-2">
-                <label className="text-[12px] font-semibold" style={{ color: '#474D57' }} htmlFor="parser-rejection-reason">Reason (optional)</label>
+                <label className="text-[12px] font-semibold" style={{ color: '#3D3D3D' }} htmlFor="parser-rejection-reason">Reason (optional)</label>
                 <textarea
                   id="parser-rejection-reason"
                   className="w-full p-3 text-[14px] transition-colors"
-                  style={{ borderRadius: '8px', border: '1px solid #E6E8EA', background: '#FAFAFA', color: '#1E2026', outline: 'none', resize: 'vertical' }}
+                  style={{ borderRadius: '8px', border: '1px solid #E6E6E6', background: '#F8F8F8', color: '#0A0A0A', outline: 'none', resize: 'vertical' }}
                   onChange={(event) => setRejectionReason(event.target.value)}
                   placeholder="Why is this being rejected?"
                   rows={2}
@@ -1708,10 +1752,10 @@ export function ParserWorkspacePage() {
                 />
               </div>
               <div className="mt-5 flex flex-wrap gap-3">
-                <button className="px-4 py-2 text-white text-[13px] font-semibold cursor-pointer" style={{ borderRadius: '6px', background: '#F6465D', border: 'none' }} onClick={() => { if (rejectionTarget._batch) { setRejectionTarget(null); void handleRejectAllPending(rejectionReason); } else { void confirmRejection(); } }} type="button">
+                <button className="px-4 py-2 text-white text-[14px] font-semibold cursor-pointer" style={{ borderRadius: '6px', background: '#C4242A', border: 'none' }} onClick={() => { if (rejectionTarget._batch) { setRejectionTarget(null); void handleRejectAllPending(rejectionReason); } else { void confirmRejection(); } }} type="button">
                   Reject
                 </button>
-                <button className="px-4 py-2 text-[13px] font-semibold cursor-pointer" style={{ borderRadius: '6px', border: '1px solid #E6E8EA', color: '#474D57', background: '#fff' }} onClick={cancelRejection} type="button">
+                <button className="px-4 py-2 text-[14px] font-semibold cursor-pointer" style={{ borderRadius: '6px', border: '1px solid #E6E6E6', color: '#3D3D3D', background: '#fff' }} onClick={cancelRejection} type="button">
                   Cancel
                 </button>
               </div>
@@ -1721,50 +1765,6 @@ export function ParserWorkspacePage() {
 
       </section>
 
-      {/* ── Floating Action Button: Parse / Re-parse ────────────────────── */}
-      {canEditContent && selectedVersion && (
-        <button
-          aria-label={parseActionVersionId === selectedVersion.id ? 'Parsing in progress…' : `${getParseActionLabel(selectedVersion)} ${selectedVersion.version_label}`}
-          onClick={() => handleParseVersion(selectedVersion)}
-          disabled={parseActionVersionId === selectedVersion.id}
-          type="button"
-          style={{
-            position: 'absolute',
-            bottom: '24px',
-            right: '24px',
-            zIndex: 70,
-            display: 'flex',
-            alignItems: 'center',
-            gap: '7px',
-            padding: '10px 20px',
-            borderRadius: '50px',
-            border: 'none',
-            background: parseActionVersionId === selectedVersion.id ? '#E8AC0A' : '#F0B90B',
-            color: '#1E2026',
-            fontWeight: 700,
-            fontSize: '13px',
-            letterSpacing: '0.01em',
-            cursor: parseActionVersionId === selectedVersion.id ? 'not-allowed' : 'pointer',
-            boxShadow: '0 4px 16px rgba(240,185,11,0.45), 0 2px 6px rgba(0,0,0,0.12)',
-            transition: 'all 200ms ease',
-            opacity: parseActionVersionId === selectedVersion.id ? 0.75 : 1,
-          }}
-          onMouseEnter={e => { if (parseActionVersionId !== selectedVersion.id) e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '0 8px 24px rgba(240,185,11,0.55), 0 3px 8px rgba(0,0,0,0.14)'; }}
-          onMouseLeave={e => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = '0 4px 16px rgba(240,185,11,0.45), 0 2px 6px rgba(0,0,0,0.12)'; }}
-        >
-          {parseActionVersionId === selectedVersion.id ? (
-            <>
-              <div style={{ width: '13px', height: '13px', borderRadius: '50%', border: '2px solid rgba(30,32,38,0.25)', borderTopColor: '#1E2026', animation: 'spin 0.8s linear infinite' }} />
-              Parsing…
-            </>
-          ) : (
-            <>
-              <Play size={13} fill="#1E2026" />
-              {getParseActionLabel(selectedVersion)}
-            </>
-          )}
-        </button>
-      )}
     </div>
   );
 }

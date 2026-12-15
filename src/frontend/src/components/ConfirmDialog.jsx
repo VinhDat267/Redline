@@ -38,7 +38,7 @@ export function ConfirmDialog({
     >
       <div
         {...dialogProps}
-        className="bg-white border border-[#E6E8EA] overflow-hidden"
+        className="bg-white border border-[#E6E6E6] overflow-hidden"
         style={{
           borderRadius: "12px",
           boxShadow: "rgba(32, 32, 37, 0.05) 0px 3px 5px 0px",
@@ -50,25 +50,25 @@ export function ConfirmDialog({
       >
         {/* Header — Heading 4: 20px/600 per spec */}
         <div className="px-6 pt-6 pb-2">
-          <p className="text-[12px] font-semibold text-[#848E9C] uppercase tracking-wider mb-1">Confirm action</p>
-          <h2 className="text-[20px] font-semibold text-[#1E2026]" id={titleId} style={{ lineHeight: "1.25" }}>
+          <p className="text-[12px] font-semibold text-[#6B6B6B] mb-1">Confirm action</p>
+          <h2 className="text-[20px] font-semibold text-[#0A0A0A]" id={titleId} style={{ lineHeight: "1.25" }}>
             {title}
           </h2>
         </div>
 
         {/* Description — Body: 16px/500 per spec */}
         <div className="px-6 pb-6">
-          <p className="text-[16px] font-medium text-[#848E9C]" id={descriptionId} style={{ lineHeight: "1.50" }}>
+          <p className="text-[16px] font-medium text-[#6B6B6B]" id={descriptionId} style={{ lineHeight: "1.50" }}>
             {description}
           </p>
         </div>
 
         {/* Actions — 6px radius buttons per spec */}
-        <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-[#E6E8EA]">
+        <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-[#E6E6E6]">
           {/* Secondary button — White outlined per spec */}
           <button
-            className="px-6 py-1.5 bg-white border border-[#E6E8EA] text-[#32313A] text-[16px] font-semibold cursor-pointer hover:bg-[#F5F5F5] hover:border-[#1A1A1A] hover:text-[#1A1A1A] disabled:opacity-50 disabled:cursor-not-allowed"
-            style={{ borderRadius: "6px", transition: "all 200ms ease", letterSpacing: "0.16px" }}
+            className="px-6 py-1.5 bg-white border border-[#E6E6E6] text-[#0A0A0A] text-[16px] font-semibold cursor-pointer hover:bg-[#F8F8F8] hover:border-[#0A0A0A] hover:text-[#0A0A0A] disabled:opacity-50 disabled:cursor-not-allowed"
+            style={{ borderRadius: "6px", transition: "background-color 150ms ease, border-color 150ms ease, color 150ms ease", }}
             disabled={isProcessing}
             onClick={onCancel}
             ref={cancelButtonRef}
@@ -78,8 +78,8 @@ export function ConfirmDialog({
           </button>
           {/* Primary button — Binance Yellow with Focus Blue hover per spec */}
           <button
-            className="px-6 py-1.5 bg-[#F0B90B] border-none text-[#1E2026] text-[16px] font-semibold cursor-pointer hover:bg-[#1EAEDB] hover:text-white disabled:bg-[#E6E8EA] disabled:text-[#848E9C] disabled:cursor-not-allowed"
-            style={{ borderRadius: "6px", transition: "background 200ms ease, color 200ms ease", letterSpacing: "0.16px" }}
+            className="px-6 py-1.5 bg-[#141414] border-none text-white text-[16px] font-semibold cursor-pointer hover:bg-[#141414] hover:text-white disabled:bg-[#F3F3F3] disabled:text-[#6B6B6B] disabled:cursor-not-allowed"
+            style={{ borderRadius: "6px", transition: "background 200ms ease, color 200ms ease", }}
             disabled={isProcessing}
             onClick={onConfirm}
             type="button"

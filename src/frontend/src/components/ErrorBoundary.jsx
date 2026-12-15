@@ -35,24 +35,24 @@ export class ErrorBoundary extends Component {
           aria-live="assertive"
           className="min-h-screen flex items-center justify-center bg-white px-6 py-12"
         >
-          <div className="max-w-md w-full rounded-lg border border-[#E6E8EA] bg-white p-8 text-center shadow-sm">
+          <div className="max-w-md w-full rounded-lg border border-[#E6E6E6] bg-white p-8 text-center ">
             <div
-              className="mx-auto mb-4 w-12 h-12 bg-[#F0B90B] flex items-center justify-center text-[#1E2026] font-bold text-xl"
+              className="mx-auto mb-4 w-12 h-12 bg-[#141414] flex items-center justify-center text-white font-semibold text-xl"
               style={{ borderRadius: "6px" }}
               aria-hidden="true"
             >
               !
             </div>
-            <h1 className="text-[22px] font-semibold text-[#1E2026] mb-2">
+            <h1 className="text-[22px] font-semibold text-[#0A0A0A] mb-2">
               Something went wrong
             </h1>
-            <p className="text-[14px] text-[#848E9C] mb-6 leading-relaxed">
+            <p className="text-[14px] text-[#6B6B6B] mb-6 leading-relaxed">
               An unexpected error interrupted this page. Reload the application to recover your workspace.
             </p>
             <button
               type="button"
               onClick={this.handleReload}
-              className="inline-flex items-center justify-center rounded-md bg-[#F0B90B] hover:bg-[#FFD000] text-[#1E2026] font-medium text-[14px] px-5 py-2.5 transition-colors cursor-pointer"
+              className="inline-flex items-center justify-center rounded-md bg-[#141414] hover:bg-[#2E2E2E] text-white font-medium text-[14px] px-5 py-2.5 transition-colors cursor-pointer"
             >
               Reload page
             </button>

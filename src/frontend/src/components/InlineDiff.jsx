@@ -40,8 +40,8 @@ function SideBySideView({ oldText, newText }) {
       <div
         className="workspace-subpanel"
         style={{
-          background: "rgba(187,122,54,0.05)",
-          borderLeft: "3px solid var(--amber-500)",
+          background: "#FFFFFF",
+          border: "1px solid #E6E6E6",
         }}
       >
         <p
@@ -52,7 +52,7 @@ function SideBySideView({ oldText, newText }) {
         </p>
         <p
           className="diff-content"
-          style={{ fontSize: "0.8rem", lineHeight: 1.6 }}
+          style={{ fontSize: "15px", lineHeight: 1.7 }}
         >
           {oldText ? oldTokens : "\u2014"}
         </p>
@@ -60,8 +60,8 @@ function SideBySideView({ oldText, newText }) {
       <div
         className="workspace-subpanel"
         style={{
-          background: "rgba(79,103,132,0.05)",
-          borderLeft: "3px solid var(--sky-600)",
+          background: "#FFFFFF",
+          border: "1px solid #E6E6E6",
         }}
       >
         <p
@@ -72,7 +72,7 @@ function SideBySideView({ oldText, newText }) {
         </p>
         <p
           className="diff-content"
-          style={{ fontSize: "0.8rem", lineHeight: 1.6 }}
+          style={{ fontSize: "15px", lineHeight: 1.7 }}
         >
           {newText ? newTokens : "\u2014"}
         </p>
@@ -88,8 +88,8 @@ function UnifiedView({ oldText, newText }) {
     <div
       className="workspace-subpanel"
       style={{
-        background: "rgba(79,103,132,0.03)",
-        borderLeft: "3px solid var(--slate-500)",
+        background: "#FFFFFF",
+        border: "1px solid #E6E6E6",
       }}
     >
       <p
@@ -100,7 +100,7 @@ function UnifiedView({ oldText, newText }) {
       </p>
       <p
         className="diff-content"
-        style={{ fontSize: "0.8rem", lineHeight: 1.6 }}
+        style={{ fontSize: "15px", lineHeight: 1.7 }}
       >
         {parts.map((part, i) => (
           <DiffTokenSpan key={i} part={part} />
@@ -116,8 +116,8 @@ function PlainView({ oldText, newText, oldIcon, newIcon }) {
       <div
         className="workspace-subpanel"
         style={{
-          background: "rgba(187,122,54,0.05)",
-          borderLeft: "3px solid var(--amber-500)",
+          background: "#FFFFFF",
+          border: "1px solid #E6E6E6",
         }}
       >
         <p
@@ -129,7 +129,7 @@ function PlainView({ oldText, newText, oldIcon, newIcon }) {
         </p>
         <p
           className="workspace-diff-copy"
-          style={{ fontSize: "0.8rem", lineHeight: 1.6 }}
+          style={{ fontSize: "15px", lineHeight: 1.7 }}
         >
           {oldText || "\u2014"}
         </p>
@@ -137,8 +137,8 @@ function PlainView({ oldText, newText, oldIcon, newIcon }) {
       <div
         className="workspace-subpanel"
         style={{
-          background: "rgba(79,103,132,0.05)",
-          borderLeft: "3px solid var(--sky-600)",
+          background: "#FFFFFF",
+          border: "1px solid #E6E6E6",
         }}
       >
         <p
@@ -150,7 +150,7 @@ function PlainView({ oldText, newText, oldIcon, newIcon }) {
         </p>
         <p
           className="workspace-diff-copy"
-          style={{ fontSize: "0.8rem", lineHeight: 1.6 }}
+          style={{ fontSize: "15px", lineHeight: 1.7 }}
         >
           {newText || "\u2014"}
         </p>
@@ -215,8 +215,8 @@ export function InlineDiff({
           <div
             className="workspace-subpanel"
             style={{
-              background: "rgba(187,122,54,0.05)",
-              borderLeft: "3px solid var(--amber-500)",
+              background: "#FFFFFF",
+              border: "1px solid #E6E6E6",
             }}
           >
             <p className="workspace-kicker">Old content</p>
@@ -227,8 +227,8 @@ export function InlineDiff({
           <div
             className="workspace-subpanel"
             style={{
-              background: "rgba(79,103,132,0.05)",
-              borderLeft: "3px solid var(--sky-600)",
+              background: "#FFFFFF",
+              border: "1px solid #E6E6E6",
             }}
           >
             <p className="workspace-kicker">New content</p>

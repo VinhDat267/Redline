@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { KpiStrip } from "../components/KpiStrip";
 import { Link, useParams } from "react-router-dom";
 import { decodeId, encodeId } from "../lib/idCodec";
 import {
@@ -29,10 +30,10 @@ import { useOptionalActiveProject } from "../context/ActiveProjectContext";
 // Standalone layout — no ScreenFrame needed
 import { ApiError, getProject, getProjectAnalytics } from "../lib/api";
 
-const CHANGE_TYPE_COLORS = { Added: "#16a34a", Removed: "#dc2626", Modified: "#d97706" };
-const REVIEW_STATUS_COLORS = { Open: "#d97706", "In Review": "#0284c7", Resolved: "#6b7280" };
-const RISK_COLORS = { Low: "#16a34a", Medium: "#d97706", High: "#dc2626" };
-const AI_COLORS = { Generated: "#0284c7", Pending: "#d97706", Failed: "#dc2626" };
+const CHANGE_TYPE_COLORS = { Added: "#1D5FBF", Removed: "#C4242A", Modified: "#6B6B6B" };
+const REVIEW_STATUS_COLORS = { Open: "#D4D4D4", "In Review": "#6B6B6B", Resolved: "#2E7D32" };
+const RISK_COLORS = { Low: "#D4D4D4", Medium: "#92400E", High: "#C4242A" };
+const AI_COLORS = { Generated: "#3D3D3D", Pending: "#D4D4D4", Failed: "#C4242A" };
 
 function toChartData(obj, labelMap = {}) {
   return Object.entries(obj)
@@ -47,15 +48,15 @@ function MiniPieChart({ data, colors, title, icon: Icon }) {
   if (data.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center py-8">
-        <p className="text-[10px] font-semibold text-[#848E9C] uppercase tracking-wider">{title}</p>
-        <p className="text-[12px] text-[#848E9C] mt-1">No data yet</p>
+        <p className="text-[12px] font-semibold text-[#6B6B6B] ">{title}</p>
+        <p className="text-[12px] text-[#6B6B6B] mt-1">No data yet</p>
       </div>
     );
   }
 
   return (
     <div className="text-center">
-      <p className="flex items-center justify-center gap-1 text-[10px] font-semibold text-[#848E9C] uppercase tracking-wider mb-1">
+      <p className="flex items-center justify-center gap-1 text-[12px] font-semibold text-[#6B6B6B] mb-1">
         {Icon ? <Icon size={12} /> : null}
         {title}
       </p>
@@ -65,28 +66,35 @@ function MiniPieChart({ data, colors, title, icon: Icon }) {
             data={data}
             cx="50%"
             cy="50%"
-            innerRadius={40}
-            outerRadius={68}
+            innerRadius={48}
+            outerRadius={76}
             paddingAngle={3}
             dataKey="value"
-            label={({ name, value }) => `${name}: ${value}`}
-            style={{ fontSize: "0.65rem" }}
           >
             {data.map((entry) => (
-              <Cell key={entry.name} fill={colors[entry.name] || "#6b7280"} />
+              <Cell key={entry.name} fill={colors[entry.name] || "#D4D4D4"} />
             ))}
           </Pie>
           <Tooltip
             contentStyle={{
               background: "#FFFFFF",
-              border: "1px solid #E6E8EA",
+              border: "1px solid #E6E6E6",
               borderRadius: "8px",
-              fontSize: "11px",
-              boxShadow: "0 2px 8px rgba(0,0,0,0.06)"
+              fontSize: "12px",
+              boxShadow: "none"
             }}
           />
         </RechartsPieChart>
       </ResponsiveContainer>
+      <ul className="mt-2 grid gap-1.5 text-left list-none p-0 m-0">
+        {data.map((entry) => (
+          <li key={entry.name} className="flex items-center gap-2 text-[13px]">
+            <span aria-hidden="true" className="w-2 h-2 rounded-full shrink-0" style={{ background: colors[entry.name] || "#D4D4D4" }} />
+            <span className="flex-1 text-[#3D3D3D]">{entry.name}</span>
+            <span className="tabular-nums font-medium text-[#0A0A0A]">{entry.value}</span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -95,41 +103,40 @@ function DocumentBarChart({ data }) {
   if (data.length === 0) {
     return (
       <div className="flex items-center justify-center py-8">
-        <p className="text-[12px] text-[#848E9C]">No document data yet</p>
+        <p className="text-[12px] text-[#6B6B6B]">No document data yet</p>
       </div>
     );
   }
 
   const chartData = data.map((doc) => ({
-    name: doc.title.length > 20 ? doc.title.slice(0, 20) + "..." : doc.title,
+    name: doc.title.length > 24 ? doc.title.slice(0, 23) + "…" : doc.title,
     "Total Changes": doc.total_changes,
     Resolved: doc.resolved,
   }));
 
   return (
     <ResponsiveContainer width="100%" height={260}>
-      <BarChart data={chartData} margin={{ top: 10, right: 20, left: 0, bottom: 30 }}>
-        <CartesianGrid strokeDasharray="3 3" stroke="#E6E8EA" />
+      <BarChart data={chartData} margin={{ top: 10, right: 20, left: 0, bottom: 4 }}>
+        <CartesianGrid vertical={false} stroke="#F0F0F0" />
         <XAxis
           dataKey="name"
-          tick={{ fontSize: 11, fill: "#474D57" }}
-          angle={-20}
-          textAnchor="end"
-          height={60}
+          tick={{ fontSize: 12, fill: "#3D3D3D" }}
+          interval={0}
+          tickLine={false}
         />
-        <YAxis tick={{ fontSize: 11, fill: "#474D57" }} allowDecimals={false} />
+        <YAxis tick={{ fontSize: 12, fill: "#6B6B6B" }} allowDecimals={false} axisLine={false} tickLine={false} />
         <Tooltip
           contentStyle={{
             background: "#FFFFFF",
-            border: "1px solid #E6E8EA",
+            border: "1px solid #E6E6E6",
             borderRadius: "8px",
-            fontSize: "11px",
-            boxShadow: "0 2px 8px rgba(0,0,0,0.06)"
+            fontSize: "12px",
+            boxShadow: "none"
           }}
         />
-        <Legend wrapperStyle={{ fontSize: "0.7rem" }} />
-        <Bar dataKey="Total Changes" fill="#F0B90B" radius={[4, 4, 0, 0]} />
-        <Bar dataKey="Resolved" fill="#848E9C" radius={[4, 4, 0, 0]} />
+        <Legend wrapperStyle={{ fontSize: "13px" }} />
+        <Bar dataKey="Total Changes" fill="#1D5FBF" radius={[3, 3, 0, 0]} maxBarSize={48} />
+        <Bar dataKey="Resolved" fill="#A9C4EC" radius={[3, 3, 0, 0]} maxBarSize={48} />
       </BarChart>
     </ResponsiveContainer>
   );
@@ -210,57 +217,47 @@ export function ProjectAnalyticsPage() {
       <div className="flex items-start justify-between mb-6">
         <div>
           <div className="flex items-center gap-2 mb-1">
-            <Link to="/dashboard" className="text-[12px] font-semibold text-[#848E9C] no-underline hover:text-[#1E2026]" style={{ transition: "color 200ms" }}>Projects</Link>
-            <span className="text-[12px] text-[#848E9C]">/</span>
-            <Link to={projectPath} className="text-[12px] font-semibold text-[#848E9C] no-underline hover:text-[#1E2026]" style={{ transition: "color 200ms" }}>{project?.name ?? "Project"}</Link>
-            <span className="text-[12px] text-[#848E9C]">/</span>
-            <span className="text-[12px] font-semibold text-[#1E2026]">Analytics</span>
+            <Link to="/dashboard" className="text-[12px] font-semibold text-[#6B6B6B] no-underline hover:text-[#0A0A0A]" style={{ transition: "color 200ms" }}>Projects</Link>
+            <span className="text-[12px] text-[#6B6B6B]">/</span>
+            <Link to={projectPath} className="text-[12px] font-semibold text-[#6B6B6B] no-underline hover:text-[#0A0A0A]" style={{ transition: "color 200ms" }}>{project?.name ?? "Project"}</Link>
+            <span className="text-[12px] text-[#6B6B6B]">/</span>
+            <span className="text-[12px] font-semibold text-[#0A0A0A]">Analytics</span>
           </div>
-          <h1 className="text-[28px] font-medium text-[#1E2026]" style={{ lineHeight: "1.00" }}>Project Analytics</h1>
-          <p className="text-[14px] font-medium text-[#848E9C] mt-2" style={{ lineHeight: "1.43" }}>Review progress, AI metrics, and document-level insights.</p>
+          <h1 className="text-[22px] sm:text-[24px] font-semibold text-[#0A0A0A]" style={{ lineHeight: "1.25" }}>Project Analytics</h1>
+          <p className="text-[14px] font-medium text-[#6B6B6B] mt-2" style={{ lineHeight: "1.43" }}>Review progress, AI metrics, and document-level insights.</p>
         </div>
-        <Link to={projectPath} className="flex items-center gap-2 px-4 py-2 bg-white border border-[#E6E8EA] text-[#1E2026] no-underline font-semibold text-[13px] shrink-0 mt-2" style={{ borderRadius: "6px", transition: "all 200ms ease" }}>
+        <Link to={projectPath} className="flex items-center gap-2 px-4 py-2 bg-white border border-[#E6E6E6] text-[#0A0A0A] no-underline font-semibold text-[14px] shrink-0 mt-2" style={{ borderRadius: "6px", transition: "background-color 150ms ease, border-color 150ms ease, color 150ms ease" }}>
           Back to Project
         </Link>
       </div>
 
       {error ? (
-        <div className="mb-5 p-3.5 bg-white border border-[#F6465D] text-[14px] text-[#F6465D] font-semibold" style={{ borderRadius: "8px" }}>{error}</div>
+        <div className="mb-5 p-3.5 bg-white border border-[#C4242A] text-[14px] text-[#C4242A] font-semibold" style={{ borderRadius: "8px" }}>{error}</div>
       ) : null}
 
       {isLoading ? (
-        <p className="text-[12px] text-[#848E9C]">Loading analytics...</p>
+        <p className="text-[12px] text-[#6B6B6B]">Loading analytics...</p>
       ) : (
         <div className="flex flex-col gap-5">
-          {/* KPI Cards */}
-          <div className="grid grid-cols-4 gap-4">
-            {stats.map((stat) => (
-              <div className="bg-white border border-[#E6E8EA] p-4 flex items-start justify-between" key={stat.label} style={{ borderRadius: "12px", boxShadow: "rgba(32,32,37,0.05) 0px 3px 5px 0px" }}>
-                <div>
-                  <p className="text-[10px] font-semibold text-[#848E9C] uppercase tracking-wider">{stat.label}</p>
-                  <p className="text-[22px] font-bold text-[#1E2026] leading-tight mt-1 tabular-nums">{stat.value}</p>
-                </div>
-                <stat.icon size={18} className="text-[#D0D5DD] mt-0.5" />
-              </div>
-            ))}
-          </div>
+          {/* KPI strip */}
+          <KpiStrip className="!mb-0" items={stats.map((stat) => ({ label: stat.label, value: stat.value }))} />
 
           {/* Pie Charts */}
           <div className="grid grid-cols-4 gap-4">
-            <div className="bg-white border border-[#E6E8EA] p-4" style={{ borderRadius: "12px", boxShadow: "rgba(32,32,37,0.05) 0px 3px 5px 0px" }}>
-              <h3 className="text-[13px] font-bold text-[#1E2026] mb-2">Change Types</h3>
+            <div className="bg-white border border-[#E6E6E6] p-4" style={{ borderRadius: "12px", boxShadow: "none" }}>
+              <h3 className="text-[14px] font-semibold text-[#0A0A0A] mb-2">Change Types</h3>
               <MiniPieChart data={changeTypeData} colors={CHANGE_TYPE_COLORS} title="By Type" icon={FileDiff} />
             </div>
-            <div className="bg-white border border-[#E6E8EA] p-4" style={{ borderRadius: "12px", boxShadow: "rgba(32,32,37,0.05) 0px 3px 5px 0px" }}>
-              <h3 className="text-[13px] font-bold text-[#1E2026] mb-2">Review Status</h3>
+            <div className="bg-white border border-[#E6E6E6] p-4" style={{ borderRadius: "12px", boxShadow: "none" }}>
+              <h3 className="text-[14px] font-semibold text-[#0A0A0A] mb-2">Review Status</h3>
               <MiniPieChart data={reviewStatusData} colors={REVIEW_STATUS_COLORS} title="By Status" icon={CheckCircle2} />
             </div>
-            <div className="bg-white border border-[#E6E8EA] p-4" style={{ borderRadius: "12px", boxShadow: "rgba(32,32,37,0.05) 0px 3px 5px 0px" }}>
-              <h3 className="text-[13px] font-bold text-[#1E2026] mb-2">Risk Distribution</h3>
+            <div className="bg-white border border-[#E6E6E6] p-4" style={{ borderRadius: "12px", boxShadow: "none" }}>
+              <h3 className="text-[14px] font-semibold text-[#0A0A0A] mb-2">Risk Distribution</h3>
               <MiniPieChart data={riskData} colors={RISK_COLORS} title="AI Risk Levels" icon={ShieldAlert} />
             </div>
-            <div className="bg-white border border-[#E6E8EA] p-4" style={{ borderRadius: "12px", boxShadow: "rgba(32,32,37,0.05) 0px 3px 5px 0px" }}>
-              <h3 className="text-[13px] font-bold text-[#1E2026] mb-2">AI Generation</h3>
+            <div className="bg-white border border-[#E6E6E6] p-4" style={{ borderRadius: "12px", boxShadow: "none" }}>
+              <h3 className="text-[14px] font-semibold text-[#0A0A0A] mb-2">AI Generation</h3>
               <MiniPieChart data={aiData} colors={AI_COLORS} title="Draft Status" icon={Bot} />
             </div>
           </div>
@@ -269,42 +266,42 @@ export function ProjectAnalyticsPage() {
           <div className="grid grid-cols-[280px_1fr] gap-4">
             <section aria-labelledby="ai-insights-heading" className="flex flex-col gap-4">
               <h3 className="sr-only" id="ai-insights-heading">AI Insights</h3>
-              <div className="bg-white border border-[#E6E8EA] p-5" style={{ borderRadius: "12px", boxShadow: "rgba(32,32,37,0.05) 0px 3px 5px 0px" }}>
+              <div className="bg-white border border-[#E6E6E6] p-5" style={{ borderRadius: "12px", boxShadow: "none" }}>
                 <div className="flex items-center gap-1.5 mb-2">
-                  <Target size={14} className="text-[#F0B90B]" />
-                  <span className="text-[10px] font-semibold text-[#848E9C] uppercase tracking-wider">Accuracy</span>
+                  <Target size={14} className="text-[#0A0A0A]" />
+                  <span className="text-[12px] font-semibold text-[#6B6B6B] ">Accuracy</span>
                 </div>
-                <p className="text-[32px] font-bold text-[#1E2026] leading-none tabular-nums">
+                <p className="text-[32px] font-semibold text-[#0A0A0A] leading-none tabular-nums">
                   {analytics?.ai_accuracy_pct != null ? `${analytics.ai_accuracy_pct}%` : "N/A"}
                 </p>
-                <p className="text-[11px] text-[#848E9C] mt-1.5">AI recommended status vs human decision</p>
+                <p className="text-[12px] text-[#6B6B6B] mt-1.5">AI recommended status vs human decision</p>
               </div>
-              <div className="bg-white border border-[#E6E8EA] p-5" style={{ borderRadius: "12px", boxShadow: "rgba(32,32,37,0.05) 0px 3px 5px 0px" }}>
+              <div className="bg-white border border-[#E6E6E6] p-5" style={{ borderRadius: "12px", boxShadow: "none" }}>
                 <div className="flex items-center gap-1.5 mb-2">
-                  <Bot size={14} className="text-[#0EA5E9]" />
-                  <span className="text-[10px] font-semibold text-[#848E9C] uppercase tracking-wider">Avg Confidence</span>
+                  <Bot size={14} className="text-[#3D3D3D]" />
+                  <span className="text-[12px] font-semibold text-[#6B6B6B] ">Avg Confidence</span>
                 </div>
-                <p className="text-[32px] font-bold text-[#1E2026] leading-none tabular-nums">
+                <p className="text-[32px] font-semibold text-[#0A0A0A] leading-none tabular-nums">
                   {analytics?.ai_avg_confidence != null ? `${Math.round(analytics.ai_avg_confidence * 100)}%` : "N/A"}
                 </p>
-                <p className="text-[11px] text-[#848E9C] mt-1.5">Average AI confidence score</p>
+                <p className="text-[12px] text-[#6B6B6B] mt-1.5">Average AI confidence score</p>
               </div>
             </section>
-            <div className="bg-white border border-[#E6E8EA] p-5" style={{ borderRadius: "12px", boxShadow: "rgba(32,32,37,0.05) 0px 3px 5px 0px" }}>
-              <h3 className="text-[13px] font-bold text-[#1E2026] mb-3">Per-Document Overview</h3>
+            <div className="bg-white border border-[#E6E6E6] p-5" style={{ borderRadius: "12px", boxShadow: "none" }}>
+              <h3 className="text-[14px] font-semibold text-[#0A0A0A] mb-3">Per-Document Overview</h3>
               <DocumentBarChart data={analytics?.per_document ?? []} />
             </div>
           </div>
 
           {/* Document Table */}
           {analytics?.per_document?.length > 0 ? (
-            <div className="bg-white border border-[#E6E8EA] p-5" style={{ borderRadius: "12px", boxShadow: "rgba(32,32,37,0.05) 0px 3px 5px 0px" }}>
-              <h3 className="text-[13px] font-bold text-[#1E2026] mb-4">Document Breakdown</h3>
+            <div className="bg-white border border-[#E6E6E6] p-5" style={{ borderRadius: "12px", boxShadow: "none" }}>
+              <h3 className="text-[14px] font-semibold text-[#0A0A0A] mb-4">Document Breakdown</h3>
               <table className="w-full" style={{ borderCollapse: "collapse" }}>
                 <thead>
-                  <tr className="border-b border-[#E6E8EA]">
-                    {["Document", "Compare Runs", "Total Changes", "Resolved", "Progress"].map((h) => (
-                      <th className="text-left text-[10px] font-semibold text-[#848E9C] uppercase tracking-wider py-2.5 px-3" key={h}>{h}</th>
+                  <tr className="border-b border-[#E6E6E6]">
+                    {["Document", "Compare runs", "Total changes", "Resolved", "Progress"].map((h, i) => (
+                      <th className={`${i === 0 || i === 4 ? "text-left" : "text-right"} text-[12px] font-medium text-[#6B6B6B] py-2.5 px-3`} key={h}>{h}</th>
                     ))}
                   </tr>
                 </thead>
@@ -312,17 +309,17 @@ export function ProjectAnalyticsPage() {
                   {analytics.per_document.map((doc) => {
                     const pct = doc.total_changes > 0 ? Math.round((doc.resolved / doc.total_changes) * 100) : 0;
                     return (
-                      <tr className="border-b border-[#F5F5F5]" key={doc.document_id} style={{ transition: "background 200ms" }} onMouseEnter={e => e.currentTarget.style.background = "#FAFAFA"} onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
-                        <td className="text-[12px] text-[#1E2026] py-2.5 px-3 font-medium">{doc.title}</td>
-                        <td className="text-[12px] text-[#474D57] py-2.5 px-3 tabular-nums">{doc.compare_runs}</td>
-                        <td className="text-[12px] text-[#474D57] py-2.5 px-3 tabular-nums">{doc.total_changes}</td>
-                        <td className="text-[12px] text-[#474D57] py-2.5 px-3 tabular-nums">{doc.resolved}</td>
+                      <tr className="border-b border-[#F0F0F0]" key={doc.document_id} style={{ transition: "background 200ms" }} onMouseEnter={e => e.currentTarget.style.background = "#F8F8F8"} onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
+                        <td className="text-[14px] text-[#0A0A0A] py-2.5 px-3 font-medium">{doc.title}</td>
+                        <td className="text-[14px] text-[#0A0A0A] py-2.5 px-3 tabular-nums text-right">{doc.compare_runs}</td>
+                        <td className="text-[14px] text-[#0A0A0A] py-2.5 px-3 tabular-nums text-right">{doc.total_changes}</td>
+                        <td className="text-[14px] text-[#0A0A0A] py-2.5 px-3 tabular-nums text-right">{doc.resolved}</td>
                         <td className="py-2.5 px-3">
                           <div className="flex items-center gap-2">
-                            <div className="flex-1 h-1.5 bg-[#F5F5F5] overflow-hidden" style={{ borderRadius: "999px" }}>
-                              <div className="h-full bg-[#F0B90B]" style={{ width: `${pct}%`, borderRadius: "999px", transition: "width 300ms ease" }} />
+                            <div className="flex-1 h-1.5 bg-[#EEEEEE] overflow-hidden" style={{ borderRadius: "999px" }}>
+                              <div className="h-full bg-[#1D5FBF]" style={{ width: `${pct}%`, borderRadius: "999px", transition: "width 300ms ease" }} />
                             </div>
-                            <span className="text-[11px] font-semibold text-[#848E9C] tabular-nums w-8 text-right">{pct}%</span>
+                            <span className="text-[12px] font-semibold text-[#6B6B6B] tabular-nums w-8 text-right">{pct}%</span>
                           </div>
                         </td>
                       </tr>

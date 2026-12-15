@@ -28,11 +28,7 @@ const STREAM_STATUS_LABELS = {
   starting: "Preparing", grounding: "Searching contract\u2026", answering: "Answering",
   sources_pending: "Verifying references\u2026", cancelling: "Stopping", cancelled: "Stopped", error: "Failed"
 };
-const STREAM_STATUS_ICONS = {
-  starting: "⏳", grounding: "🔍", answering: "✍️", sources_pending: "📎", cancelling: "⏹", cancelled: "⏹", error: "❌"
-};
 function getStreamStatusLabel(s) { return STREAM_STATUS_LABELS[s] ?? "Answering"; }
-function getStreamStatusIcon(s) { return STREAM_STATUS_ICONS[s] ?? "✍️"; }
 function isAbortError(e) { return e?.name === "AbortError" || e?.message === "Aborted"; }
 function isStreamingEnabled() { return import.meta.env.VITE_CONTRACT_CHAT_STREAMING_ENABLED !== "false"; }
 function partialKey(userId, cId, sId) {
@@ -143,18 +139,18 @@ function providerBadgeLabel(message) {
   const displayBase = rawBase.startsWith("local") ? "local" : rawBase;
 
   if (rawBase === "local-compare") {
-    return `📄 ${displayBase} · compare fallback`;
+    return `${displayBase} · compare fallback`;
   }
   if (hasCompareEvidence) {
-    return `🔄 ${displayBase} · compare changes`;
+    return `${displayBase} · compare changes`;
   }
   if (provider === "session-memory") {
-    return `💬 ${displayBase} · conversation`;
+    return `${displayBase} · conversation`;
   }
   if (provider === "contract-metadata") {
-    return `📋 ${displayBase} · contract info`;
+    return `${displayBase} · contract info`;
   }
-  return `📄 ${displayBase} · current draft`;
+  return `${displayBase} · current draft`;
 }
 function citationScopeLabel(c) { return c.source_label === "source" ? "Source" : c.source_label === "target" ? "Target" : ""; }
 function citationTitle(c) {
@@ -169,17 +165,17 @@ function citationSurface(c) {
 function citationContent(c) { return c.content || c.snippet || ""; }
 
 const PROMPT_EXAMPLES = [
-  { icon: "⚖️", text: "What is the liability cap?" },
-  { icon: "🔚", text: "Which clauses mention termination?" },
-  { icon: "💰", text: "What are the payment terms?" },
-  { icon: "🛡️", text: "Summarize indemnification obligations" },
+  { text: "What is the liability cap?" },
+  { text: "Which clauses mention termination?" },
+  { text: "What are the payment terms?" },
+  { text: "Summarize indemnification obligations" },
 ];
 
 const COMPARE_PROMPT_EXAMPLES = [
-  { icon: "🔄", text: "What changed in the liability cap?" },
-  { icon: "➕", text: "Which obligations were added or removed?" },
-  { icon: "✨", text: "Summarize the key negotiation changes" },
-  { icon: "🚨", text: "Which changes should legal review first?" },
+  { text: "What changed in the liability cap?" },
+  { text: "Which obligations were added or removed?" },
+  { text: "Summarize the key negotiation changes" },
+  { text: "Which changes should legal review first?" },
 ];
 
 export function ContractChatPage() {
@@ -552,11 +548,11 @@ export function ContractChatPage() {
   const citationEvidence = useMemo(() => displayed.flatMap(m => m.role === "assistant" && Array.isArray(m.citations) ? m.citations.map(c => ({ ...c, key: `${m.id}-${c.compare_run_id ?? ""}-${c.change_item_id ?? ""}-${c.source_label ?? ""}-${c.block_id}-${c.block_key ?? ""}`, answer_id: m.id })) : []), [displayed]);
   const selectedCitation = citationEvidence.find(c => c.key === selectedCitationKey) ?? citationEvidence[0] ?? null;
 
-  const streamStatusColor = { starting: "#848E9C", grounding: "#0EA5E9", answering: "#F0B90B", sources_pending: "#8B5CF6", cancelled: "#848E9C", error: "#F6465D" };
-  const curCol = streamStatusColor[streamingAnswer?.status] ?? "#F0B90B";
+  const streamStatusColor = { starting: "#6B6B6B", grounding: "#3D3D3D", answering: "#0A0A0A", sources_pending: "#E6E6E6", cancelled: "#6B6B6B", error: "#C4242A" };
+  const curCol = streamStatusColor[streamingAnswer?.status] ?? "#0A0A0A";
 
   return (
-    <div style={{ display: "flex", overflow: "hidden", width: "100%", height: "calc(100vh - 64px)", background: "#F5F5F5", color: "#1E2026", fontFamily: "Inter,sans-serif", position: "relative" }}>
+    <div className="ws-root ws-panes" style={{ display: "flex", overflow: "hidden", width: "100%", height: "calc(100vh - 52px)", background: "#F8F8F8", color: "#0A0A0A", fontFamily: "inherit", position: "relative" }}>
 
       {/* ── Styles ─────────────────────────────────────────────── */}
       <style>{`
@@ -567,63 +563,63 @@ export function ContractChatPage() {
         @keyframes ccPulse { 0%,100%{opacity:1}50%{opacity:.5} }
         .cc-fade { animation:ccFade 200ms ease-out both; }
         .cc-slide { animation:ccSlide 200ms ease-out both; }
-        .cc-card { background:#fff; border:1px solid #E6E8EA; border-radius:10px; }
-        .cc-user-bubble { background:#FFF8E6; color:#1E2026; border:1px solid #F0B90B44; border-radius:18px 18px 4px 18px; padding:10px 16px; font-size:14px; line-height:1.65; max-width:520px; word-break:break-word; font-weight:500; }
-        .cc-ai-bubble { background:#fff; border:1px solid #E6E8EA; border-radius:4px 18px 18px 18px; padding:14px 18px; font-size:14px; line-height:1.75; max-width:640px; word-break:break-word; box-shadow:0 1px 4px rgba(0,0,0,.06); }
-        .cc-citation-chip { display:inline-flex; align-items:center; gap:3px; padding:1px 7px; border-radius:5px; border:1px solid #E6E8EA; background:#F4F5F7; font-size:11px; font-weight:700; color:#474D57; cursor:pointer; transition:all 120ms; margin:2px; }
-        .cc-citation-chip:hover { border-color:#F0B90B88; background:#FFFDF0; color:#B07D0A; }
-        .cc-citation-chip.active { border-color:#F0B90B; background:#FFF8E6; color:#B07D0A; }
-        .cc-evidence-card { border:1px solid #E6E8EA; border-radius:8px; padding:12px; cursor:pointer; transition:all 150ms; background:#fff; }
-        .cc-evidence-card:hover { border-color:#F0B90B88; background:#FFFDF0; }
-        .cc-evidence-card.selected { border-color:#F0B90B; background:#FFF8E6; box-shadow:0 0 0 3px rgba(240,185,11,0.12); }
-        .cc-session-btn { display:flex; align-items:flex-start; gap:8px; padding:8px 10px; border-radius:7px; border:none; background:transparent; cursor:pointer; transition:all 120ms; width:100%; text-align:left; }
-        .cc-session-btn:hover { background:#F4F5F7; }
-        .cc-session-btn.active { background:#FFF8E6; }
-        .cc-prompt-pill { display:inline-flex; align-items:center; gap:5px; padding:7px 14px; border-radius:20px; border:1px solid #E6E8EA; background:#fff; font-size:12px; color:#474D57; cursor:pointer; transition:all 150ms; }
-        .cc-prompt-pill:hover { border-color:#F0B90B88; background:#FFFDF0; color:#B07D0A; transform:translateY(-1px); }
-        .cc-input-box { display:flex; align-items:center; gap:8px; border-radius:14px; border:1px solid #E6E8EA; background:#fff; padding:8px 10px 8px 14px; transition:border-color 150ms; box-shadow:0 2px 8px rgba(0,0,0,.06); }
-        .cc-input-box:focus-within { border-color:#F0B90B; box-shadow:0 0 0 3px rgba(240,185,11,0.12); }
-        .cc-textarea { flex:1; resize:none; border:none; background:transparent; font-size:14px; color:#1E2026; line-height:1.5; outline:none; max-height:128px; font-family:Inter,sans-serif; padding:0; margin:0; display:block; }
-        .cc-textarea::placeholder { color:#C0C6CF; }
-        .cc-send-btn { width:36px; height:36px; border-radius:10px; border:none; background:#F0B90B; color:#1E2026; cursor:pointer; display:flex; align-items:center; justify-content:center; transition:all 150ms; flex-shrink:0; }
-        .cc-send-btn:hover:not(:disabled) { background:#FFD000; transform:scale(1.05); }
+        .cc-card { background:#fff; border:1px solid #E6E6E6; border-radius:10px; }
+        .cc-user-bubble { background:#EEEEEE; color:#0A0A0A; border:1px solid #E6E6E6; border-radius:18px 18px 4px 18px; padding:10px 16px; font-size:14px; line-height:1.65; max-width:520px; word-break:break-word; font-weight:500; }
+        .cc-ai-bubble { background:#fff; border:1px solid #E6E6E6; border-radius:4px 18px 18px 18px; padding:14px 18px; font-size:14px; line-height:1.75; max-width:640px; word-break:break-word; }
+        .cc-citation-chip { display:inline-flex; align-items:center; gap:3px; padding:1px 7px; border-radius:5px; border:1px solid #E6E6E6; background:#F8F8F8; font-size: 13px; font-weight: 600; color:#3D3D3D; cursor:pointer; transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease; margin:2px; }
+        .cc-citation-chip:hover { border-color:#3D3D3D; background:#F8F8F8; color:#3D3D3D; }
+        .cc-citation-chip.active { border-color:#0A0A0A; background:#EEEEEE; color:#3D3D3D; }
+        .cc-evidence-card { border:1px solid #E6E6E6; border-radius:8px; padding:12px; cursor:pointer; transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease; background:#fff; }
+        .cc-evidence-card:hover { border-color:#3D3D3D; background:#F8F8F8; }
+        .cc-evidence-card.selected { border-color:#0A0A0A; background:#EEEEEE; }
+        .cc-session-btn { display:flex; align-items:flex-start; gap:8px; padding:8px 10px; border-radius:7px; border:none; background:transparent; cursor:pointer; transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease; width:100%; text-align:left; }
+        .cc-session-btn:hover { background:#F8F8F8; }
+        .cc-session-btn.active { background:#EEEEEE; }
+        .cc-prompt-pill { display:inline-flex; align-items:center; gap:5px; padding:7px 14px; border-radius:20px; border:1px solid #E6E6E6; background:#fff; font-size: 13px; color:#3D3D3D; cursor:pointer; transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease; }
+        .cc-prompt-pill:hover { border-color:#3D3D3D; background:#F8F8F8; color:#3D3D3D; transform:translateY(-1px); }
+        .cc-input-box { display:flex; align-items:center; gap:8px; border-radius:14px; border:1px solid #E6E6E6; background:#fff; padding:8px 10px 8px 14px; transition:border-color 150ms; }
+        .cc-input-box:focus-within { border-color:#0A0A0A; }
+        .cc-textarea { flex:1; resize:none; border:none; background:transparent; font-size:14px; color:#0A0A0A; line-height:1.5; outline:none; max-height:128px; font-family:Inter,sans-serif; padding:0; margin:0; display:block; }
+        .cc-textarea::placeholder { color:#6B6B6B; }
+        .cc-send-btn { width:36px; height:36px; border-radius:10px; border:none; background:#141414; color:#FFFFFF; cursor:pointer; display:flex; align-items:center; justify-content:center; transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease; flex-shrink:0; }
+        .cc-send-btn:hover:not(:disabled) { background:#2E2E2E; transform:scale(1.05); }
         .cc-send-btn:disabled { opacity:.4; cursor:not-allowed; }
-        .cc-stream-pill { display:inline-flex; align-items:center; gap:5px; padding:3px 10px; border-radius:20px; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; }
-        .cc-cursor { display:inline-block; width:2px; height:15px; background:#F0B90B; border-radius:1px; margin-left:2px; vertical-align:middle; animation:ccBlink 0.9s step-end infinite; }
+        .cc-stream-pill { display:inline-flex; align-items:center; gap:5px; padding:3px 10px; border-radius:20px; font-size: 13px; font-weight: 600; letter-spacing: 0; }
+        .cc-cursor { display:inline-block; width:2px; height:15px; background:#141414; border-radius:1px; margin-left:2px; vertical-align:middle; animation:ccBlink 0.9s step-end infinite; }
       `}</style>
 
       {/* ── LEFT SESSION PANEL ───────────────────────────────────── */}
-      <aside aria-label="Chat sessions" style={{ width: "256px", flexShrink: 0, display: "flex", flexDirection: "column", borderRight: "1px solid #E6E8EA", background: "#fff", overflow: "hidden" }}>
+      <aside aria-label="Chat sessions" className="ws-pane" style={{ width: "256px", flexShrink: 0, display: "flex", flexDirection: "column", borderRight: "1px solid #E6E6E6", background: "#fff", overflow: "hidden" }}>
 
         {/* Header */}
-        <div style={{ flexShrink: 0, padding: "12px 14px", borderBottom: "1px solid #E6E8EA", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <div style={{ flexShrink: 0, padding: "12px 16px", borderBottom: "1px solid #E6E6E6", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "7px" }}>
-            <MessageSquare size={13} style={{ color: "#848E9C" }} />
-            <span style={{ fontSize: "11px", fontWeight: 700, color: "#1E2026" }}>Sessions</span>
-            <span style={{ fontSize: "10px", fontWeight: 700, padding: "1px 6px", borderRadius: "20px", background: "#F4F5F7", color: "#848E9C" }}>{sessions.length}</span>
+            <MessageSquare size={13} style={{ color: "#6B6B6B" }} />
+            <span style={{ fontSize: "13px", fontWeight: 600, color: "#0A0A0A" }}>Sessions</span>
+            <span style={{ fontSize: "13px", fontWeight: 600, padding: "1px 6px", borderRadius: "20px", background: "#F8F8F8", color: "#6B6B6B" }}>{sessions.length}</span>
           </div>
           {canReview && (
             <button type="button" aria-label="New session" disabled={isSending || !activeDraftId} onClick={handleNewSession}
-              style={{ width: "26px", height: "26px", borderRadius: "6px", border: "1px solid #E6E8EA", background: "#F4F5F7", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", transition: "all 120ms" }}>
-              <Plus size={13} style={{ color: "#474D57" }} />
+              style={{ width: "26px", height: "26px", borderRadius: "6px", border: "1px solid #E6E6E6", background: "#F8F8F8", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", transition: "background-color 150ms ease, border-color 150ms ease, color 150ms ease" }}>
+              <Plus size={13} style={{ color: "#3D3D3D" }} />
             </button>
           )}
         </div>
 
         {/* Scope selector */}
-        <div style={{ flexShrink: 0, padding: "10px 12px", borderBottom: "1px solid #E6E8EA" }}>
-          <div style={{ fontSize: "9px", fontWeight: 700, color: "#848E9C", textTransform: "uppercase", letterSpacing: ".07em", marginBottom: "5px", display: "flex", alignItems: "center", gap: "4px" }}>
+        <div style={{ flexShrink: 0, padding: "10px 16px", borderBottom: "1px solid #E6E6E6" }}>
+          <div style={{ fontSize: "13px", fontWeight: 600, color: "#6B6B6B", textTransform: "", marginBottom: "5px", display: "flex", alignItems: "center", gap: "4px" }}>
             <BookOpen size={9} /> Question Scope
           </div>
           <div role="group" aria-label="Question scope" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px", marginBottom: "8px" }}>
             <button type="button" aria-pressed={selectedScope === "draft"} disabled={isSending || hasStream}
               onClick={() => handleScopeChange("draft")}
-              style={{ padding: "5px 6px", borderRadius: "7px", border: selectedScope === "draft" ? "1px solid #F0B90B" : "1px solid #E6E8EA", background: selectedScope === "draft" ? "#FFF8E6" : "#F4F5F7", color: "#1E2026", fontSize: "11px", fontWeight: 700, cursor: "pointer" }}>
+              style={{ padding: "5px 6px", borderRadius: "7px", border: selectedScope === "draft" ? "1px solid #0A0A0A" : "1px solid #E6E6E6", background: selectedScope === "draft" ? "#EEEEEE" : "#F8F8F8", color: "#0A0A0A", fontSize: "13px", fontWeight: 600, cursor: "pointer" }}>
               Current Draft
             </button>
             <button type="button" aria-pressed={selectedScope === "compare"} disabled={isSending || hasStream || selectableCompareRuns.length === 0}
               onClick={() => handleScopeChange("compare")}
-              style={{ padding: "5px 6px", borderRadius: "7px", border: selectedScope === "compare" ? "1px solid #F0B90B" : "1px solid #E6E8EA", background: selectedScope === "compare" ? "#FFF8E6" : "#F4F5F7", color: selectableCompareRuns.length ? "#1E2026" : "#848E9C", fontSize: "11px", fontWeight: 700, cursor: selectableCompareRuns.length ? "pointer" : "not-allowed" }}>
+              style={{ padding: "5px 6px", borderRadius: "7px", border: selectedScope === "compare" ? "1px solid #0A0A0A" : "1px solid #E6E6E6", background: selectedScope === "compare" ? "#EEEEEE" : "#F8F8F8", color: selectableCompareRuns.length ? "#0A0A0A" : "#6B6B6B", fontSize: "13px", fontWeight: 600, cursor: selectableCompareRuns.length ? "pointer" : "not-allowed" }}>
               Compare Changes
             </button>
           </div>
@@ -634,7 +630,7 @@ export function ContractChatPage() {
                 disabled={isSending || hasStream || selectableCompareRuns.length === 0}
                 value={selectedCompareRunId}
                 onChange={e => { setSelectedCompareRunId(e.target.value); resetConversationSelection(); }}
-                style={{ width: "100%", padding: "5px 22px 5px 8px", borderRadius: "7px", border: "1px solid #E6E8EA", background: "#F4F5F7", color: "#1E2026", fontSize: "12px", fontWeight: 600, outline: "none", appearance: "none", cursor: "pointer" }}>
+                style={{ width: "100%", padding: "5px 22px 5px 8px", borderRadius: "7px", border: "1px solid #E6E6E6", background: "#F8F8F8", color: "#0A0A0A", fontSize: "13px", fontWeight: 600, outline: "none", appearance: "none", cursor: "pointer" }}>
                 <option value="">Choose compare run</option>
                 {selectableCompareRuns.map(r => <option key={r.id} value={String(r.id)}>{compareRunLabels.get(String(r.id)) ?? compareRunLabel(r)}</option>)}
               </select>
@@ -644,15 +640,15 @@ export function ContractChatPage() {
                 disabled={isSending || hasStream}
                 value={selectedDraftId}
                 onChange={e => { setSelectedDraftId(e.target.value); resetConversationSelection(); }}
-                style={{ width: "100%", padding: "5px 22px 5px 8px", borderRadius: "7px", border: "1px solid #E6E8EA", background: "#F4F5F7", color: "#1E2026", fontSize: "12px", fontWeight: 600, outline: "none", appearance: "none", cursor: "pointer" }}>
+                style={{ width: "100%", padding: "5px 22px 5px 8px", borderRadius: "7px", border: "1px solid #E6E6E6", background: "#F8F8F8", color: "#0A0A0A", fontSize: "13px", fontWeight: 600, outline: "none", appearance: "none", cursor: "pointer" }}>
                 <option value="">Choose draft</option>
                 {parsedDrafts.map(d => <option key={d.id} value={String(d.id)}>{d.draft_label || d.version_label}</option>)}
               </select>
             )}
-            <ChevronDown size={11} style={{ position: "absolute", right: "7px", top: "50%", transform: "translateY(-50%)", color: "#848E9C", pointerEvents: "none" }} />
+            <ChevronDown size={11} style={{ position: "absolute", right: "7px", top: "50%", transform: "translateY(-50%)", color: "#6B6B6B", pointerEvents: "none" }} />
           </div>
           {selectedScope === "compare" && (
-            <p style={{ margin: "6px 0 0", fontSize: "10px", lineHeight: 1.4, color: selectedCompareRunUnavailableMessage ? "#C47A00" : "#848E9C" }}>
+            <p style={{ margin: "6px 0 0", fontSize: "13px", lineHeight: 1.4, color: selectedCompareRunUnavailableMessage ? "#3D3D3D" : "#6B6B6B" }}>
               {selectedCompareRunIsStale
                 ? "This historical compare used an older parse snapshot. Run Compare again before asking new questions."
                 : selectedCompareRunIsSuperseded
@@ -666,7 +662,7 @@ export function ContractChatPage() {
         <div style={{ flex: 1, overflowY: "auto", padding: "8px" }}>
           {isLoading ? (
             <div style={{ display: "flex", justifyContent: "center", padding: "20px" }}>
-              <div style={{ width: "16px", height: "16px", borderRadius: "50%", border: "2px solid #E6E8EA", borderTopColor: "#F0B90B", animation: "ccSpin .8s linear infinite" }} />
+              <div style={{ width: "16px", height: "16px", borderRadius: "50%", border: "2px solid #E6E6E6", borderTopColor: "#0A0A0A", animation: "ccSpin .8s linear infinite" }} />
             </div>
           ) : sessions.length ? sessions.map(s => {
             const isActive = String(s.id) === selectedSessionId;
@@ -674,14 +670,14 @@ export function ContractChatPage() {
               <button key={s.id} type="button" className={`cc-session-btn${isActive ? " active" : ""}`}
                 disabled={isSending || hasStream}
                 onClick={() => void handleSelectSession(s.id)}>
-                <div style={{ width: "28px", height: "28px", borderRadius: "7px", background: isActive ? "#F0B90B22" : "#F4F5F7", border: `1px solid ${isActive ? "#F0B90B44" : "#E6E8EA"}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                  <MessageSquare size={13} style={{ color: isActive ? "#B07D0A" : "#848E9C" }} />
+                <div style={{ width: "28px", height: "28px", borderRadius: "7px", background: isActive ? "#EEEEEE" : "#F8F8F8", border: `1px solid ${isActive ? "#E6E6E6" : "#E6E6E6"}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                  <MessageSquare size={13} style={{ color: isActive ? "#3D3D3D" : "#6B6B6B" }} />
                 </div>
                 <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ fontSize: "12px", fontWeight: 700, color: "#1E2026", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.title || `Session ${s.id}`}</div>
-                  <div style={{ fontSize: "10px", color: "#848E9C", marginTop: "1px" }}>
+                  <div style={{ fontSize: "13px", fontWeight: 600, color: "#0A0A0A", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.title || `Session ${s.id}`}</div>
+                  <div style={{ fontSize: "13px", color: "#6B6B6B", marginTop: "1px" }}>
                     {streamingAnswer?.session_id === s.id ? (
-                      <span style={{ color: "#F0B90B", fontWeight: 700 }}>{streamingAnswer.status_label}</span>
+                      <span style={{ color: "#0A0A0A", fontWeight: 600 }}>{streamingAnswer.status_label}</span>
                     ) : "Ready"}
                   </div>
                 </div>
@@ -689,60 +685,51 @@ export function ContractChatPage() {
             );
           }) : (
             <div style={{ padding: "20px 12px", textAlign: "center" }}>
-              <MessageSquare size={24} style={{ color: "#E6E8EA", margin: "0 auto 8px" }} />
-              <p style={{ fontSize: "11px", color: "#C0C6CF" }}>No prior sessions.<br />Your first message creates a thread.</p>
+              <MessageSquare size={24} style={{ color: "#6B6B6B", margin: "0 auto 8px" }} />
+              <p style={{ fontSize: "13px", color: "#6B6B6B" }}>No prior sessions.<br />Your first message creates a thread.</p>
             </div>
           )}
         </div>
 
         {/* Session memory note */}
-        <div style={{ flexShrink: 0, borderTop: "1px solid #E6E8EA", padding: "10px 12px" }}>
+        <div style={{ flexShrink: 0, borderTop: "1px solid #E6E6E6", padding: "10px 16px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "5px", marginBottom: "4px" }}>
-            <History size={11} style={{ color: "#848E9C" }} />
-            <span style={{ fontSize: "10px", fontWeight: 700, color: "#848E9C", textTransform: "uppercase", letterSpacing: ".06em" }}>Session memory</span>
+            <History size={11} style={{ color: "#6B6B6B" }} />
+            <span style={{ fontSize: "13px", fontWeight: 600, color: "#6B6B6B", textTransform: "", }}>Session memory</span>
           </div>
-          <p style={{ fontSize: "10px", color: "#C0C6CF", lineHeight: 1.6 }}>Follow-up questions use session context. Grounded answers still cite source evidence.</p>
+          <p style={{ fontSize: "13px", color: "#6B6B6B", lineHeight: 1.6 }}>Follow-up questions use session context. Grounded answers still cite source evidence.</p>
         </div>
       </aside>
 
       {/* ── MAIN CHAT ────────────────────────────────────────────── */}
-      <main aria-label="Contract conversation" style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", minWidth: 0 }}>
+      <main aria-label="Contract conversation" className="ws-pane ws-pane-main" style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", minWidth: 0 }}>
 
         {/* Top bar */}
-        <div style={{ flexShrink: 0, height: "52px", borderBottom: "1px solid #E6E8EA", background: "#fff", display: "flex", alignItems: "center", padding: "0 20px", gap: "10px", zIndex: 10 }}>
+        <div style={{ flexShrink: 0, height: "52px", borderBottom: "1px solid #E6E6E6", background: "#fff", display: "flex", alignItems: "center", padding: "0 20px", gap: "10px", zIndex: 10 }}>
           <Link to={contractPath}
             aria-label="Back to contract"
-            style={{ display: "flex", alignItems: "center", gap: "5px", padding: "5px 12px", borderRadius: "7px", border: "1px solid #E6E8EA", background: "#fff", color: "#474D57", fontSize: "12px", fontWeight: 700, textDecoration: "none", transition: "all 150ms", flexShrink: 0 }}
-            onMouseEnter={e => e.currentTarget.style.background = "#F4F5F7"}
+            style={{ display: "flex", alignItems: "center", gap: "5px", padding: "5px 12px", borderRadius: "7px", border: "1px solid #E6E6E6", background: "#fff", color: "#3D3D3D", fontSize: "13px", fontWeight: 600, textDecoration: "none", transition: "background-color 150ms ease, border-color 150ms ease, color 150ms ease", flexShrink: 0 }}
+            onMouseEnter={e => e.currentTarget.style.background = "#F8F8F8"}
             onMouseLeave={e => e.currentTarget.style.background = "#fff"}>
             <ArrowLeft size={13} /> Contract
           </Link>
 
-          <div style={{ width: "1px", height: "20px", background: "#E6E8EA", flexShrink: 0 }} />
+          <div style={{ width: "1px", height: "20px", background: "#F3F3F3", flexShrink: 0 }} />
 
           {/* Title */}
           <div style={{ flex: 1, display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
-            <Bot size={14} style={{ color: "#F0B90B", flexShrink: 0 }} />
-            <h1 aria-label="Contract Chat" style={{ fontSize: "14px", fontWeight: 700, color: "#1E2026", margin: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            <Bot size={14} style={{ color: "#0A0A0A", flexShrink: 0 }} />
+            <h1 aria-label="Contract Chat" style={{ fontSize: "16px", fontWeight: 600, color: "#0A0A0A", margin: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
               {contract?.title ?? "Contract Q&A"}
             </h1>
             {activeDraftId && (
-              <span style={{ fontSize: "9px", fontWeight: 700, padding: "2px 7px", borderRadius: "4px", background: "#E8F7FD", color: "#1EAEDB", border: "1px solid #1EAEDB44", flexShrink: 1, maxWidth: "260px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              <span style={{ fontSize: "13px", fontWeight: 600, padding: "2px 7px", borderRadius: "4px", background: "#EEEEEE", color: "#3D3D3D", border: "1px solid #E6E6E6", flexShrink: 1, maxWidth: "260px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 {selectedScope === "compare" ? `Compare: ${activeScopeLabel}` : activeScopeLabel}
               </span>
             )}
           </div>
 
-          {/* Capability badges */}
-          <div style={{ display: "flex", gap: "5px", flexShrink: 0 }}>
-            {[["⚡", "Smart Search", "#FFF8E6", "#B07D0A"], ["🧠", "Memory", "#E8F7FD", "#1EAEDB"], ["📌", "Citations", "#EBF9F4", "#16714E"]].map(([ic, lbl, bg, col]) => (
-              <span key={lbl} style={{ fontSize: "9px", fontWeight: 700, padding: "2px 7px", borderRadius: "4px", background: bg, color: col, border: `1px solid ${col}33` }}>{ic} {lbl}</span>
-            ))}
-          </div>
-
-          <div style={{ width: "1px", height: "20px", background: "#E6E8EA", flexShrink: 0 }} />
-
-          <div style={{ fontSize: "12px", color: "#848E9C", flexShrink: 0 }}>{user?.display_name ?? user?.email ?? "Reviewer"}</div>
+          <div style={{ fontSize: "13px", color: "#6B6B6B", flexShrink: 0 }}>{user?.display_name ?? user?.email ?? "Reviewer"}</div>
         </div>
 
         {/* Error */}
@@ -754,19 +741,19 @@ export function ContractChatPage() {
             /* Empty State */
             <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "24px", textAlign: "center", minHeight: "400px" }}>
               <div style={{ position: "relative" }}>
-                <div style={{ width: "64px", height: "64px", borderRadius: "18px", background: "#FFF8E6", border: "2px solid #F0B90B44", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                  <Bot size={28} style={{ color: "#F0B90B" }} />
+                <div style={{ width: "64px", height: "64px", borderRadius: "18px", background: "#EEEEEE", border: "2px solid #E6E6E6", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                  <Bot size={28} style={{ color: "#0A0A0A" }} />
                 </div>
-                <div style={{ position: "absolute", bottom: "-4px", right: "-4px", width: "20px", height: "20px", borderRadius: "50%", background: "#2EBD85", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <div style={{ position: "absolute", bottom: "-4px", right: "-4px", width: "20px", height: "20px", borderRadius: "50%", background: "#2E7D32", display: "flex", alignItems: "center", justifyContent: "center" }}>
                   <Sparkles size={10} style={{ color: "#fff" }} />
                 </div>
               </div>
               <div>
-                <p style={{ fontSize: "11px", fontWeight: 700, color: "#848E9C", textTransform: "uppercase", letterSpacing: ".1em", marginBottom: "8px" }}>Ready for grounded Q&A</p>
-                <h2 style={{ fontSize: "26px", fontWeight: 800, color: "#1E2026", margin: "0 0 10px", letterSpacing: "-.02em" }}>
+                <p style={{ fontSize: "13px", fontWeight: 600, color: "#6B6B6B", textTransform: "", marginBottom: "8px" }}>Ready for grounded Q&A</p>
+                <h2 style={{ fontSize: "26px", fontWeight: 600, color: "#0A0A0A", margin: "0 0 10px", letterSpacing: "-.02em" }}>
                   {selectedScope === "compare" ? "Ask about the comparison" : "Ask about this contract"}
                 </h2>
-                <p style={{ fontSize: "13px", color: "#848E9C", maxWidth: "400px", lineHeight: 1.7 }}>
+                <p style={{ fontSize: "14px", color: "#6B6B6B", maxWidth: "400px", lineHeight: 1.7 }}>
                   {selectedScope === "compare"
                     ? "Ask questions about what changed between two versions of your contract."
                     : "AI searches through your contract to find verified answers with source references."}
@@ -776,7 +763,7 @@ export function ContractChatPage() {
                 <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: "8px", maxWidth: "600px" }}>
                   {promptExamples.map(ex => (
                     <button key={ex.text} type="button" className="cc-prompt-pill" onClick={() => setQuery(ex.text)}>
-                      <span>{ex.icon}</span> {ex.text}
+                      {ex.text}
                     </button>
                   ))}
                 </div>
@@ -790,27 +777,27 @@ export function ContractChatPage() {
                 <div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "2px", paddingLeft: isAI ? "4px" : "0", paddingRight: isAI ? "0" : "4px" }}>
                   {isAI ? (
                     <>
-                      <div style={{ width: "22px", height: "22px", borderRadius: "6px", background: "linear-gradient(135deg,#FFF8E6,#FFFBE8)", border: "1px solid #F0B90B44", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                        <Bot size={12} style={{ color: "#F0B90B" }} />
+                      <div style={{ width: "22px", height: "22px", borderRadius: "6px", background: "#EEEEEE", border: "1px solid #E6E6E6", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                        <Bot size={12} style={{ color: "#0A0A0A" }} />
                       </div>
-                      <span style={{ fontSize: "10px", fontWeight: 700, color: "#848E9C" }}>AI Assistant</span>
+                      <span style={{ fontSize: "13px", fontWeight: 600, color: "#6B6B6B" }}>AI Assistant</span>
                       {/* Stream status pill */}
                       {msg.status_label && (
                         <span className="cc-stream-pill" style={{ background: `${curCol}18`, color: curCol, border: `1px solid ${curCol}44` }}>
-                          {getStreamStatusIcon(msg.status)} {msg.status_label}
+                          {msg.status_label}
                           {msg.streaming && <span style={{ animation: "ccPulse 1s ease infinite" }}>…</span>}
                         </span>
                       )}
                       {!msg.streaming && msg.provider_used && (
-                        <span style={{ fontSize: "9px", fontWeight: 600, padding: "1px 5px", borderRadius: "3px", background: "#F4F5F7", color: "#848E9C", border: "1px solid #E6E8EA" }}>
+                        <span style={{ fontSize: "13px", fontWeight: 600, padding: "1px 5px", borderRadius: "3px", background: "#F8F8F8", color: "#6B6B6B", border: "1px solid #E6E6E6" }}>
                           {providerBadgeLabel(msg)}
                         </span>
                       )}
                     </>
                   ) : (
                     <>
-                      <span style={{ fontSize: "10px", fontWeight: 700, color: "#848E9C" }}>You</span>
-                      <UserCircle size={14} style={{ color: "#848E9C" }} />
+                      <span style={{ fontSize: "13px", fontWeight: 600, color: "#6B6B6B" }}>You</span>
+                      <UserCircle size={14} style={{ color: "#6B6B6B" }} />
                     </>
                   )}
                 </div>
@@ -824,8 +811,8 @@ export function ContractChatPage() {
                     </p>
                     {/* Citation chips */}
                     {Array.isArray(msg.citations) && msg.citations.length > 0 && (
-                      <div style={{ marginTop: "10px", borderTop: "1px solid #F4F5F7", paddingTop: "10px", display: "flex", flexWrap: "wrap", gap: "4px" }}>
-                        <span style={{ fontSize: "9px", fontWeight: 700, color: "#C0C6CF", textTransform: "uppercase", letterSpacing: ".06em", marginRight: "4px", alignSelf: "center" }}>Sources</span>
+                      <div style={{ marginTop: "10px", borderTop: "1px solid #F0F0F0", paddingTop: "10px", display: "flex", flexWrap: "wrap", gap: "4px" }}>
+                        <span style={{ fontSize: "13px", fontWeight: 600, color: "#6B6B6B", textTransform: "", marginRight: "4px", alignSelf: "center" }}>Sources</span>
                         {msg.citations.map((c, ci) => {
                           const k = `${msg.id}-${c.compare_run_id ?? ""}-${c.change_item_id ?? ""}-${c.source_label ?? ""}-${c.block_id}-${c.block_key ?? ""}`;
                           return (
@@ -840,12 +827,12 @@ export function ContractChatPage() {
                     {/* Retry */}
                     {(msg.stopped || msg.failed) && (
                       <div style={{ marginTop: "8px", display: "flex", gap: "6px" }}>
-                        <span data-testid={msg.failed ? "bubble-failed-badge" : "bubble-stopped-badge"} style={{ fontSize: "10px", padding: "2px 7px", borderRadius: "4px", background: msg.failed ? "#FFF1F0" : "#F4F5F7", color: msg.failed ? "#C03050" : "#848E9C", fontWeight: 700 }}>
+                        <span data-testid={msg.failed ? "bubble-failed-badge" : "bubble-stopped-badge"} style={{ fontSize: "13px", padding: "2px 7px", borderRadius: "4px", background: msg.failed ? "#FFEDEA" : "#F8F8F8", color: msg.failed ? "#C4242A" : "#6B6B6B", fontWeight: 600 }}>
                           {msg.failed ? "Failed" : "Stopped"}
                         </span>
                         {canReview && msg === retryable && (
                           <button type="button" disabled={isSending}
-                            style={{ display: "flex", alignItems: "center", gap: "4px", fontSize: "11px", fontWeight: 700, color: "#1EAEDB", background: "none", border: "none", cursor: "pointer", padding: "0" }}
+                            style={{ display: "flex", alignItems: "center", gap: "4px", fontSize: "13px", fontWeight: 600, color: "#3D3D3D", background: "none", border: "none", cursor: "pointer", padding: "0" }}
                             onClick={() => void handleRetry(msg)}>
                             <RotateCcw size={11} /> Retry answer
                           </button>
@@ -863,7 +850,7 @@ export function ContractChatPage() {
         </div>
 
         {/* Input area */}
-        <div style={{ flexShrink: 0, padding: "12px 32px 16px", borderTop: "1px solid #E6E8EA", background: "#fff" }}>
+        <div style={{ flexShrink: 0, padding: "12px 32px 16px", borderTop: "1px solid #E6E6E6", background: "#fff" }}>
           {/* Centered constraint wrapper */}
           <div style={{ maxWidth: "760px", margin: "0 auto" }}>
             {canReview ? (
@@ -884,13 +871,13 @@ export function ContractChatPage() {
                       disabled={(!hasStream && (isSending || !activeDraftId)) || (hasStream && isStopping)}
                       title={hasStream ? "Stop generating" : "Send"}
                       onClick={hasStream ? (e) => { e.preventDefault(); void handleStop(); } : undefined}
-                      style={{ background: hasStream ? "#E8A900" : undefined }}>
+                      style={{ background: hasStream ? "#2E2E2E" : undefined }}>
                       {hasStream
                         ? (isStopping
-                          ? <div style={{ width: "13px", height: "13px", borderRadius: "50%", border: "2px solid rgba(30,32,38,.25)", borderTopColor: "#1E2026", animation: "ccSpin .8s linear infinite" }} />
-                          : <Square size={14} fill="#1E2026" strokeWidth={0} />)
+                          ? <div style={{ width: "13px", height: "13px", borderRadius: "50%", border: "2px solid rgba(30,32,38,.25)", borderTopColor: "#0A0A0A", animation: "ccSpin .8s linear infinite" }} />
+                          : <Square size={14} fill="#FFFFFF" strokeWidth={0} />)
                         : (isSending
-                          ? <div style={{ width: "14px", height: "14px", borderRadius: "50%", border: "2px solid rgba(30,32,38,.3)", borderTopColor: "#1E2026", animation: "ccSpin .8s linear infinite" }} />
+                          ? <div style={{ width: "14px", height: "14px", borderRadius: "50%", border: "2px solid rgba(30,32,38,.3)", borderTopColor: "#0A0A0A", animation: "ccSpin .8s linear infinite" }} />
                           : <Send size={15} />)}
                     </button>
                   </div>
@@ -899,19 +886,19 @@ export function ContractChatPage() {
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "10px", marginTop: "6px" }}>
                   {retryable && !hasStream && (
                     <button type="button" aria-label="Regenerate answer" disabled={isSending} onClick={() => void handleRetry(retryable)}
-                      style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "10px", fontWeight: 700, color: "#848E9C", background: "none", border: "none", cursor: "pointer", padding: 0, transition: "color 150ms" }}
-                      onMouseEnter={e => e.currentTarget.style.color = "#1E2026"}
-                      onMouseLeave={e => e.currentTarget.style.color = "#848E9C"}>
+                      style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "13px", fontWeight: 600, color: "#6B6B6B", background: "none", border: "none", cursor: "pointer", padding: 0, transition: "color 150ms" }}
+                      onMouseEnter={e => e.currentTarget.style.color = "#0A0A0A"}
+                      onMouseLeave={e => e.currentTarget.style.color = "#6B6B6B"}>
                       <RotateCcw size={10} /> Regenerate
                     </button>
                   )}
-                  <p style={{ fontSize: "10px", color: "#C0C6CF", margin: 0 }}>AI responses may contain inaccuracies. Verify critical terms against cited source evidence.</p>
+                  <p style={{ fontSize: "13px", color: "#6B6B6B", margin: 0 }}>AI responses may contain inaccuracies. Verify critical terms against cited source evidence.</p>
                 </div>
               </>
             ) : (
               <p
                 role="note"
-                style={{ margin: 0, padding: "10px 14px", borderRadius: "10px", background: "#F5F5F5", border: "1px solid #E6E8EA", fontSize: "13px", color: "#474D57" }}
+                style={{ margin: 0, padding: "10px 14px", borderRadius: "10px", background: "#F8F8F8", border: "1px solid #E6E6E6", fontSize: "14px", color: "#3D3D3D" }}
               >
                 You have <strong>{projectRole || "viewer"}</strong> access to this project. Only reviewers, editors, admins, and owners can
                 start chat sessions or ask questions.
@@ -922,14 +909,14 @@ export function ContractChatPage() {
       </main>
 
       {/* ── RIGHT EVIDENCE PANEL ─────────────────────────────────── */}
-      <aside aria-label="Source evidence" style={{ width: "300px", flexShrink: 0, display: "flex", flexDirection: "column", borderLeft: "1px solid #E6E8EA", background: "#fff", overflow: "hidden" }}>
-        <div style={{ flexShrink: 0, padding: "10px 14px", borderBottom: "1px solid #E6E8EA", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+      <aside aria-label="Source evidence" className="ws-pane" style={{ width: "300px", flexShrink: 0, display: "flex", flexDirection: "column", borderLeft: "1px solid #E6E6E6", background: "#fff", overflow: "hidden" }}>
+        <div style={{ flexShrink: 0, padding: "10px 16px", borderBottom: "1px solid #E6E6E6", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-            <ScrollText size={13} style={{ color: "#848E9C" }} />
-            <h2 style={{ fontSize: "11px", fontWeight: 700, color: "#1E2026", margin: 0 }}>Source Evidence</h2>
+            <ScrollText size={13} style={{ color: "#6B6B6B" }} />
+            <h2 style={{ fontSize: "13px", fontWeight: 600, color: "#0A0A0A", margin: 0 }}>Source Evidence</h2>
           </div>
           {citationEvidence.length > 0 && (
-            <span style={{ fontSize: "10px", fontWeight: 700, padding: "1px 7px", borderRadius: "20px", background: "#F4F5F7", color: "#848E9C" }}>{citationEvidence.length}</span>
+            <span style={{ fontSize: "13px", fontWeight: 600, padding: "1px 7px", borderRadius: "20px", background: "#F8F8F8", color: "#6B6B6B" }}>{citationEvidence.length}</span>
           )}
         </div>
 
@@ -943,14 +930,14 @@ export function ContractChatPage() {
                     aria-label={`Inspect citation ${citationTitle(c)}`}
                     onClick={() => setSelectedCitationKey(c.key)}>
                     <div style={{ display: "flex", alignItems: "flex-start", gap: "8px", marginBottom: "6px" }}>
-                      <span style={{ flexShrink: 0, width: "20px", height: "20px", borderRadius: "5px", background: isSel ? "#F0B90B" : "#1E2026", color: isSel ? "#1E2026" : "#fff", fontSize: "9px", fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>{i + 1}</span>
+                      <span style={{ flexShrink: 0, width: "20px", height: "20px", borderRadius: "5px", background: isSel ? "#141414" : "#EEEEEE", color: isSel ? "#FFFFFF" : "#0A0A0A", fontSize: "13px", fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center" }}>{i + 1}</span>
                       <div style={{ minWidth: 0 }}>
-                        <div style={{ fontSize: "11px", fontWeight: 700, color: "#1E2026", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{citationTitle(c)}</div>
-                        <div style={{ fontSize: "10px", color: "#848E9C" }}>{citationSurface(c)}</div>
+                        <div style={{ fontSize: "13px", fontWeight: 600, color: "#0A0A0A", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{citationTitle(c)}</div>
+                        <div style={{ fontSize: "13px", color: "#6B6B6B" }}>{citationSurface(c)}</div>
                       </div>
                     </div>
-                    <div style={{ fontFamily: "JetBrains Mono,monospace", fontSize: "10px", lineHeight: 1.7, color: "#474D57", background: "#F4F5F7", borderRadius: "6px", padding: "8px", whiteSpace: "pre-wrap", wordBreak: "break-word", maxHeight: "80px", overflowY: "auto" }}>
-                      {citationContent(c) || <span style={{ color: "#C0C6CF" }}>No content preview.</span>}
+                    <div style={{ fontFamily: "inherit", fontSize: "13px", lineHeight: 1.7, color: "#3D3D3D", background: "#F8F8F8", borderRadius: "6px", padding: "8px", whiteSpace: "pre-wrap", wordBreak: "break-word", maxHeight: "80px", overflowY: "auto" }}>
+                      {citationContent(c) || <span style={{ color: "#6B6B6B" }}>No content preview.</span>}
                     </div>
                   </button>
                 );
@@ -958,29 +945,29 @@ export function ContractChatPage() {
             </div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "10px", height: "100%", minHeight: "200px", textAlign: "center", padding: "20px" }}>
-              <div style={{ width: "40px", height: "40px", borderRadius: "10px", background: "#F4F5F7", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                <ShieldCheck size={20} style={{ color: "#C0C6CF" }} />
+              <div style={{ width: "40px", height: "40px", borderRadius: "10px", background: "#F8F8F8", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <ShieldCheck size={20} style={{ color: "#6B6B6B" }} />
               </div>
               <div>
-                <p style={{ fontSize: "11px", fontWeight: 700, color: "#1E2026", marginBottom: "4px" }}>Evidence Policy</p>
-                <p style={{ fontSize: "10px", color: "#C0C6CF", lineHeight: 1.6 }}>Every answer includes references to the original contract text. Conversation-based answers don't need document references.</p>
+                <p style={{ fontSize: "13px", fontWeight: 600, color: "#0A0A0A", marginBottom: "4px" }}>Evidence Policy</p>
+                <p style={{ fontSize: "13px", color: "#6B6B6B", lineHeight: 1.6 }}>Every answer includes references to the original contract text. Conversation-based answers don't need document references.</p>
               </div>
             </div>
           )}
         </div>
 
         {/* Contract footer */}
-        <div style={{ flexShrink: 0, borderTop: "1px solid #E6E8EA", padding: "10px 14px" }}>
-          <div style={{ fontSize: "11px", fontWeight: 700, color: "#1E2026", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginBottom: "2px" }}>
+        <div style={{ flexShrink: 0, borderTop: "1px solid #E6E6E6", padding: "10px 16px" }}>
+          <div style={{ fontSize: "13px", fontWeight: 600, color: "#0A0A0A", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginBottom: "2px" }}>
             {contract?.title ?? "Loading…"}
           </div>
-          <div style={{ fontSize: "10px", color: "#848E9C", marginBottom: "8px" }}>
+          <div style={{ fontSize: "13px", color: "#6B6B6B", marginBottom: "8px" }}>
             {selectedScope === "compare" && selectedCompareRun
               ? `${selectedCompareRunLabel} / compare truth`
               : selectedDraft ? `${selectedDraft.version_label} / ${formatDateTime(selectedDraft.uploaded_at)}` : "Choose a parsed draft to begin."}
           </div>
           <Link to={contractPath}
-            style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "11px", fontWeight: 700, color: "#1EAEDB", textDecoration: "none" }}>
+            style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "13px", fontWeight: 600, color: "#3D3D3D", textDecoration: "none" }}>
             <FileText size={11} /> Open contract workspace
           </Link>
         </div>

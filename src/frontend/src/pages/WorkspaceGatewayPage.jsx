@@ -203,8 +203,8 @@ export function WorkspaceGatewayPage({ section = "contracts" }) {
   if (isResolving) {
     return (
       <main className="max-w-[1200px] mx-auto px-8 py-16 flex flex-col items-center gap-4">
-        <Loader2 size={32} className="text-[#F0B90B] animate-spin" />
-        <p className="text-[14px] font-semibold text-[#848E9C]">
+        <Loader2 size={32} className="text-[#0A0A0A] animate-spin" />
+        <p className="text-[14px] font-semibold text-[#6B6B6B]">
           Opening {config.title} workspace…
         </p>
       </main>
@@ -220,48 +220,44 @@ export function WorkspaceGatewayPage({ section = "contracts" }) {
     >
       <div
         {...parseRequiredModalA11y.dialogProps}
-        className="w-full max-w-[440px] bg-white border border-[#E6E8EA] overflow-hidden"
+        className="w-full max-w-[440px] bg-white border border-[#E6E6E6] overflow-hidden"
         style={{ borderRadius: "14px", boxShadow: "rgba(0,0,0,0.18) 0px 10px 36px", animation: "gwModalIn 0.2s ease-out" }}
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-6 pt-6 pb-4 border-b border-[#E6E8EA] bg-[#FFFBF0] flex items-start gap-4">
-          <div
-            className="w-10 h-10 shrink-0 flex items-center justify-center font-bold text-[20px]"
-            style={{ borderRadius: "8px", background: "rgba(240,185,11,0.15)" }}
-          >⚡</div>
+        <div className="px-6 pt-6 pb-4 border-b border-[#E6E6E6] bg-[#F8F8F8] flex items-start gap-4">
           <div>
-            <h2 id={parseRequiredModalA11y.titleId} className="text-[16px] font-bold text-[#1E2026] leading-snug">
+            <h2 id={parseRequiredModalA11y.titleId} className="text-[16px] font-semibold text-[#0A0A0A] leading-snug">
               {resolveInfo.needed === 1
                 ? "1 more parsed draft needed"
                 : `${resolveInfo.needed} more parsed drafts needed`}
             </h2>
-            <p className="text-[12px] font-medium text-[#848E9C] mt-0.5">
+            <p className="text-[12px] font-medium text-[#6B6B6B] mt-0.5">
               {config.title} requires 2 parsed drafts
             </p>
           </div>
         </div>
         {/* Body */}
         <div className="px-6 py-5">
-          <p className="text-[13px] font-medium text-[#474D57] mb-4" style={{ lineHeight: "1.6" }}>
-            <strong className="text-[#1E2026]">{config.title}</strong> needs{" "}
-            <strong className="text-[#1E2026]">2 parsed drafts</strong>{" "}
+          <p className="text-[14px] font-medium text-[#3D3D3D] mb-4" style={{ lineHeight: "1.6" }}>
+            <strong className="text-[#0A0A0A]">{config.title}</strong> needs{" "}
+            <strong className="text-[#0A0A0A]">2 parsed drafts</strong>{" "}
             (source + target version). Your contract{" "}
-            <em className="text-[#F0B90B] not-italic font-semibold">{resolveInfo.contractTitle}</em>{" "}
+            <em className="text-[#0A0A0A] not-italic font-semibold">{resolveInfo.contractTitle}</em>{" "}
             currently has{" "}
-            <strong className="text-[#1E2026]">{resolveInfo.parsedCount}</strong>{" "}
+            <strong className="text-[#0A0A0A]">{resolveInfo.parsedCount}</strong>{" "}
             {resolveInfo.parsedCount === 1 ? "parsed draft" : "parsed drafts"}.
             Upload {resolveInfo.needed === 1 ? "1 more DOCX" : `${resolveInfo.needed} more DOCX files`} and run the parser first.
           </p>
 
           <div className="flex items-center gap-2 mb-5">
             <span
-              className="px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-[#B38900] border border-[rgba(240,185,11,0.4)] bg-[rgba(240,185,11,0.08)]"
+              className="px-2.5 py-1 text-[12px] font-semibold text-[#3D3D3D] border border-[#E6E6E6] bg-[#EEEEEE]"
               style={{ borderRadius: "6px" }}
             >
               {resolveInfo.parsedCount}/2 parsed
             </span>
-            <span className="text-[12px] text-[#848E9C]">
+            <span className="text-[12px] text-[#6B6B6B]">
               — need {resolveInfo.needed} more
             </span>
           </div>
@@ -269,8 +265,8 @@ export function WorkspaceGatewayPage({ section = "contracts" }) {
           <div className="flex items-center gap-2">
             <Link
               to={`/contracts/${encodeId(resolveInfo.contractId)}`}
-              className="flex-1 flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#F0B90B] text-[#1E2026] font-semibold text-[13px] no-underline"
-              style={{ borderRadius: "8px", boxShadow: "rgb(153,153,153) 0px 2px 10px -3px", transition: "opacity 200ms ease" }}
+              className="flex-1 flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#141414] text-white font-semibold text-[14px] no-underline"
+              style={{ borderRadius: "8px", boxShadow: "none", transition: "opacity 200ms ease" }}
               onMouseEnter={e => { e.currentTarget.style.opacity = "0.85"; }}
               onMouseLeave={e => { e.currentTarget.style.opacity = "1"; }}
             >
@@ -279,10 +275,10 @@ export function WorkspaceGatewayPage({ section = "contracts" }) {
             <button
               type="button"
               onClick={() => setResolveInfo(null)}
-              className="px-4 py-2.5 bg-white border border-[#E6E8EA] text-[#848E9C] font-semibold text-[13px] cursor-pointer"
-              style={{ borderRadius: "8px", transition: "all 200ms ease" }}
-              onMouseEnter={e => { e.currentTarget.style.borderColor = "#1E2026"; e.currentTarget.style.color = "#1E2026"; }}
-              onMouseLeave={e => { e.currentTarget.style.borderColor = "#E6E8EA"; e.currentTarget.style.color = "#848E9C"; }}
+              className="px-4 py-2.5 bg-white border border-[#E6E6E6] text-[#6B6B6B] font-semibold text-[14px] cursor-pointer"
+              style={{ borderRadius: "8px", transition: "background-color 150ms ease, border-color 150ms ease, color 150ms ease" }}
+              onMouseEnter={e => { e.currentTarget.style.borderColor = "#0A0A0A"; e.currentTarget.style.color = "#0A0A0A"; }}
+              onMouseLeave={e => { e.currentTarget.style.borderColor = "#E6E6E6"; e.currentTarget.style.color = "#6B6B6B"; }}
             >
               Dismiss
             </button>
@@ -299,28 +295,28 @@ export function WorkspaceGatewayPage({ section = "contracts" }) {
       <main className="max-w-[1200px] mx-auto px-8 py-8">
 
         <div className="mb-8">
-          <p className="text-[12px] font-semibold text-[#848E9C] uppercase tracking-wider mb-1">{config.eyebrow}</p>
-          <h1 className="text-[28px] font-medium text-[#1E2026] mb-1" style={{ lineHeight: "1.00" }}>{config.title}</h1>
-          <p className="text-[14px] font-medium text-[#848E9C] mt-2" style={{ lineHeight: "1.43" }}>{config.intro}</p>
+          <p className="text-[12px] font-semibold text-[#6B6B6B] mb-1">{config.eyebrow}</p>
+          <h1 className="text-[28px] font-medium text-[#0A0A0A] mb-1" style={{ lineHeight: "1.00" }}>{config.title}</h1>
+          <p className="text-[14px] font-medium text-[#6B6B6B] mt-2" style={{ lineHeight: "1.43" }}>{config.intro}</p>
         </div>
 
         {resolveError && (
           <div
             role="alert"
-            className="mb-6 px-5 py-4 bg-[#FFF1F0] border border-[#F6465D]/30 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
+            className="mb-6 px-5 py-4 bg-[#FFEDEA] border border-[#C4242A]/30 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
             style={{ borderRadius: "10px" }}
           >
             <div className="flex items-start gap-3">
-              <AlertTriangle size={18} className="text-[#F6465D] shrink-0 mt-0.5" aria-hidden="true" />
-              <p className="text-[13px] font-semibold text-[#C03050]" style={{ lineHeight: "1.5" }}>
+              <AlertTriangle size={18} className="text-[#C4242A] shrink-0 mt-0.5" aria-hidden="true" />
+              <p className="text-[14px] font-semibold text-[#C4242A]" style={{ lineHeight: "1.5" }}>
                 {resolveError}
               </p>
             </div>
             <button
               type="button"
               onClick={() => setRetryNonce((current) => current + 1)}
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-white border border-[#F6465D]/40 text-[#C03050] font-semibold text-[13px] cursor-pointer shrink-0 hover:bg-[#FFF8F8]"
-              style={{ borderRadius: "8px", transition: "all 150ms ease" }}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-white border border-[#C4242A]/40 text-[#C4242A] font-semibold text-[14px] cursor-pointer shrink-0 hover:bg-[#FFEDEA]"
+              style={{ borderRadius: "8px", transition: "background-color 150ms ease, border-color 150ms ease, color 150ms ease" }}
             >
               <RefreshCw size={14} aria-hidden="true" />
               Retry
@@ -330,11 +326,11 @@ export function WorkspaceGatewayPage({ section = "contracts" }) {
 
         {/* Entry point card — Binance spec: 12px radius, 5% shadow */}
         <div
-          className="bg-white border border-[#E6E8EA] overflow-hidden"
-          style={{ borderRadius: "12px", boxShadow: "rgba(32, 32, 37, 0.05) 0px 3px 5px 0px" }}
+          className="bg-white border border-[#E6E6E6] overflow-hidden"
+          style={{ borderRadius: "12px", boxShadow: "none" }}
         >
-          <div className="px-6 py-5 border-b border-[#E6E8EA]">
-            <h2 className="text-[16px] font-semibold text-[#1E2026]">{config.title} Entry Point</h2>
+          <div className="px-6 py-5 border-b border-[#E6E6E6]">
+            <h2 className="text-[16px] font-semibold text-[#0A0A0A]">{config.title} Entry Point</h2>
           </div>
 
           <div className="p-6">
@@ -342,20 +338,20 @@ export function WorkspaceGatewayPage({ section = "contracts" }) {
               {/* Left content */}
               <div className="flex items-start gap-4">
                 <div
-                  className="w-12 h-12 shrink-0 flex items-center justify-center text-[#F0B90B]"
-                  style={{ borderRadius: "10px", background: "rgba(240, 185, 11, 0.1)" }}
+                  className="w-12 h-12 shrink-0 flex items-center justify-center text-[#0A0A0A]"
+                  style={{ borderRadius: "10px", background: "#EEEEEE" }}
                 >
                   <Icon aria-hidden="true" size={24} />
                 </div>
                 <div>
-                  <p className="text-[14px] font-medium text-[#474D57] max-w-2xl" style={{ lineHeight: "1.57" }}>
+                  <p className="text-[14px] font-medium text-[#3D3D3D] max-w-2xl" style={{ lineHeight: "1.57" }}>
                     {config.summary}
                   </p>
                   <div className="mt-4 flex flex-wrap gap-2">
                     {config.steps.map((step, index) => (
                       <span
                         key={step}
-                        className="text-[12px] font-semibold text-[#1E2026] px-3 py-1.5 bg-[#F5F5F5] border border-[#E6E8EA]"
+                        className="text-[12px] font-semibold text-[#0A0A0A] px-3 py-1.5 bg-[#F8F8F8] border border-[#E6E6E6]"
                         style={{ borderRadius: "50px" }}
                       >
                         {index + 1}. {step}
@@ -368,11 +364,11 @@ export function WorkspaceGatewayPage({ section = "contracts" }) {
               {/* CTA — pill button per spec */}
               <Link
                 to="/dashboard"
-                className="inline-flex items-center gap-2 bg-[#F0B90B] text-[#1E2026] px-6 py-2.5 font-semibold text-[14px] no-underline shrink-0 whitespace-nowrap"
+                className="inline-flex items-center gap-2 bg-[#141414] text-white px-6 py-2.5 font-semibold text-[14px] no-underline shrink-0 whitespace-nowrap"
                 style={{
-                  borderRadius: "50px",
-                  boxShadow: "rgb(153, 153, 153) 0px 2px 10px -3px",
-                  transition: "all 200ms ease"
+                  borderRadius: "6px",
+                  boxShadow: "none",
+                  transition: "background-color 150ms ease, border-color 150ms ease, color 150ms ease"
                 }}
                 onMouseEnter={e => { e.currentTarget.style.opacity = "0.85"; }}
                 onMouseLeave={e => { e.currentTarget.style.opacity = "1"; }}
@@ -389,19 +385,19 @@ export function WorkspaceGatewayPage({ section = "contracts" }) {
           {config.steps.map((step, index) => (
             <div
               key={step}
-              className="bg-white border border-[#E6E8EA] p-5"
-              style={{ borderRadius: "12px", boxShadow: "rgba(32, 32, 37, 0.05) 0px 3px 5px 0px" }}
+              className="bg-white border border-[#E6E6E6] p-5"
+              style={{ borderRadius: "12px", boxShadow: "none" }}
             >
               <div className="flex items-center gap-3 mb-3">
                 <div
-                  className="w-8 h-8 flex items-center justify-center text-[#F0B90B] font-bold text-[14px]"
-                  style={{ borderRadius: "50%", background: "rgba(240, 185, 11, 0.1)" }}
+                  className="w-8 h-8 flex items-center justify-center text-[#0A0A0A] font-semibold text-[14px]"
+                  style={{ borderRadius: "50%", background: "#EEEEEE" }}
                 >
                   {index + 1}
                 </div>
-                <h3 className="text-[14px] font-semibold text-[#1E2026]">{step}</h3>
+                <h3 className="text-[14px] font-semibold text-[#0A0A0A]">{step}</h3>
               </div>
-              <p className="text-[13px] font-medium text-[#848E9C]" style={{ lineHeight: "1.46" }}>
+              <p className="text-[14px] font-medium text-[#6B6B6B]" style={{ lineHeight: "1.46" }}>
                 {index === 0 && "Start by navigating to your project workspace."}
                 {index === 1 && "Select the specific resource you need to work with."}
                 {index === 2 && `Launch the ${config.title.toLowerCase()} workflow.`}
@@ -412,12 +408,12 @@ export function WorkspaceGatewayPage({ section = "contracts" }) {
 
         {/* Helpful hint */}
         <div
-          className="mt-6 p-4 bg-[#F5F5F5] border border-[#E6E8EA] flex items-start gap-3"
+          className="mt-6 p-4 bg-[#F8F8F8] border border-[#E6E6E6] flex items-start gap-3"
           style={{ borderRadius: "8px" }}
         >
-          <Sparkles size={16} className="text-[#F0B90B] shrink-0 mt-0.5" />
-          <p className="text-[13px] font-medium text-[#474D57]" style={{ lineHeight: "1.46" }}>
-            <span className="font-semibold text-[#1E2026]">Tip:</span> All {config.title.toLowerCase()} workflows begin from a project. Use the <strong>Projects</strong> link in the navbar to get started.
+          <Sparkles size={16} className="text-[#0A0A0A] shrink-0 mt-0.5" />
+          <p className="text-[14px] font-medium text-[#3D3D3D]" style={{ lineHeight: "1.46" }}>
+            <span className="font-semibold text-[#0A0A0A]">Tip:</span> All {config.title.toLowerCase()} workflows begin from a project. Use the <strong>Projects</strong> link in the navbar to get started.
           </p>
         </div>
       </main>
