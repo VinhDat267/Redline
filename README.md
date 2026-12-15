@@ -1,3 +1,5 @@
+<img src="src/frontend/public/brand/redline-tile.svg" alt="" width="56" height="56">
+
 # Redline
 
 **AI-assisted contract review: compare drafts at the clause level, review every change, and ask grounded questions with cited sources.**
@@ -9,6 +11,10 @@
 ![PostgreSQL + pgvector](https://img.shields.io/badge/PostgreSQL%2017-pgvector-4169E1)
 
 **Live app:** [www.redlineai.me](https://www.redlineai.me)
+
+![Redline's compare view. The old clause is on the left, with deleted words struck through in red; the new clause is on the right, with inserted words underlined in blue. The change queue is on the left and the AI review panel on the right.](docs/assets/readme/compare-view.png)
+
+*Two drafts of a services agreement, compared clause by clause. In this change the deadline for notifying the customer of a security incident moves from 72 hours to ten business days. The contract is sample data.*
 
 Redline is a full-stack web application for reviewing revisions of commercial
 contracts. You upload two drafts of a contract, and Redline:
@@ -24,6 +30,12 @@ made.
 
 Redline is a personal project. I designed, built, and run it myself, from the
 parser and diff engine to the React client and the production deployment.
+
+## See it in action
+
+[![A 10-second clip from the Redline film: the red pass rewrites clause 7.2, the change "twelve (12)" to "six (6)" months fills the frame, the change queue opens, and an AI draft note flags the lower liability cap.](docs/assets/readme/redline-film-preview.gif)](https://www.redlineai.me/film/redline.mp4)
+
+[Watch the full 36-second film](https://www.redlineai.me/film/redline.mp4) (sound on). Music: "Slow Dive" by Alejandro Magaña, [Mixkit free licence](https://mixkit.co/license/#musicFree).
 
 ## Contents
 
