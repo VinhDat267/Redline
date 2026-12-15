@@ -42,7 +42,7 @@ with `heroku config -a "$HEROKU_APP"`; do not paste secret values into tickets o
 | `REDLINE_TRUSTED_PROXY_HOPS` | `1` | Heroku's router appends the client IP to `X-Forwarded-For`. With `0`, every request appears to come from the router, so per-IP rate limits are shared by all users. |
 | `REDLINE_AUTH_COOKIE_SAMESITE` | `lax` or `none` | See [Cookies across domains](#cookies-across-domains). |
 | `REDLINE_RAG_EMBEDDING_DIMENSIONS` | Unset or `3072` | Must match the `halfvec(3072)` column. |
-| `REDLINE_DATABASE_URL` | `DATABASE_URL` with the scheme changed to `postgresql+psycopg://` | The app reads only `REDLINE_DATABASE_URL`. Heroku updates `DATABASE_URL` when it rotates Postgres credentials (for example during maintenance), but not this copy. After a rotation, update the copy or the app loses its database. |
+| `REDLINE_DATABASE_URL` | Unset (uses Heroku's `DATABASE_URL`) | When `REDLINE_DATABASE_URL` is unset, the app reads Heroku's `DATABASE_URL` and normalises `postgres://` or `postgresql://` to `postgresql+psycopg://`, so a credential rotation is picked up on the next dyno restart. Set `REDLINE_DATABASE_URL` only to point at a database that is not the attached Heroku Postgres add-on. |
 
 ### Cookies across domains
 
@@ -55,6 +55,35 @@ site (same registrable domain).
   different sites: set `REDLINE_AUTH_COOKIE_SAMESITE=none` and
   `REDLINE_AUTH_COOKIE_SECURE=true`, or sign-in will appear to succeed and then every
   request will be unauthenticated.
+
+### Moving an existing app off the copied URL
+
+If an existing Heroku app still has a manually copied `REDLINE_DATABASE_URL`, remove it
+in this order without printing either URL:
+
+1. Deploy this code first (follow [Deploy steps](#deploy-steps)) and verify the new
+   release is healthy.
+2. Confirm that `DATABASE_URL` and `REDLINE_DATABASE_URL` point at the same host, port,
+   and database name (never print either value or paste it into tickets or chat):
+
+   ```bash
+   DATABASE_URL="$(heroku config:get DATABASE_URL -a "$HEROKU_APP")" \
+   REDLINE_DATABASE_URL="$(heroku config:get REDLINE_DATABASE_URL -a "$HEROKU_APP")" \
+     python -c 'import os, urllib.parse as u; a, b = (u.urlparse(os.environ[k]) for k in ("DATABASE_URL", "REDLINE_DATABASE_URL")); print("same target:", (a.hostname, a.port or 5432, a.path) == (b.hostname, b.port or 5432, b.path))'
+   ```
+
+   Only continue if this prints `same target: True`.
+3. Remove the copied variable (this restarts the dynos):
+
+   ```bash
+   heroku config:unset REDLINE_DATABASE_URL -a "$HEROKU_APP"
+   ```
+
+4. Verify the database readiness check returns `200`:
+
+   ```bash
+   curl -i -s "$API_URL/ready"
+   ```
 
 ## Deploy steps
 

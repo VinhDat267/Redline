@@ -6,7 +6,7 @@ from typing import Annotated
 from urllib.parse import urlparse
 
 from pydantic import field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict, NoDecode
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
 from app.core.vector_config import EMBEDDING_DIMENSIONS
@@ -124,7 +124,30 @@ class Settings(BaseSettings):
         env_file=BACKEND_ENV_FILE,
         env_prefix="REDLINE_",
         extra="ignore",
+        hide_input_in_errors=True,
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def apply_database_url_fallback(cls, data: object) -> object:
+        if not isinstance(data, dict) or "database_url" in data:
+            return data
+        fallback_value = os.environ.get("DATABASE_URL")
+        if fallback_value is None:
+            return data
+        if not fallback_value.strip():
+            raise ValueError("DATABASE_URL must not be blank")
+        return {
+            **data,
+            "database_url": _normalize_database_url(fallback_value, source_name="DATABASE_URL"),
+        }
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def normalize_database_url(cls, value: object) -> str | object:
+        if isinstance(value, str):
+            return _normalize_database_url(value, source_name="REDLINE_DATABASE_URL")
+        return value
 
     @field_validator("cors_origins", mode="before")
     @classmethod
@@ -251,6 +274,11 @@ class Settings(BaseSettings):
                     "may be lost on dyno restart."
                 )
 
+            if self.database_url == DEFAULT_DATABASE_URL:
+                raise ValueError(
+                    "DATABASE_URL or REDLINE_DATABASE_URL must be set outside local development"
+                )
+
         if auth_cookie_samesite not in {"lax", "strict", "none"}:
             raise ValueError("REDLINE_AUTH_COOKIE_SAMESITE must be one of: lax, strict, none")
         if auth_cookie_samesite == "none" and not self.auth_cookie_secure_enabled:
@@ -273,6 +301,16 @@ class Settings(BaseSettings):
         if self.demo_seed_enabled is not None:
             return self.demo_seed_enabled
         return self.environment in LOCAL_ENVIRONMENTS
+
+
+def _normalize_database_url(value: str, *, source_name: str = "REDLINE_DATABASE_URL") -> str:
+    normalized = value.strip()
+    if not normalized:
+        raise ValueError(f"{source_name} must not be blank")
+    scheme, separator, remainder = normalized.partition("://")
+    if separator and scheme.lower() in {"postgres", "postgresql"}:
+        return f"postgresql+psycopg://{remainder}"
+    return normalized
 
 
 def _normalize_cors_origin(origin: str) -> str:
