@@ -12,6 +12,7 @@ from app.schemas.project_member import (
     ProjectMemberRead,
     ProjectMemberUpdate,
 )
+from app.services import activity_logs as activity_log_service
 from app.services import analytics as analytics_service
 from app.services import auth as auth_service
 from app.services import project_access as project_access_service
@@ -32,6 +33,11 @@ def _project_read_data(project: Project, document_count: int = 0, current_user_r
 
 def _current_user_role(database: Session, project_id: int, user_id: int) -> str | None:
     return project_access_service.get_project_roles_for_user(database, user_id, [project_id]).get(project_id)
+
+
+def _activity_member_label(display_name: str | None) -> str:
+    cleaned = (display_name or "").strip()
+    return cleaned if cleaned and "@" not in cleaned else "a member"
 
 
 @router.get("/projects")
@@ -147,6 +153,36 @@ def create_project_member(
 ):
     project_access_service.ensure_project_admin_or_403(database, project_id, current_user.id)
     result = project_service.create_project_member(database, project_id, payload, current_user.id)
+    response_data = ProjectMemberCreateResultRead.model_validate(result).model_dump(mode="json")
+    if result.get("result_type") == "member_added":
+        member = result.get("member")
+        member_name = _activity_member_label(getattr(member, "user_display_name", None))
+        member_role = project_access_service.normalize_project_role(
+            getattr(member, "role", None) or payload.role
+        )
+        activity_log_service.record(
+            database,
+            project_id=project_id,
+            user_id=current_user.id,
+            action="added",
+            entity_type="member",
+            entity_id=getattr(member, "id", None),
+            description=f"Added {member_name} as {member_role}",
+        )
+    else:
+        invitation = result.get("invitation")
+        invitation_role = project_access_service.normalize_project_role(
+            getattr(invitation, "role", None) or payload.role
+        )
+        activity_log_service.record(
+            database,
+            project_id=project_id,
+            user_id=current_user.id,
+            action="created",
+            entity_type="invitation",
+            entity_id=getattr(invitation, "id", None),
+            description=f"Invited a new member as {invitation_role}",
+        )
     event_type = EVENT_MEMBER_ADDED if result.get("result_type") == "member_added" else EVENT_INVITATION_CREATED
     get_event_broker().publish(ProjectEvent(
         event_type=event_type,
@@ -155,7 +191,7 @@ def create_project_member(
         actor_user_id=current_user.id,
         actor_display_name=current_user.display_name,
     ))
-    return {"data": ProjectMemberCreateResultRead.model_validate(result).model_dump(mode="json")}
+    return {"data": response_data}
 
 
 @router.patch("/projects/{project_id}/members/{member_id}")
@@ -169,20 +205,34 @@ def update_project_member(
     project_access_service.ensure_project_admin_or_403(database, project_id, current_user.id)
     actor_membership = project_access_service.get_project_membership_or_404(database, project_id, current_user.id)
     member = project_service.get_project_member_or_404(database, project_id, member_id)
+    previous_role = project_access_service.normalize_project_role(member.role)
     member = project_service.update_project_member(
         database,
         member,
         payload,
         actor_role=actor_membership.role,
     )
+    new_role = project_access_service.normalize_project_role(member.role)
+    member_name = _activity_member_label(member.user_display_name)
+    response_data = ProjectMemberRead.model_validate(member).model_dump(mode="json")
+    if new_role != previous_role:
+        activity_log_service.record(
+            database,
+            project_id=project_id,
+            user_id=current_user.id,
+            action="role_changed",
+            entity_type="member",
+            entity_id=member_id,
+            description=f"Changed {member_name} role from {previous_role} to {new_role}",
+        )
     get_event_broker().publish(ProjectEvent(
         event_type=EVENT_MEMBER_ADDED,
         project_id=project_id,
-        data={"member_id": member_id, "role": member.role, "updated": True},
+        data={"member_id": member_id, "role": response_data["role"], "updated": True},
         actor_user_id=current_user.id,
         actor_display_name=current_user.display_name,
     ))
-    return {"data": ProjectMemberRead.model_validate(member).model_dump(mode="json")}
+    return {"data": response_data}
 
 
 @router.delete("/projects/{project_id}/members/{member_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -197,11 +247,22 @@ def delete_project_member(
     member = project_service.get_project_member_or_404(database, project_id, member_id)
     member_user_id = member.user_id
     member_email = getattr(member, "user_email", None)  # capture before delete detaches
+    member_name = _activity_member_label(member.user_display_name)
+    member_role = project_access_service.normalize_project_role(member.role)
     project_service.delete_project_member(
         database,
         member,
         actor_display_name=current_user.display_name,
         actor_role=actor_membership.role,
+    )
+    activity_log_service.record(
+        database,
+        project_id=project_id,
+        user_id=current_user.id,
+        action="removed",
+        entity_type="member",
+        entity_id=member_id,
+        description=f"Removed {member_name} ({member_role}) from the project",
     )
     broker = get_event_broker()
     broker.publish(ProjectEvent(
@@ -245,13 +306,22 @@ def regenerate_project_invitation_link(
         project_id,
         invitation_id,
     )
+    invitation_role = project_access_service.normalize_project_role(invitation.role)
     raw_token = project_invitation_service.rotate_project_invitation_token(database, invitation)
-    return {
-        "data": ProjectInvitationLinkRead(
-            invitation=ProjectInvitationRead.model_validate(invitation),
-            invite_token=raw_token,
-        ).model_dump(mode="json")
-    }
+    response_data = ProjectInvitationLinkRead(
+        invitation=ProjectInvitationRead.model_validate(invitation),
+        invite_token=raw_token,
+    ).model_dump(mode="json")
+    activity_log_service.record(
+        database,
+        project_id=project_id,
+        user_id=current_user.id,
+        action="link_rotated",
+        entity_type="invitation",
+        entity_id=invitation_id,
+        description=f"Rotated invitation link for a {invitation_role} invitation",
+    )
+    return {"data": response_data}
 
 
 @router.delete("/projects/{project_id}/invitations/{invitation_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -268,7 +338,17 @@ def delete_project_invitation(
         invitation_id,
     )
     invitation_email = invitation.email  # capture before mutation
+    invitation_role = project_access_service.normalize_project_role(invitation.role)
     project_invitation_service.revoke_project_invitation(database, invitation)
+    activity_log_service.record(
+        database,
+        project_id=project_id,
+        user_id=current_user.id,
+        action="revoked",
+        entity_type="invitation",
+        entity_id=invitation_id,
+        description=f"Revoked pending {invitation_role} invitation",
+    )
     get_event_broker().publish(ProjectEvent(
         event_type=EVENT_INVITATION_DECLINED,
         project_id=project_id,
@@ -294,6 +374,17 @@ def decline_project_invitation(
         current_user,
         project_id=project_id,
         invite_token=payload.invite_token if payload is not None else None,
+    )
+    actor_name = _activity_member_label(current_user.display_name)
+    declined_role = project_access_service.normalize_project_role(decline_payload.get("role"))
+    activity_log_service.record(
+        database,
+        project_id=project_id,
+        user_id=current_user.id,
+        action="declined",
+        entity_type="invitation",
+        entity_id=invitation_id,
+        description=f"{actor_name} declined the {declined_role} invitation",
     )
     get_event_broker().publish(ProjectEvent(
         event_type=EVENT_INVITATION_DECLINED,
