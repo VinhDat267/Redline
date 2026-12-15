@@ -67,6 +67,7 @@ export function SummaryExportPage() {
   const [isExportingDocx, setIsExportingDocx] = useState(false);
   const compareRunIdRef = useRef(compareRunId);
   compareRunIdRef.current = compareRunId;
+  const summaryAbortRef = useRef(null);
 
   const projectRole = useProjectRole(compareRun?.document?.project_id);
   const canReview = !projectRole || canReviewProject(projectRole);
@@ -77,27 +78,45 @@ export function SummaryExportPage() {
       setError("Invalid comparison run ID format.");
       return;
     }
+    summaryAbortRef.current?.abort();
+    const controller = new AbortController();
+    summaryAbortRef.current = controller;
     const requestCompareRunId = compareRunId;
     setIsGenerating(true); setError("");
     try {
-      const payload = await generateCompareRunAiSummaryDraft(token, compareRunId);
-      if (compareRunIdRef.current !== requestCompareRunId) return;
-      setAiDraft(payload); setEditableText(payload.summary_text || "");
+      const payload = await generateCompareRunAiSummaryDraft(token, compareRunId, {
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted || compareRunIdRef.current !== requestCompareRunId) return;
+      setAiDraft(payload);
+      setEditableText(payload.summary_text || "");
+      if (payload?.error_message && !payload?.summary_text) {
+        setError(payload.error_message);
+      }
     }
     catch (e) {
-      if (compareRunIdRef.current !== requestCompareRunId) return;
+      if (e?.name === "AbortError" || controller.signal.aborted || compareRunIdRef.current !== requestCompareRunId) return;
       if (e instanceof ApiError && e.status === 401) { logout(); return; }
       setError(e.message);
     }
     finally {
-      if (compareRunIdRef.current === requestCompareRunId) setIsGenerating(false);
+      if (summaryAbortRef.current === controller) {
+        summaryAbortRef.current = null;
+      }
+      if (!controller.signal.aborted && compareRunIdRef.current === requestCompareRunId) setIsGenerating(false);
     }
   };
 
   useEffect(() => {
+    summaryAbortRef.current?.abort();
+    summaryAbortRef.current = null;
     setEditableText("");
     setAiDraft(null);
     setIsGenerating(false);
+    return () => {
+      summaryAbortRef.current?.abort();
+      summaryAbortRef.current = null;
+    };
   }, [compareRunId]);
 
   useEffect(() => {

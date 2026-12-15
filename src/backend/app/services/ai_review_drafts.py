@@ -75,6 +75,7 @@ def generate_change_item_ai_draft(
     force_regenerate: bool,
     use_rag: bool = True,
     adapter: LLMAdapter | None = None,
+    release_session_before_llm: bool = False,
 ) -> dict[str, object]:
     draft, _ = generate_change_item_ai_draft_record(
         session,
@@ -83,6 +84,7 @@ def generate_change_item_ai_draft(
         force_regenerate=force_regenerate,
         use_rag=use_rag,
         adapter=adapter or get_llm_adapter(),
+        release_session_before_llm=release_session_before_llm,
     )
     session.commit()
     detail = change_item_service.get_change_item_detail(session, change_item_id)
@@ -100,6 +102,7 @@ def generate_change_item_ai_draft_record(
     force_regenerate: bool,
     use_rag: bool = True,
     adapter: LLMAdapter | None = None,
+    release_session_before_llm: bool = False,
 ) -> tuple[AIReviewDraft, bool]:
     change_item = _get_change_item_or_404(session, change_item_id)
     compare_service.ensure_compare_run_is_current(session, change_item.compare_run)
@@ -110,6 +113,7 @@ def generate_change_item_ai_draft_record(
         force_regenerate=force_regenerate,
         use_rag=use_rag,
         actor_user_id=actor_user_id,
+        release_session_before_llm=release_session_before_llm,
     )
 
 
@@ -308,13 +312,20 @@ def _generate_change_item_ai_review_draft_result(
     force_regenerate: bool,
     use_rag: bool,
     actor_user_id: int | None,
+    release_session_before_llm: bool = False,
 ) -> tuple[AIReviewDraft, bool]:
     existing_draft = change_item.ai_review_draft
     if existing_draft is not None and existing_draft.generation_status == "generated" and not force_regenerate:
         return existing_draft, True
 
+    target_change_item_id = change_item.id
     payload = _build_generation_payload(session, change_item, actor_user_id=actor_user_id, use_rag=use_rag)
+    if release_session_before_llm:
+        session.rollback()
     normalized_draft = adapter.generate_ai_review_draft(payload)
+    if release_session_before_llm:
+        change_item = _get_change_item_or_404(session, target_change_item_id)
+        existing_draft = change_item.ai_review_draft
     if normalized_draft.generation_status == "generated":
         normalized_draft.risk_level = calibrate_generated_risk_level(
             change_item,

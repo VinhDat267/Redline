@@ -1080,19 +1080,56 @@ export function ParserWorkspacePage() {
     }
   }
 
+  const selectedVersionIdRef = useRef(null);
+  selectedVersionIdRef.current = selectedVersionId ?? null;
+  const candidateGenAbortRef = useRef(null);
+
+  useEffect(() => {
+    candidateGenAbortRef.current?.abort();
+    candidateGenAbortRef.current = null;
+    setIsGeneratingCandidates(false);
+    return () => {
+      candidateGenAbortRef.current?.abort();
+      candidateGenAbortRef.current = null;
+    };
+  }, [selectedVersionId]);
+
   async function handleGenerateRequirementCandidates(forceRegenerate = false) {
     if (!isVersionCompareReady(selectedVersion)) {
       return;
     }
 
+    candidateGenAbortRef.current?.abort();
+    const controller = new AbortController();
+    candidateGenAbortRef.current = controller;
+    const targetVersionId = selectedVersion.id;
+    const requestEpoch = ++candidatesRequestIdRef.current;
+
     setIsGeneratingCandidates(true);
     setError("");
     try {
-      const payload = await generateRequirementCandidates(token, selectedVersion.id, {
-        force_regenerate: forceRegenerate
-      });
+      const payload = await generateRequirementCandidates(
+        token,
+        targetVersionId,
+        { force_regenerate: forceRegenerate },
+        { signal: controller.signal }
+      );
+      if (
+        controller.signal.aborted
+        || selectedVersionIdRef.current !== targetVersionId
+        || requestEpoch !== candidatesRequestIdRef.current
+      ) {
+        return;
+      }
       setCandidateResult(payload);
     } catch (generateError) {
+      if (
+        generateError?.name === "AbortError"
+        || controller.signal.aborted
+        || selectedVersionIdRef.current !== targetVersionId
+      ) {
+        return;
+      }
       if (generateError instanceof ApiError && generateError.status === 401) {
         logout();
         return;
@@ -1100,7 +1137,12 @@ export function ParserWorkspacePage() {
 
       setError(generateError.message);
     } finally {
-      setIsGeneratingCandidates(false);
+      if (candidateGenAbortRef.current === controller) {
+        candidateGenAbortRef.current = null;
+      }
+      if (!controller.signal.aborted && selectedVersionIdRef.current === targetVersionId) {
+        setIsGeneratingCandidates(false);
+      }
     }
   }
 

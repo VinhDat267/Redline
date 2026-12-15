@@ -36,6 +36,7 @@ def suggest_traceability_links(
     change_item_id: int,
     *,
     adapter: LLMAdapter | None = None,
+    release_session_before_llm: bool = False,
 ) -> dict[str, Any]:
     """Return AI-ranked obligation suggestions for a given change item.
 
@@ -70,10 +71,12 @@ def suggest_traceability_links(
         candidates = requirements[:_MAX_REQUIREMENTS_IN_PROMPT]
 
     payload = _build_suggestion_payload(change_item, candidates)
+    code_to_id: dict[str, int] = {r.requirement_code: r.id for r in candidates}
+    if release_session_before_llm:
+        session.rollback()
     result: NormalizedTraceabilitySuggestionResult = (adapter or get_llm_adapter()).generate_traceability_suggestions(payload)
 
     # Map requirement_code → requirement_id for the frontend (safer than trusting LLM with IDs)
-    code_to_id: dict[str, int] = {r.requirement_code: r.id for r in candidates}
     enriched: list[dict[str, Any]] = []
     for suggestion in result.suggestions:
         req_id = code_to_id.get(suggestion.requirement_code)

@@ -159,23 +159,21 @@ def generate_compare_run_ai_summary_draft(
 ):
     compare_run = project_access_service.ensure_compare_run_access_or_404(database, compare_run_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_REVIEWER)
     compare_service.ensure_compare_run_is_current(database, compare_run)
-    ai_rate_limit.enforce_ai_summary_rate_limit(database, current_user.id)
     if ai_task_job_service.prefers_async_execution(request, async_mode=async_mode):
-        job = ai_task_job_service.enqueue_ai_task_job(
+        job = ai_task_job_service.enqueue_or_reuse_and_wake(
             database,
+            request,
             project_id=compare_run.source_version.document.project_id,
             task_type=ai_task_job_service.TASK_TYPE_AI_SUMMARY,
             target_type=ai_task_job_service.TARGET_TYPE_COMPARE_RUN,
             target_id=compare_run_id,
             requested_by_user_id=current_user.id,
+            enforce_rate_limit=lambda: ai_rate_limit.enforce_ai_summary_rate_limit(database, current_user.id),
         )
-        database.commit()
-        worker = getattr(request.app.state, "ai_batch_worker", None)
-        if worker is not None:
-            worker.wake()
         response.status_code = status.HTTP_202_ACCEPTED
         return {"data": AITaskJobRead.model_validate(job).model_dump(mode="json")}
 
+    ai_rate_limit.enforce_ai_summary_rate_limit(database, current_user.id)
     result = ai_summary_service.generate_ai_summary_draft(database, compare_run_id)
     return CompareRunAISummaryResponse.model_validate(result).model_dump(mode="json")
 
@@ -194,19 +192,16 @@ def enqueue_compare_run_ai_summary_job(
         minimum_role=project_access_service.PROJECT_ROLE_REVIEWER,
     )
     compare_service.ensure_compare_run_is_current(database, compare_run)
-    ai_rate_limit.enforce_ai_summary_rate_limit(database, current_user.id)
-    job = ai_task_job_service.enqueue_ai_task_job(
+    job = ai_task_job_service.enqueue_or_reuse_and_wake(
         database,
+        request,
         project_id=compare_run.source_version.document.project_id,
         task_type=ai_task_job_service.TASK_TYPE_AI_SUMMARY,
         target_type=ai_task_job_service.TARGET_TYPE_COMPARE_RUN,
         target_id=compare_run_id,
         requested_by_user_id=current_user.id,
+        enforce_rate_limit=lambda: ai_rate_limit.enforce_ai_summary_rate_limit(database, current_user.id),
     )
-    database.commit()
-    worker = getattr(request.app.state, "ai_batch_worker", None)
-    if worker is not None:
-        worker.wake()
     return {"data": AITaskJobRead.model_validate(job).model_dump(mode="json")}
 
 

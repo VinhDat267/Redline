@@ -165,6 +165,7 @@ export function ReviewPanelPage() {
   });
   const selectedChangeId = resolveSelectedChangeId(compareRun, filteredQueue, requestedChangeId);
   const selectedChangeIdRef = useRef(null);
+  const aiDraftAbortRef = useRef(null);
   const handleSaveReviewRef = useRef(null); // always points to the latest handleSaveReview (stale-closure guard)
   const userIdRef = useRef(user?.id ?? null);
   userIdRef.current = user?.id ?? null;
@@ -451,11 +452,24 @@ export function ReviewPanelPage() {
     }
   }
 
+  useEffect(() => {
+    aiDraftAbortRef.current?.abort();
+    aiDraftAbortRef.current = null;
+    setIsRegeneratingAiDraft(false);
+    return () => {
+      aiDraftAbortRef.current?.abort();
+      aiDraftAbortRef.current = null;
+    };
+  }, [selectedChangeId]);
+
   async function handleRegenerateAiDraft() {
     if (!selectedChangeReady || !canReview) {
       return;
     }
 
+    aiDraftAbortRef.current?.abort();
+    const controller = new AbortController();
+    aiDraftAbortRef.current = controller;
     const activeChangeId = changeItem.id;
     setIsRegeneratingAiDraft(true);
     setError("");
@@ -464,11 +478,14 @@ export function ReviewPanelPage() {
     setAiMessage("");
 
     try {
-      const payload = await regenerateChangeItemAiDraft(token, changeItem.id, {
-        force_regenerate: true
-      });
+      const payload = await regenerateChangeItemAiDraft(
+        token,
+        changeItem.id,
+        { force_regenerate: true },
+        { signal: controller.signal }
+      );
 
-      if (!isStillSelectedChange(activeChangeId)) {
+      if (controller.signal.aborted || !isStillSelectedChange(activeChangeId)) {
         return;
       }
 
@@ -484,7 +501,7 @@ export function ReviewPanelPage() {
       });
       setQueue((currentQueue) =>
         currentQueue.map((item) =>
-          item.id === changeItem.id
+          item.id === activeChangeId
             ? {
               ...item,
               ai_generation_status: payload.ai_review_draft?.generation_status ?? item.ai_generation_status,
@@ -493,8 +510,16 @@ export function ReviewPanelPage() {
             : item
         )
       );
-      setAiMessage("AI draft refreshed.");
+      const draft = payload.ai_review_draft;
+      if (draft?.generation_status === "failed" || draft?.error_message) {
+        setError(draft?.error_message || "AI review draft generation failed.");
+      } else {
+        setAiMessage("AI draft refreshed.");
+      }
     } catch (generationError) {
+      if (generationError?.name === "AbortError" || controller.signal.aborted || !isStillSelectedChange(activeChangeId)) {
+        return;
+      }
       if (generationError instanceof ApiError && generationError.status === 401) {
         logout();
         return;
@@ -502,7 +527,12 @@ export function ReviewPanelPage() {
 
       setError(generationError.message);
     } finally {
-      setIsRegeneratingAiDraft(false);
+      if (aiDraftAbortRef.current === controller) {
+        aiDraftAbortRef.current = null;
+      }
+      if (!controller.signal.aborted && isStillSelectedChange(activeChangeId)) {
+        setIsRegeneratingAiDraft(false);
+      }
     }
   }
 

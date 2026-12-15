@@ -22,6 +22,7 @@ def generate_ai_summary_draft(
     compare_run_id: int,
     *,
     adapter: LLMAdapter | None = None,
+    release_session_before_llm: bool = False,
 ) -> dict:
     compare_run = session.get(CompareRun, compare_run_id)
     if compare_run is not None:
@@ -76,6 +77,9 @@ def generate_ai_summary_draft(
         "review_counts": review_counts,
         "change_items": relevant_items
     }
+
+    if release_session_before_llm:
+        session.rollback()
 
     llm = adapter or get_llm_adapter()
     draft = llm.generate_ai_summary_draft(payload)

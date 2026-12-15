@@ -314,20 +314,19 @@ def test_prefer_respond_async_header_worker_loop_recovery_and_error_sanitization
 
     monkeypatch.setattr(ai_summary_service, "get_llm_adapter", lambda: StubSummaryAdapter())
 
-    # RFC 7240 Prefer: respond-async triggers HTTP 202 without altering endpoint path.
-    prefer_headers = {**auth_headers, "Prefer": "respond-async"}
-    resp = client.post(
-        f"/api/v1/compare-runs/{ctx['compare_run_id']}/ai-summary-drafts/generate",
-        headers=prefer_headers,
-    )
-    assert resp.status_code == 202
-    job_id = resp.json()["data"]["job_id"]
-
-    # Real AIBatchWorker drains AITaskJob automatically when started & woken.
+    # RFC 7240 Prefer: respond-async triggers HTTP 202 when a background worker is running.
     worker = AIBatchWorker(session_factory, concurrency=1, poll_interval_seconds=60)
     worker.start()
+    client.app.state.ai_batch_worker = worker
     try:
-        worker.wake()
+        prefer_headers = {**auth_headers, "Prefer": "respond-async"}
+        resp = client.post(
+            f"/api/v1/compare-runs/{ctx['compare_run_id']}/ai-summary-drafts/generate",
+            headers=prefer_headers,
+        )
+        assert resp.status_code == 202
+        job_id = resp.json()["data"]["job_id"]
+
         deadline = time.monotonic() + 5.0
         status_value = "queued"
         while time.monotonic() < deadline:
@@ -339,6 +338,7 @@ def test_prefer_respond_async_header_worker_loop_recovery_and_error_sanitization
         assert status_value == "completed"
         assert "Prefer header" in poll["result"]["summary_text"]
     finally:
+        client.app.state.ai_batch_worker = None
         worker.stop()
 
     # Stale running job is recovered back to queued, and internal crash secrets are sanitized.
@@ -376,4 +376,180 @@ def test_prefer_respond_async_header_worker_loop_recovery_and_error_sanitization
     assert failed_poll["error_message"]
     assert "topsecret" not in failed_poll["error_message"]
     assert "postgresql://" not in failed_poll["error_message"]
+
+
+def test_task_worker_does_not_block_behind_long_batch_job_and_caps_stale_retries(
+    client,
+    auth_headers,
+    session_factory,
+    monkeypatch,
+):
+    from datetime import timedelta
+    from threading import Event
+    import time
+
+    from app.models import AITaskJob
+    from app.models.mixins import utcnow
+    from app.services import ai_summary as ai_summary_service
+    from app.services import ai_task_jobs as ai_task_job_service
+    from app.services.ai_batch_worker import AIBatchWorker
+
+    ctx = _seed_compare_context(client, auth_headers, session_factory)
+
+    class StubSummaryAdapter:
+        def generate_ai_summary_draft(self, payload):
+            return NormalizedAISummaryDraft(
+                summary_text="Completed without waiting for batch job.",
+                provider_used="gemini",
+                fallback_used=False,
+                error_message=None,
+            )
+
+    monkeypatch.setattr(ai_summary_service, "get_llm_adapter", lambda: StubSummaryAdapter())
+
+    # Enqueue an interactive AI summary job.
+    resp = client.post(
+        f"/api/v1/compare-runs/{ctx['compare_run_id']}/ai-summary-drafts/jobs",
+        headers=auth_headers,
+    )
+    assert resp.status_code == 202
+    job_id = resp.json()["data"]["job_id"]
+
+    # Simulate a long-running batch job blocking the batch thread until released.
+    batch_started = Event()
+    release_batch = Event()
+
+    def slow_batch_processor(_sf, *, concurrency):
+        batch_started.set()
+        release_batch.wait(timeout=5.0)
+        return False
+
+    worker = AIBatchWorker(
+        session_factory,
+        concurrency=2,
+        poll_interval_seconds=60,
+        process_next_job=slow_batch_processor,
+        process_next_task_job=ai_task_job_service.process_next_ai_task_job,
+    )
+    worker.start()
+    try:
+        worker.wake()
+        assert batch_started.wait(timeout=2.0), "Batch thread should start"
+
+        # Interactive AITaskJob MUST finish while slow_batch_processor is still blocked!
+        deadline = time.monotonic() + 3.0
+        completed_status = "queued"
+        while time.monotonic() < deadline:
+            poll = client.get(f"/api/v1/ai-jobs/{job_id}", headers=auth_headers).json()["data"]
+            completed_status = poll["status"]
+            if completed_status in {"completed", "failed"}:
+                break
+            time.sleep(0.05)
+
+        assert not release_batch.is_set()
+        assert completed_status == "completed"
+        assert "without waiting" in poll["result"]["summary_text"]
+    finally:
+        release_batch.set()
+        worker.stop()
+
+    # Stale running job with attempt_count >= MAX_AI_TASK_JOB_ATTEMPTS must fail, not requeue infinitely.
+    resp2 = client.post(
+        f"/api/v1/compare-runs/{ctx['compare_run_id']}/ai-summary-drafts/jobs",
+        headers=auth_headers,
+    )
+    assert resp2.status_code == 202
+    job2_id = resp2.json()["data"]["job_id"]
+
+    with session_factory() as session:
+        job2 = session.get(AITaskJob, job2_id)
+        assert job2 is not None
+        job2.status = "running"
+        job2.attempt_count = ai_task_job_service.MAX_AI_TASK_JOB_ATTEMPTS
+        job2.last_heartbeat_at = utcnow() - timedelta(minutes=30)
+        session.add(job2)
+        session.commit()
+
+    with session_factory() as session:
+        recovered = ai_task_job_service.requeue_stale_ai_task_jobs(
+            session,
+            job_stale_after=timedelta(minutes=5),
+        )
+        session.commit()
+        assert recovered == 0
+        job2 = session.get(AITaskJob, job2_id)
+        assert job2 is not None
+        assert job2.status == "failed"
+        assert job2.error_message
+        assert job2.completed_at is not None
+
+
+def test_prefer_header_falls_back_to_sync_when_worker_disabled_and_propagates_soft_errors_and_upgrades_force_flag(
+    client,
+    auth_headers,
+    session_factory,
+    monkeypatch,
+):
+    from app.services import ai_summary as ai_summary_service
+    from app.services import ai_task_jobs as ai_task_job_service
+
+    ctx = _seed_compare_context(client, auth_headers, session_factory)
+
+    class SoftErrorSummaryAdapter:
+        def generate_ai_summary_draft(self, payload):
+            return NormalizedAISummaryDraft(
+                summary_text="",
+                provider_used="none",
+                fallback_used=False,
+                error_message="Gemini API key is not configured.",
+            )
+
+    monkeypatch.setattr(ai_summary_service, "get_llm_adapter", lambda: SoftErrorSummaryAdapter())
+
+    # 1. With test client (start_ai_worker=False -> app.state.ai_batch_worker is None),
+    # Prefer: respond-async falls back to synchronous 200 instead of hanging 120s.
+    prefer_resp = client.post(
+        f"/api/v1/compare-runs/{ctx['compare_run_id']}/ai-summary-drafts/generate",
+        headers={**auth_headers, "Prefer": "respond-async"},
+    )
+    assert prefer_resp.status_code == 200
+    assert prefer_resp.json()["error_message"] == "Gemini API key is not configured."
+
+    # 2. Explicit async_mode=true still queues and propagates soft error_message onto AITaskJob.
+    async_resp = client.post(
+        f"/api/v1/compare-runs/{ctx['compare_run_id']}/ai-summary-drafts/generate?async_mode=true",
+        headers=auth_headers,
+    )
+    assert async_resp.status_code == 202
+    job_id = async_resp.json()["data"]["job_id"]
+    assert ai_task_job_service.process_next_ai_task_job(session_factory) is True
+    job_detail = client.get(f"/api/v1/ai-jobs/{job_id}", headers=auth_headers).json()["data"]
+    assert job_detail["error_message"] == "Gemini API key is not configured."
+
+    # 3. Queued job upgrades force_regenerate=False -> True and dedupe does not burn rate limit.
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "ai_review_draft_rate_limit_max_attempts", 1)
+    q1 = client.post(
+        f"/api/v1/change-items/{ctx['change_item_id']}/ai-review-draft/jobs",
+        json={"force_regenerate": False, "use_rag": True},
+        headers=auth_headers,
+    )
+    assert q1.status_code == 202
+    q2 = client.post(
+        f"/api/v1/change-items/{ctx['change_item_id']}/ai-review-draft/jobs",
+        json={"force_regenerate": True, "use_rag": True},
+        headers=auth_headers,
+    )
+    assert q2.status_code == 202
+    assert q2.json()["data"]["job_id"] == q1.json()["data"]["job_id"]
+
+    with session_factory() as session:
+        import json
+        from app.models import AITaskJob
+
+        queued_job = session.get(AITaskJob, q1.json()["data"]["job_id"])
+        assert queued_job is not None
+        assert json.loads(queued_job.payload_json or "{}").get("force_regenerate") is True
+
 

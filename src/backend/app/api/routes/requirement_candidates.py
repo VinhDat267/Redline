@@ -42,25 +42,23 @@ def generate_requirement_candidates(
     database: Session = Depends(get_db_session),
 ):
     version = project_access_service.ensure_document_version_access_or_404(database, version_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
-    ai_rate_limit.enforce_ai_requirement_extraction_rate_limit(database, current_user.id)
+    candidate_service._ensure_version_is_parsed(version)
     if ai_task_job_service.prefers_async_execution(request, async_mode=async_mode):
-        candidate_service._ensure_version_is_parsed(version)
-        job = ai_task_job_service.enqueue_ai_task_job(
+        job = ai_task_job_service.enqueue_or_reuse_and_wake(
             database,
+            request,
             project_id=version.document.project_id,
             task_type=ai_task_job_service.TASK_TYPE_REQUIREMENT_CANDIDATES,
             target_type=ai_task_job_service.TARGET_TYPE_DOCUMENT_VERSION,
             target_id=version_id,
             requested_by_user_id=current_user.id,
             payload={"force_regenerate": payload.force_regenerate},
+            enforce_rate_limit=lambda: ai_rate_limit.enforce_ai_requirement_extraction_rate_limit(database, current_user.id),
         )
-        database.commit()
-        worker = getattr(request.app.state, "ai_batch_worker", None)
-        if worker is not None:
-            worker.wake()
         response.status_code = status.HTTP_202_ACCEPTED
         return {"data": AITaskJobRead.model_validate(job).model_dump(mode="json")}
 
+    ai_rate_limit.enforce_ai_requirement_extraction_rate_limit(database, current_user.id)
     result = candidate_service.generate_requirement_candidates(
         database,
         version,
@@ -83,22 +81,19 @@ def enqueue_requirement_candidates_job(
         current_user.id,
         minimum_role=project_access_service.PROJECT_ROLE_EDITOR,
     )
-    ai_rate_limit.enforce_ai_requirement_extraction_rate_limit(database, current_user.id)
     candidate_service._ensure_version_is_parsed(version)
     effective_payload = payload or RequirementCandidateGenerateRequest()
-    job = ai_task_job_service.enqueue_ai_task_job(
+    job = ai_task_job_service.enqueue_or_reuse_and_wake(
         database,
+        request,
         project_id=version.document.project_id,
         task_type=ai_task_job_service.TASK_TYPE_REQUIREMENT_CANDIDATES,
         target_type=ai_task_job_service.TARGET_TYPE_DOCUMENT_VERSION,
         target_id=version_id,
         requested_by_user_id=current_user.id,
         payload={"force_regenerate": effective_payload.force_regenerate},
+        enforce_rate_limit=lambda: ai_rate_limit.enforce_ai_requirement_extraction_rate_limit(database, current_user.id),
     )
-    database.commit()
-    worker = getattr(request.app.state, "ai_batch_worker", None)
-    if worker is not None:
-        worker.wake()
     return {"data": AITaskJobRead.model_validate(job).model_dump(mode="json")}
 
 

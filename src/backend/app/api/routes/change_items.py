@@ -247,10 +247,10 @@ def generate_change_item_ai_review_draft(
 ):
     change_item = project_access_service.ensure_change_item_access_or_404(database, change_item_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_REVIEWER)
     _ensure_change_item_can_be_mutated(database, change_item)
-    ai_rate_limit.enforce_ai_review_draft_rate_limit(database, current_user.id)
     if ai_task_job_service.prefers_async_execution(request, async_mode=async_mode):
-        job = ai_task_job_service.enqueue_ai_task_job(
+        job = ai_task_job_service.enqueue_or_reuse_and_wake(
             database,
+            request,
             project_id=change_item.compare_run.source_version.document.project_id,
             task_type=ai_task_job_service.TASK_TYPE_AI_REVIEW_DRAFT,
             target_type=ai_task_job_service.TARGET_TYPE_CHANGE_ITEM,
@@ -260,14 +260,12 @@ def generate_change_item_ai_review_draft(
                 "force_regenerate": payload.force_regenerate,
                 "use_rag": payload.use_rag,
             },
+            enforce_rate_limit=lambda: ai_rate_limit.enforce_ai_review_draft_rate_limit(database, current_user.id),
         )
-        database.commit()
-        worker = getattr(request.app.state, "ai_batch_worker", None)
-        if worker is not None:
-            worker.wake()
         response.status_code = status.HTTP_202_ACCEPTED
         return {"data": AITaskJobRead.model_validate(job).model_dump(mode="json")}
 
+    ai_rate_limit.enforce_ai_review_draft_rate_limit(database, current_user.id)
     result = ai_review_draft_service.generate_change_item_ai_draft(
         database,
         change_item_id=change_item_id,
@@ -293,10 +291,10 @@ def enqueue_change_item_ai_review_draft_job(
         minimum_role=project_access_service.PROJECT_ROLE_REVIEWER,
     )
     _ensure_change_item_can_be_mutated(database, change_item)
-    ai_rate_limit.enforce_ai_review_draft_rate_limit(database, current_user.id)
     effective_payload = payload or AIReviewDraftGenerateRequest()
-    job = ai_task_job_service.enqueue_ai_task_job(
+    job = ai_task_job_service.enqueue_or_reuse_and_wake(
         database,
+        request,
         project_id=change_item.compare_run.source_version.document.project_id,
         task_type=ai_task_job_service.TASK_TYPE_AI_REVIEW_DRAFT,
         target_type=ai_task_job_service.TARGET_TYPE_CHANGE_ITEM,
@@ -306,11 +304,8 @@ def enqueue_change_item_ai_review_draft_job(
             "force_regenerate": effective_payload.force_regenerate,
             "use_rag": effective_payload.use_rag,
         },
+        enforce_rate_limit=lambda: ai_rate_limit.enforce_ai_review_draft_rate_limit(database, current_user.id),
     )
-    database.commit()
-    worker = getattr(request.app.state, "ai_batch_worker", None)
-    if worker is not None:
-        worker.wake()
     return {"data": AITaskJobRead.model_validate(job).model_dump(mode="json")}
 
 
@@ -325,23 +320,21 @@ def suggest_traceability_links(
 ):
     change_item = project_access_service.ensure_change_item_access_or_404(database, change_item_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
     _ensure_change_item_can_be_mutated(database, change_item)
-    ai_rate_limit.enforce_ai_traceability_suggest_rate_limit(database, current_user.id)
     if ai_task_job_service.prefers_async_execution(request, async_mode=async_mode):
-        job = ai_task_job_service.enqueue_ai_task_job(
+        job = ai_task_job_service.enqueue_or_reuse_and_wake(
             database,
+            request,
             project_id=change_item.compare_run.source_version.document.project_id,
             task_type=ai_task_job_service.TASK_TYPE_AI_TRACEABILITY,
             target_type=ai_task_job_service.TARGET_TYPE_CHANGE_ITEM,
             target_id=change_item_id,
             requested_by_user_id=current_user.id,
+            enforce_rate_limit=lambda: ai_rate_limit.enforce_ai_traceability_suggest_rate_limit(database, current_user.id),
         )
-        database.commit()
-        worker = getattr(request.app.state, "ai_batch_worker", None)
-        if worker is not None:
-            worker.wake()
         response.status_code = status.HTTP_202_ACCEPTED
         return {"data": AITaskJobRead.model_validate(job).model_dump(mode="json")}
 
+    ai_rate_limit.enforce_ai_traceability_suggest_rate_limit(database, current_user.id)
     result = ai_traceability_service.suggest_traceability_links(database, change_item_id)
     return {"data": TraceabilitySuggestResponse.model_validate(result).model_dump(mode="json")}
 
@@ -360,19 +353,16 @@ def enqueue_traceability_suggest_job(
         minimum_role=project_access_service.PROJECT_ROLE_EDITOR,
     )
     _ensure_change_item_can_be_mutated(database, change_item)
-    ai_rate_limit.enforce_ai_traceability_suggest_rate_limit(database, current_user.id)
-    job = ai_task_job_service.enqueue_ai_task_job(
+    job = ai_task_job_service.enqueue_or_reuse_and_wake(
         database,
+        request,
         project_id=change_item.compare_run.source_version.document.project_id,
         task_type=ai_task_job_service.TASK_TYPE_AI_TRACEABILITY,
         target_type=ai_task_job_service.TARGET_TYPE_CHANGE_ITEM,
         target_id=change_item_id,
         requested_by_user_id=current_user.id,
+        enforce_rate_limit=lambda: ai_rate_limit.enforce_ai_traceability_suggest_rate_limit(database, current_user.id),
     )
-    database.commit()
-    worker = getattr(request.app.state, "ai_batch_worker", None)
-    if worker is not None:
-        worker.wake()
     return {"data": AITaskJobRead.model_validate(job).model_dump(mode="json")}
 
 
