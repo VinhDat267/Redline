@@ -1,5 +1,5 @@
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -9,12 +9,35 @@ from app.services.db_errors import is_unique_constraint_violation
 from app.services.projects import get_project_or_404
 
 
-def list_test_cases(session: Session, project_id: int) -> list[TestCase]:
-    return list(
-        session.scalars(
-            select(TestCase).where(TestCase.project_id == project_id).order_by(TestCase.id)
-        )
-    )
+def list_test_cases(
+    session: Session,
+    project_id: int,
+    *,
+    status: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+) -> list[TestCase]:
+    stmt = select(TestCase).where(TestCase.project_id == project_id)
+    if status:
+        stmt = stmt.where(TestCase.status == status)
+    stmt = stmt.order_by(TestCase.id)
+    if offset:
+        stmt = stmt.offset(offset)
+    if limit is not None:
+        stmt = stmt.limit(limit)
+    return list(session.scalars(stmt))
+
+
+def count_test_cases(
+    session: Session,
+    project_id: int,
+    *,
+    status: str | None = None,
+) -> int:
+    stmt = select(func.count(TestCase.id)).where(TestCase.project_id == project_id)
+    if status:
+        stmt = stmt.where(TestCase.status == status)
+    return int(session.scalar(stmt) or 0)
 
 
 def get_test_case_or_404(session: Session, test_case_id: int) -> TestCase:

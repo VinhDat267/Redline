@@ -1,9 +1,10 @@
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user, get_db_session
 from app.models import Project, User
 from app.schemas.auth import ProjectInvitationAcceptRequest
+from app.schemas.pagination import MAX_PAGE_LIMIT, build_pagination_meta
 from app.schemas.project import ProjectCreate, ProjectRead, ProjectUpdate
 from app.schemas.project_invitation import ProjectInvitationLinkRead, ProjectInvitationRead
 from app.schemas.project_member import (
@@ -37,10 +38,13 @@ def _current_user_role(database: Session, project_id: int, user_id: int) -> str 
 
 @router.get("/projects")
 def list_projects(
+    limit: int | None = Query(default=None, ge=1, le=MAX_PAGE_LIMIT),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    projects = project_service.list_projects(database, current_user.id)
+    total = project_service.count_projects(database, current_user.id)
+    projects = project_service.list_projects(database, current_user.id, limit=limit, offset=offset)
     project_ids = [p.id for p in projects]
     doc_counts = project_service.count_projects_documents(database, project_ids)
     roles = project_access_service.get_project_roles_for_user(database, current_user.id, project_ids)
@@ -48,7 +52,8 @@ def list_projects(
         "data": [
             _project_read_data(project, doc_counts.get(project.id, 0), roles.get(project.id))
             for project in projects
-        ]
+        ],
+        "meta": build_pagination_meta(total=total, count=len(projects), limit=limit, offset=offset),
     }
 
 
@@ -131,12 +136,18 @@ def delete_project(
 @router.get("/projects/{project_id}/members")
 def list_project_members(
     project_id: int,
+    limit: int | None = Query(default=None, ge=1, le=MAX_PAGE_LIMIT),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
     project_access_service.ensure_project_access_or_404(database, project_id, current_user.id)
-    members = project_service.list_project_members(database, project_id)
-    return {"data": [ProjectMemberRead.model_validate(member).model_dump(mode="json") for member in members]}
+    total = project_service.count_project_members(database, project_id)
+    members = project_service.list_project_members(database, project_id, limit=limit, offset=offset)
+    return {
+        "data": [ProjectMemberRead.model_validate(member).model_dump(mode="json") for member in members],
+        "meta": build_pagination_meta(total=total, count=len(members), limit=limit, offset=offset),
+    }
 
 
 @router.post("/projects/{project_id}/members", status_code=status.HTTP_201_CREATED)
@@ -274,16 +285,22 @@ def delete_project_member(
 @router.get("/projects/{project_id}/invitations")
 def list_project_invitations(
     project_id: int,
+    limit: int | None = Query(default=None, ge=1, le=MAX_PAGE_LIMIT),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
     project_access_service.ensure_project_admin_or_403(database, project_id, current_user.id)
-    invitations = project_invitation_service.list_project_invitations(database, project_id)
+    total = project_invitation_service.count_project_invitations(database, project_id)
+    invitations = project_invitation_service.list_project_invitations(
+        database, project_id, limit=limit, offset=offset
+    )
     return {
         "data": [
             ProjectInvitationRead.model_validate(invitation).model_dump(mode="json")
             for invitation in invitations
-        ]
+        ],
+        "meta": build_pagination_meta(total=total, count=len(invitations), limit=limit, offset=offset),
     }
 
 

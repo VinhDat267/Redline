@@ -3,7 +3,7 @@ import hashlib
 import secrets
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.config import settings
@@ -23,20 +23,41 @@ def hash_invite_token(raw_token: str) -> str:
     return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
 
 
-def list_project_invitations(session: Session, project_id: int) -> list[ProjectInvitation]:
-    return list(
-        session.scalars(
-            select(ProjectInvitation)
-            .where(
+def list_project_invitations(
+    session: Session,
+    project_id: int,
+    *,
+    limit: int | None = None,
+    offset: int = 0,
+) -> list[ProjectInvitation]:
+    stmt = (
+        select(ProjectInvitation)
+        .where(
+            ProjectInvitation.project_id == project_id,
+            ProjectInvitation.status == "pending",
+        )
+        .options(
+            joinedload(ProjectInvitation.project),
+            joinedload(ProjectInvitation.invited_by),
+        )
+        .order_by(ProjectInvitation.id)
+    )
+    if offset:
+        stmt = stmt.offset(offset)
+    if limit is not None:
+        stmt = stmt.limit(limit)
+    return list(session.scalars(stmt))
+
+
+def count_project_invitations(session: Session, project_id: int) -> int:
+    return int(
+        session.scalar(
+            select(func.count(ProjectInvitation.id)).where(
                 ProjectInvitation.project_id == project_id,
                 ProjectInvitation.status == "pending",
             )
-            .options(
-                joinedload(ProjectInvitation.project),
-                joinedload(ProjectInvitation.invited_by),
-            )
-            .order_by(ProjectInvitation.id)
         )
+        or 0
     )
 
 

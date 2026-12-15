@@ -183,7 +183,19 @@ function buildContractPayload(payload) {
   };
 }
 
-async function apiRequest(path, { method = "GET", token = null, body, headers = {} } = {}) {
+export function buildQueryString(params = {}) {
+  const searchParams = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === "") {
+      continue;
+    }
+    searchParams.set(key, String(value));
+  }
+  const encoded = searchParams.toString();
+  return encoded ? `?${encoded}` : "";
+}
+
+async function apiRequestRaw(path, { method = "GET", token = null, body, headers = {} } = {}) {
   const requestHeaders = buildHeaders(token, headers, method);
   const requestInit = {
     method,
@@ -209,7 +221,20 @@ async function apiRequest(path, { method = "GET", token = null, body, headers = 
     throw new ApiError(message, response.status, payload);
   }
 
+  return payload;
+}
+
+async function apiRequest(path, options = {}) {
+  const payload = await apiRequestRaw(path, options);
   return payload?.data ?? payload;
+}
+
+async function apiRequestWithMeta(path, options = {}) {
+  const payload = await apiRequestRaw(path, options);
+  return {
+    items: payload?.data ?? payload ?? [],
+    meta: payload?.meta ?? null
+  };
 }
 
 async function apiFormRequest(path, { method = "POST", token = null, formData, headers = {} } = {}) {
@@ -301,8 +326,14 @@ export function deleteAvatar(token) {
   return apiRequest("/api/v1/auth/me/avatar", { method: "DELETE", token });
 }
 
-export function listProjects(token) {
-  return apiRequest("/api/v1/projects", { token });
+export function listProjects(token, { limit, offset } = {}) {
+  const query = buildQueryString({ limit, offset });
+  return apiRequest(`/api/v1/projects${query}`, { token });
+}
+
+export function listProjectsPage(token, { limit = 50, offset = 0 } = {}) {
+  const query = buildQueryString({ limit, offset });
+  return apiRequestWithMeta(`/api/v1/projects${query}`, { token });
 }
 
 export function createProject(token, payload) {
@@ -343,12 +374,19 @@ export function getProjectAnalytics(token, projectId) {
   return apiRequest(`/api/v1/projects/${projectId}/analytics`, { token });
 }
 
-export function listProjectActivityLogs(token, projectId) {
-  return apiRequest(`/api/v1/projects/${projectId}/activity-logs`, { token });
+export function listProjectActivityLogs(token, projectId, { limit, offset } = {}) {
+  const query = buildQueryString({ limit, offset });
+  return apiRequest(`/api/v1/projects/${projectId}/activity-logs${query}`, { token });
 }
 
-export function listProjectMembers(token, projectId) {
-  return apiRequest(`/api/v1/projects/${projectId}/members`, { token });
+export function listProjectActivityLogsPage(token, projectId, { limit = 50, offset = 0 } = {}) {
+  const query = buildQueryString({ limit, offset });
+  return apiRequestWithMeta(`/api/v1/projects/${projectId}/activity-logs${query}`, { token });
+}
+
+export function listProjectMembers(token, projectId, { limit, offset } = {}) {
+  const query = buildQueryString({ limit, offset });
+  return apiRequest(`/api/v1/projects/${projectId}/members${query}`, { token });
 }
 
 export function createProjectMember(token, projectId, payload) {
@@ -359,8 +397,9 @@ export function createProjectMember(token, projectId, payload) {
   });
 }
 
-export function listProjectInvitations(token, projectId) {
-  return apiRequest(`/api/v1/projects/${projectId}/invitations`, { token });
+export function listProjectInvitations(token, projectId, { limit, offset } = {}) {
+  const query = buildQueryString({ limit, offset });
+  return apiRequest(`/api/v1/projects/${projectId}/invitations${query}`, { token });
 }
 
 export function regenerateProjectInvitationLink(token, projectId, invitationId) {
@@ -410,9 +449,18 @@ export function deleteProjectMember(token, projectId, memberId) {
 
 // ── Notifications ──────────────────────────────────────────────────────────
 
-export function listNotifications(token, { unreadOnly = false } = {}) {
-  const query = unreadOnly ? "?unread_only=true" : "";
-  return apiRequest(`/api/v1/notifications${query}`, { token });
+export async function listNotifications(token, { unreadOnly = false, limit, offset } = {}) {
+  const query = buildQueryString({
+    unread_only: unreadOnly ? "true" : undefined,
+    limit,
+    offset
+  });
+  const payload = await apiRequestRaw(`/api/v1/notifications${query}`, { token });
+  const data = payload?.data ?? payload;
+  if (data && typeof data === "object" && !Array.isArray(data) && payload?.meta) {
+    return { ...data, meta: payload.meta };
+  }
+  return data;
 }
 
 export function markNotificationRead(token, notificationId) {
@@ -429,13 +477,24 @@ export function markAllNotificationsRead(token) {
   });
 }
 
-export function listProjectDocuments(token, projectId) {
-  return apiRequest(`/api/v1/projects/${projectId}/documents`, { token });
+export function listProjectDocuments(token, projectId, { documentType, limit, offset } = {}) {
+  const query = buildQueryString({ document_type: documentType, limit, offset });
+  return apiRequest(`/api/v1/projects/${projectId}/documents${query}`, { token });
 }
 
-export async function listProjectContracts(token, projectId) {
-  const payload = await apiRequest(`/api/v1/projects/${projectId}/contracts`, { token });
+export async function listProjectContracts(token, projectId, { contractType, limit, offset } = {}) {
+  const query = buildQueryString({ contract_type: contractType, limit, offset });
+  const payload = await apiRequest(`/api/v1/projects/${projectId}/contracts${query}`, { token });
   return Array.isArray(payload) ? payload.map(normalizeContract) : [];
+}
+
+export async function listProjectContractsPage(token, projectId, { contractType, limit = 50, offset = 0 } = {}) {
+  const query = buildQueryString({ contract_type: contractType, limit, offset });
+  const { items, meta } = await apiRequestWithMeta(`/api/v1/projects/${projectId}/contracts${query}`, { token });
+  return {
+    items: Array.isArray(items) ? items.map(normalizeContract) : [],
+    meta
+  };
 }
 
 export function createDocument(token, projectId, payload) {

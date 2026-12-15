@@ -315,6 +315,8 @@ function NotificationBell({ invitations: pendingInvitations, onAccept, onDecline
   const [processing, setProcessing] = useState(null); // { id, action }
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [hasMoreNotifications, setHasMoreNotifications] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [activeToast, setActiveToast] = useState(null); // { id, message, type }
 
   const isFirstFetchRef = useRef(true);
@@ -335,6 +337,7 @@ function NotificationBell({ invitations: pendingInvitations, onAccept, onDecline
       const items = Array.isArray(result?.items) ? result.items : (Array.isArray(result) ? result : []);
       setNotifications(items);
       setUnreadCount(result?.unread_count ?? 0);
+      setHasMoreNotifications(Boolean(result?.meta?.has_more ?? result?.has_more));
 
       // System unread notifications (ignoring invites that are already handled in pendingInvitations)
       const systemUnread = items.filter(n => !n.is_read && n.notification_type !== "project_invite");
@@ -365,6 +368,29 @@ function NotificationBell({ invitations: pendingInvitations, onAccept, onDecline
       // silent
     }
   }, [token]);
+
+  const handleLoadMoreNotifications = useCallback(async () => {
+    if (!token || loadingMore || !hasMoreNotifications) return;
+    setLoadingMore(true);
+    try {
+      const { listNotifications: listNotifs } = await import("../lib/api");
+      const result = await listNotifs(token, {
+        unreadOnly: false,
+        limit: 50,
+        offset: notifications.length,
+      });
+      const moreItems = Array.isArray(result?.items) ? result.items : [];
+      setNotifications((prev) => {
+        const seen = new Set(prev.map((n) => n.id));
+        return [...prev, ...moreItems.filter((n) => !seen.has(n.id))];
+      });
+      setHasMoreNotifications(Boolean(result?.meta?.has_more ?? result?.has_more));
+    } catch {
+      // silent
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [token, loadingMore, hasMoreNotifications, notifications.length]);
 
   // Fetch on token load + setup 10s polling fallback (pauses while tab is hidden)
   useVisibilityInterval(fetchNotifs, 10000);
@@ -666,6 +692,18 @@ function NotificationBell({ invitations: pendingInvitations, onAccept, onDecline
                   </li>
                 );
               })}
+              {hasMoreNotifications && (
+                <li className="px-4 py-2.5 text-center border-t border-[#F0F0F0]">
+                  <button
+                    type="button"
+                    disabled={loadingMore}
+                    onClick={handleLoadMoreNotifications}
+                    className="text-[12px] font-semibold text-[#3D3D3D] bg-transparent border-none cursor-pointer hover:text-[#0A0A0A] disabled:opacity-50"
+                  >
+                    {loadingMore ? "Loading…" : "Load more"}
+                  </button>
+                </li>
+              )}
             </ul>
           )}
         </div>

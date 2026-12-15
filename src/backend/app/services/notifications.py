@@ -99,12 +99,28 @@ def list_notifications_for_user(
     user_id: int,
     limit: int = 50,
     unread_only: bool = False,
+    offset: int = 0,
 ) -> list[UserNotification]:
     q = select(UserNotification).where(UserNotification.user_id == user_id)
     if unread_only:
         q = q.where(UserNotification.is_read == False)  # noqa: E712
-    q = q.order_by(UserNotification.id.desc()).limit(limit)
+    q = q.order_by(UserNotification.id.desc())
+    if offset:
+        q = q.offset(offset)
+    q = q.limit(limit)
     return list(session.scalars(q))
+
+
+def count_notifications_for_user(
+    session: Session,
+    user_id: int,
+    *,
+    unread_only: bool = False,
+) -> int:
+    q = select(func.count(UserNotification.id)).where(UserNotification.user_id == user_id)
+    if unread_only:
+        q = q.where(UserNotification.is_read == False)  # noqa: E712
+    return int(session.scalar(q) or 0)
 
 
 def count_unread_notifications(session: Session, user_id: int) -> int:

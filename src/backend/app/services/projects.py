@@ -14,8 +14,18 @@ from app.services.notifications import NOTIF_PROJECT_INVITE, NOTIF_PROJECT_REMOV
 from app.services.upload_storage import delete_stored_upload
 
 
-def list_projects(session: Session, user_id: int) -> list[Project]:
-    return project_access_service.list_projects_for_user(session, user_id)
+def list_projects(
+    session: Session,
+    user_id: int,
+    *,
+    limit: int | None = None,
+    offset: int = 0,
+) -> list[Project]:
+    return project_access_service.list_projects_for_user(session, user_id, limit=limit, offset=offset)
+
+
+def count_projects(session: Session, user_id: int) -> int:
+    return project_access_service.count_projects_for_user(session, user_id)
 
 
 def get_project_or_404(session: Session, project_id: int) -> Project:
@@ -89,14 +99,32 @@ def delete_project(session: Session, project: Project) -> None:
         delete_stored_upload(stored_path)
 
 
-def list_project_members(session: Session, project_id: int) -> list[ProjectMember]:
-    return list(
-        session.scalars(
-            select(ProjectMember)
-            .where(ProjectMember.project_id == project_id)
-            .options(joinedload(ProjectMember.user))
-            .order_by(ProjectMember.id)
+def list_project_members(
+    session: Session,
+    project_id: int,
+    *,
+    limit: int | None = None,
+    offset: int = 0,
+) -> list[ProjectMember]:
+    stmt = (
+        select(ProjectMember)
+        .where(ProjectMember.project_id == project_id)
+        .options(joinedload(ProjectMember.user))
+        .order_by(ProjectMember.id)
+    )
+    if offset:
+        stmt = stmt.offset(offset)
+    if limit is not None:
+        stmt = stmt.limit(limit)
+    return list(session.scalars(stmt))
+
+
+def count_project_members(session: Session, project_id: int) -> int:
+    return int(
+        session.scalar(
+            select(func.count(ProjectMember.id)).where(ProjectMember.project_id == project_id)
         )
+        or 0
     )
 
 

@@ -27,6 +27,7 @@ from app.schemas.contract import (
     ContractRead,
     ContractUpdate,
 )
+from app.schemas.pagination import MAX_PAGE_LIMIT, build_pagination_meta
 from app.services import ai_rate_limit
 from app.services import activity_logs as activity_log_service
 from app.services import compare as compare_service
@@ -57,13 +58,20 @@ def _ensure_contract_chat_streaming_enabled() -> None:
 @router.get("/projects/{project_id}/contracts")
 def list_contracts(
     project_id: int,
+    contract_type: str | None = Query(default=None),
+    limit: int | None = Query(default=None, ge=1, le=MAX_PAGE_LIMIT),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
     project_access_service.ensure_project_access_or_404(database, project_id, current_user.id)
-    contracts = document_service.list_documents(database, project_id)
+    total = document_service.count_documents(database, project_id, document_type=contract_type)
+    contracts = document_service.list_documents(
+        database, project_id, document_type=contract_type, limit=limit, offset=offset
+    )
     return {
-        "data": [ContractRead.model_validate(contract_service.serialize_contract(contract)).model_dump(mode="json") for contract in contracts]
+        "data": [ContractRead.model_validate(contract_service.serialize_contract(contract)).model_dump(mode="json") for contract in contracts],
+        "meta": build_pagination_meta(total=total, count=len(contracts), limit=limit, offset=offset),
     }
 
 
@@ -172,12 +180,21 @@ def delete_contract(
 @router.get("/contracts/{contract_id}/drafts")
 def list_contract_drafts(
     contract_id: int,
+    parse_status: str | None = Query(default=None),
+    limit: int | None = Query(default=None, ge=1, le=MAX_PAGE_LIMIT),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
     project_access_service.ensure_document_access_or_404(database, contract_id, current_user.id)
-    drafts = document_service.list_document_versions(database, contract_id)
-    return {"data": [ContractDraftRead.model_validate(contract_service.serialize_contract_draft(draft)).model_dump(mode="json") for draft in drafts]}
+    total = document_service.count_document_versions(database, contract_id, parse_status=parse_status)
+    drafts = document_service.list_document_versions(
+        database, contract_id, parse_status=parse_status, limit=limit, offset=offset
+    )
+    return {
+        "data": [ContractDraftRead.model_validate(contract_service.serialize_contract_draft(draft)).model_dump(mode="json") for draft in drafts],
+        "meta": build_pagination_meta(total=total, count=len(drafts), limit=limit, offset=offset),
+    }
 
 
 @router.post("/contracts/{contract_id}/drafts", status_code=status.HTTP_201_CREATED)

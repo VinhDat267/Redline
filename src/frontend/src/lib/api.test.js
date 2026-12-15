@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { humanizeError, ApiError } from "./api";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { humanizeError, ApiError, buildQueryString, listNotifications, listProjectsPage } from "./api";
 
 describe("humanizeError business-friendly mapping", () => {
     // --- Auth & Session errors ---
@@ -139,5 +139,55 @@ describe("ApiError", () => {
         expect(err.status).toBe(404);
         expect(err.payload).toEqual({ detail: "Not found" });
         expect(err.name).toBe("ApiError");
+    });
+});
+
+describe("pagination helpers", () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it("buildQueryString omits empty values and serializes pagination params", () => {
+        expect(buildQueryString({ limit: 20, offset: 40, status: "", unused: undefined })).toBe("?limit=20&offset=40");
+        expect(buildQueryString({})).toBe("");
+    });
+
+    it("listProjectsPage sends limit/offset and preserves meta", async () => {
+        const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+            ok: true,
+            status: 200,
+            json: async () => ({
+                data: [{ id: 1, name: "Alpha" }],
+                meta: { total: 3, limit: 1, offset: 0, has_more: true },
+            }),
+        });
+
+        const page = await listProjectsPage("csrf-tok", { limit: 1, offset: 0 });
+        expect(fetchSpy).toHaveBeenCalledWith(
+            expect.stringMatching(/\/api\/v1\/projects\?limit=1&offset=0$/),
+            expect.objectContaining({ method: "GET", credentials: "include" })
+        );
+        expect(page).toEqual({
+            items: [{ id: 1, name: "Alpha" }],
+            meta: { total: 3, limit: 1, offset: 0, has_more: true },
+        });
+    });
+
+    it("listNotifications forwards limit, offset, and unread_only and preserves meta", async () => {
+        const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+            ok: true,
+            status: 200,
+            json: async () => ({
+                data: { items: [], unread_count: 0 },
+                meta: { total: 0, limit: 25, offset: 50, has_more: false },
+            }),
+        });
+
+        const result = await listNotifications("csrf-tok", { unreadOnly: true, limit: 25, offset: 50 });
+        expect(fetchSpy).toHaveBeenCalledWith(
+            expect.stringMatching(/\/api\/v1\/notifications\?unread_only=true&limit=25&offset=50$/),
+            expect.objectContaining({ method: "GET" })
+        );
+        expect(result.meta).toEqual({ total: 0, limit: 25, offset: 50, has_more: false });
     });
 });
