@@ -495,7 +495,7 @@ describe("TraceabilityImpactPage", () => {
     await waitFor(() => {
       expect(screen.getAllByText("REQ-SEC-002").length).toBeGreaterThan(0);
     });
-    expect((await screen.findAllByText("✨ AI")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("AI")).length).toBeGreaterThan(0);
   });
 
   test("removes a visible AI suggestion after the same obligation is linked manually", async () => {

@@ -586,7 +586,7 @@ export function ReviewPanelPage() {
   }, [canReview, prevChange, nextChange, setSearchParams]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden', width: '100%', height: 'calc(100vh - 64px)', background: '#F5F5F5', color: '#1E2026', fontFamily: 'Inter, sans-serif', position: 'relative' }}>
+    <div className="ws-root" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden', width: '100%', height: 'calc(100vh - 52px)', background: '#F8F8F8', color: '#0A0A0A', fontFamily: 'inherit', position: 'relative' }}>
 
       {/* ─── Global Styles ───────────────────────────────────────── */}
       <style>{`
@@ -595,26 +595,26 @@ export function ReviewPanelPage() {
         @keyframes rwSlideInLeft { from { opacity:0; transform:translateX(-16px); } to { opacity:1; transform:translateX(0); } }
         .rw-fade-up { animation: rwFadeSlideUp 220ms cubic-bezier(.22,.68,0,1.2) both; }
         .rw-slide-left { animation: rwSlideInLeft 200ms ease-out both; }
-        .diff-token-added { background:rgba(46,189,133,0.18)!important; color:#15643E!important; font-weight:600!important; border-radius:3px!important; padding:0 3px!important; }
-        .diff-token-removed { background:rgba(246,70,93,0.14)!important; color:#A82045!important; text-decoration:line-through!important; border-radius:3px!important; padding:0 3px!important; }
-        .diff-content { font-family:'JetBrains Mono',monospace!important; font-size:13.5px!important; line-height:1.8!important; color:#2B2F36!important; white-space:pre-wrap!important; word-break:break-word!important; }
+        .diff-token-added { background:var(--ins-bg)!important; color:var(--ins)!important; text-decoration:underline!important; text-decoration-thickness:1px!important; text-underline-offset:3px!important; font-weight:inherit!important; border-radius:2px!important; padding:0 1px!important; }
+        .diff-token-removed { background:var(--del-bg)!important; color:var(--del)!important; text-decoration:line-through!important; text-decoration-thickness:1px!important; font-weight:inherit!important; border-radius:2px!important; padding:0 1px!important; }
+        .diff-content { font-family:inherit!important; font-size: 16px!important; line-height:1.7!important; color:#0A0A0A!important; white-space:pre-wrap!important; word-break:break-word!important; }
         .jv-half { flex:1; display:flex; flex-direction:column; overflow:hidden; }
-        .jv-half-body { flex:1; overflow-y:auto; padding:28px 32px; font-family:'JetBrains Mono',monospace; font-size:13.5px; line-height:1.8; color:#2B2F36; white-space:pre-wrap; word-break:break-word; }
-        .jv-nav-btn { display:flex; align-items:center; gap:6px; padding:5px 12px; border-radius:7px; border:1px solid #E6E8EA; background:#fff; color:#474D57; font-size:12px; font-weight:600; cursor:pointer; transition:all 150ms; }
-        .jv-nav-btn:hover:not(:disabled) { background:#F4F5F7; color:#1E2026; }
+        .jv-half-body { flex:1; overflow-y:auto; padding:28px 32px; font-family:inherit; font-size: 16px; line-height:1.7; color:#0A0A0A; white-space:pre-wrap; word-break:break-word; }
+        .jv-nav-btn { display:flex; align-items:center; gap:6px; padding:5px 12px; border-radius:7px; border:1px solid #E6E6E6; background:#fff; color:#3D3D3D; font-size: 13px; font-weight:600; cursor:pointer; transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease; }
+        .jv-nav-btn:hover:not(:disabled) { background:#F8F8F8; color:#0A0A0A; }
         .jv-nav-btn:disabled { opacity:0.35; cursor:not-allowed; }
-        .jv-status-chip { flex:1; display:flex; flex-direction:column; align-items:center; gap:3px; padding:6px 4px; border-radius:8px; border:1px solid #E6E8EA; background:#fff; font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:#848E9C; cursor:pointer; transition:all 150ms; }
+        .jv-status-chip { flex:1; display:flex; flex-direction:column; align-items:center; gap:3px; padding:6px 4px; border-radius:8px; border:1px solid #E6E6E6; background:#fff; font-size: 13px; font-weight: 600; letter-spacing: 0; color:#6B6B6B; cursor:pointer; transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease; }
         .jv-status-chip:hover { opacity:0.85; }
-        .queue-q-btn:hover { background:#F4F5F7!important; }
+        .queue-q-btn:hover { background:#F8F8F8!important; }
       `}</style>
 
       {/* ─── TOP NAVIGATION BAR ─────────────────────────────────── */}
-      <div style={{ flexShrink: 0, height: '52px', borderBottom: '1px solid #E6E8EA', background: '#fff', display: 'flex', alignItems: 'center', padding: '0 16px', gap: '10px', zIndex: 10 }}>
+      <div className="ws-toolbar" style={{ flexShrink: 0, height: '52px', borderBottom: '1px solid #E6E6E6', background: '#fff', display: 'flex', alignItems: 'center', padding: '0 16px', gap: '10px', zIndex: 10 }}>
 
         {/* Queue toggle */}
         <button type="button" onClick={() => setQueueOpen(o => !o)}
-          style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '5px 10px', borderRadius: '7px', border: '1px solid #E6E8EA', background: queueOpen ? '#FFF8E6' : '#fff', color: queueOpen ? '#B07D0A' : '#474D57', fontSize: '11px', fontWeight: 700, cursor: 'pointer', transition: 'all 150ms', flexShrink: 0 }}>
-          ☰ {queueOpen ? 'Hide' : `Queue (${filteredQueue.length})`}
+          style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '5px 10px', borderRadius: '7px', border: '1px solid #E6E6E6', background: queueOpen ? '#EEEEEE' : '#fff', color: queueOpen ? '#3D3D3D' : '#3D3D3D', fontSize: '13px', fontWeight: 600, cursor: 'pointer', transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease', flexShrink: 0 }}>
+          {queueOpen ? 'Hide' : `Queue (${filteredQueue.length})`}
         </button>
 
         {/* Export Review Report */}
@@ -629,7 +629,7 @@ export function ReviewPanelPage() {
               setError(err.message);
             } finally { setIsExportingReport(false); }
           }}
-          style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '5px 10px', borderRadius: '7px', border: '1px solid #E6E8EA', background: '#fff', color: '#474D57', fontSize: '11px', fontWeight: 600, cursor: !compareRun || filteredQueue.length === 0 || isExportingReport ? 'not-allowed' : 'pointer', opacity: !compareRun || filteredQueue.length === 0 || isExportingReport ? 0.6 : 1, transition: 'all 150ms', flexShrink: 0 }}>
+          style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '5px 10px', borderRadius: '7px', border: '1px solid #E6E6E6', background: '#fff', color: '#3D3D3D', fontSize: '13px', fontWeight: 600, cursor: !compareRun || filteredQueue.length === 0 || isExportingReport ? 'not-allowed' : 'pointer', opacity: !compareRun || filteredQueue.length === 0 || isExportingReport ? 0.6 : 1, transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease', flexShrink: 0 }}>
           {isExportingReport ? '…' : <><Download size={12} /> Export</>}
         </button>
 
@@ -639,7 +639,7 @@ export function ReviewPanelPage() {
             onClick={() => prevChange && updateQueueParams({ change: String(prevChange.id) })}>
             ← Prev
           </button>
-          <span style={{ fontSize: '12px', color: '#848E9C', fontWeight: 600, minWidth: '52px', textAlign: 'center' }}>
+          <span style={{ fontSize: '13px', color: '#6B6B6B', fontWeight: 600, minWidth: '52px', textAlign: 'center' }}>
             {currentChangeIndex >= 0 ? `${currentChangeIndex + 1} / ${filteredQueue.length}` : '— / —'}
           </span>
           <button type="button" className="jv-nav-btn" disabled={!nextChange}
@@ -649,33 +649,33 @@ export function ReviewPanelPage() {
         </div>
 
         {/* Divider */}
-        <div style={{ width: '1px', height: '20px', background: '#E6E8EA', flexShrink: 0 }} />
+        <div style={{ width: '1px', height: '20px', background: '#F3F3F3', flexShrink: 0 }} />
 
         {/* Change title + badges */}
-        <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, overflow: 'hidden' }}>
+        <div className="ws-title" style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, overflow: 'hidden' }}>
           {changeItem ? (
             <>
               <h2 style={{ position: 'absolute', width: '1px', height: '1px', padding: 0, margin: '-1px', overflow: 'hidden', clip: 'rect(0,0,0,0)', whiteSpace: 'nowrap', border: 0 }}>Review Workspace</h2>
-              <h1 style={{ fontSize: '14px', fontWeight: 700, color: '#1E2026', margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <h1 style={{ fontSize: '16px', fontWeight: 600, color: '#0A0A0A', margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {buildChangeHeadline(changeItem)}
               </h1>
               {(() => {
                 const ct = changeItem.change_type || 'modified';
-                const cfg = { added: ['#EBF9F4', '#16714E'], removed: ['#FFF1F0', '#C03050'], modified: ['#FFF8E6', '#B07D0A'] };
+                const cfg = { added: ['#EAF1FB', '#1D5FBF'], removed: ['#FFEDEA', '#C4242A'], modified: ['#EEEEEE', '#3D3D3D'] };
                 const [bg, col] = cfg[ct] || cfg.modified;
-                return <span style={{ fontSize: '9px', fontWeight: 800, padding: '2px 7px', borderRadius: '4px', background: bg, color: col, textTransform: 'uppercase', letterSpacing: '.04em', flexShrink: 0 }}>{ct}</span>;
+                return <span style={{ fontSize: '13px', fontWeight: 600, padding: '2px 7px', borderRadius: '4px', background: bg, color: col, flexShrink: 0 }}>{ct}</span>;
               })()}
-              <span style={{ fontSize: '10px', color: '#C0C6CF', fontFamily: 'monospace', flexShrink: 0 }}>#{changeItem.id}</span>
-              {compareRun && <span style={{ fontSize: '9px', fontWeight: 700, padding: '2px 6px', borderRadius: '4px', background: '#F4F5F7', color: '#848E9C', border: '1px solid #E6E8EA', flexShrink: 0 }}>{(() => { const n = Number(compareRun.id); return `CR-${String(n).padStart(4, '0')}`; })()}</span>}
+              <span style={{ fontSize: '13px', color: '#6B6B6B', fontFamily: 'var(--font-app-mono)', flexShrink: 0 }}>#{changeItem.id}</span>
+              {compareRun && <span style={{ fontSize: '13px', fontWeight: 600, padding: '2px 6px', borderRadius: '4px', background: '#F8F8F8', color: '#6B6B6B', border: '1px solid #E6E6E6', flexShrink: 0 }}>{(() => { const n = Number(compareRun.id); return `CR-${String(n).padStart(4, '0')}`; })()}</span>}
               {/* Surface */}
               {changeItem.section_title ? null : (
-                <span style={{ fontSize: '10px', color: '#848E9C', flexShrink: 0, display: 'flex', alignItems: 'center', gap: '3px' }}>
-                  <span style={{ padding: '1px 5px', borderRadius: '3px', background: '#F4F5F7', fontSize: '9px', fontFamily: 'monospace' }}>Clause #{changeItem.id}</span>
+                <span style={{ fontSize: '13px', color: '#6B6B6B', flexShrink: 0, display: 'flex', alignItems: 'center', gap: '3px' }}>
+                  <span style={{ padding: '1px 5px', borderRadius: '3px', background: '#F8F8F8', fontSize: '13px', fontFamily: 'var(--font-app-mono)' }}>Clause #{changeItem.id}</span>
                 </span>
               )}
             </>
           ) : (
-            <span style={{ fontSize: '13px', color: '#848E9C' }}>Select a change from the queue</span>
+            <span style={{ fontSize: '14px', color: '#6B6B6B' }}>Select a change from the queue</span>
           )}
         </div>
 
@@ -684,7 +684,7 @@ export function ReviewPanelPage() {
       {!canReview && (
         <p
           role="note"
-          style={{ flexShrink: 0, margin: 0, padding: '8px 16px', fontSize: '12px', color: '#474D57', background: '#F5F5F5', borderBottom: '1px solid #E6E8EA' }}
+          style={{ flexShrink: 0, margin: 0, padding: '8px 16px', fontSize: '13px', color: '#3D3D3D', background: '#F8F8F8', borderBottom: '1px solid #E6E6E6' }}
         >
           You have <strong>{projectRole || "viewer"}</strong> access to this project. Only reviewers, editors, admins, and owners can
           update review status, post comments, or generate AI review drafts.
@@ -692,24 +692,24 @@ export function ReviewPanelPage() {
       )}
 
       {/* ─── MAIN AREA (Queue drawer + Diff halves) ─────────────── */}
-      <div style={{ flex: 1, display: 'flex', overflow: 'hidden', position: 'relative' }}>
+      <div className="ws-panes" style={{ flex: 1, display: 'flex', overflow: 'hidden', position: 'relative' }}>
 
         {/* Queue slide-over panel */}
         {queueOpen && (
-          <section className="rw-slide-left" style={{ width: '240px', flexShrink: 0, display: 'flex', flexDirection: 'column', height: '100%', background: '#FAFAFA', borderRight: '1px solid #E6E8EA', zIndex: 5 }}>
-            <div style={{ padding: '10px 12px', borderBottom: '1px solid #E6E8EA', flexShrink: 0, display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              <h2 style={{ fontSize: '11px', fontWeight: 700, color: '#1E2026', margin: 0 }}>Clause Changes</h2>
+          <section className="rw-slide-left ws-pane" style={{ width: '240px', flexShrink: 0, display: 'flex', flexDirection: 'column', height: '100%', background: '#F8F8F8', borderRight: '1px solid #E6E6E6', zIndex: 5 }}>
+            <div style={{ padding: '10px 16px', borderBottom: '1px solid #E6E6E6', flexShrink: 0, display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <h2 style={{ fontSize: '13px', fontWeight: 600, color: '#0A0A0A', margin: 0 }}>Clause Changes</h2>
               <input type="search" aria-label="Search clause changes" value={queueSearch}
                 onChange={e => updateQueueParams({ queueSearch: e.target.value, page: null })}
                 placeholder="Search changes…"
-                onFocus={e => e.target.style.borderColor = '#F0B90B'}
-                onBlur={e => e.target.style.borderColor = '#E6E8EA'}
-                style={{ width: '100%', padding: '5px 9px', borderRadius: '6px', border: '1px solid #E6E8EA', background: '#fff', color: '#1E2026', fontSize: '12px', outline: 'none', boxSizing: 'border-box' }} />
-              <div style={{ display: 'flex', gap: '4px' }}>
+                onFocus={e => e.target.style.borderColor = '#0A0A0A'}
+                onBlur={e => e.target.style.borderColor = '#E6E6E6'}
+                style={{ width: '100%', padding: '5px 9px', borderRadius: '6px', border: '1px solid #E6E6E6', background: '#fff', color: '#0A0A0A', fontSize: '13px', outline: 'none', boxSizing: 'border-box' }} />
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px' }}>
                 <label htmlFor="rw-queue-filter" className="sr-only" style={{ position: 'absolute', width: '1px', height: '1px', padding: 0, margin: '-1px', overflow: 'hidden', clip: 'rect(0,0,0,0)', whiteSpace: 'nowrap', border: 0 }}>Review queue status</label>
-                {[['all', 'All', '#848E9C', 'Filter all'], ['open', '○', '#F6465D', 'Filter open'], ['in_review', '◑', '#F0B90B', 'Filter in review'], ['resolved', '●', '#2EBD85', 'Filter resolved']].map(([v, l, c, ariaLabel]) => (
+                {[['all', 'All', '#6B6B6B', 'Filter all'], ['open', 'Open', '#C4242A', 'Filter open'], ['in_review', 'In review', '#0A0A0A', 'Filter in review'], ['resolved', 'Resolved', '#2E7D32', 'Filter resolved']].map(([v, l, c, ariaLabel]) => (
                   <button key={v} type="button" aria-label={ariaLabel} onClick={() => updateQueueParams({ queueReviewStatus: v, page: null })}
-                    style={{ flex: 1, padding: '3px 0', borderRadius: '5px', border: `1px solid ${queueReviewStatus === v ? c + '88' : '#E6E8EA'}`, background: queueReviewStatus === v ? c + '18' : '#fff', color: queueReviewStatus === v ? c : '#848E9C', fontSize: '10px', fontWeight: 700, cursor: 'pointer', transition: 'all 150ms' }}>{l}
+                    style={{ flex: 1, padding: '3px 0', borderRadius: '5px', border: `1px solid ${queueReviewStatus === v ? c + '88' : '#E6E6E6'}`, background: queueReviewStatus === v ? c + '18' : '#fff', color: queueReviewStatus === v ? c : '#6B6B6B', fontSize: '13px', fontWeight: 600, cursor: 'pointer', transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease' }}>{l}
                   </button>
                 ))}
               </div>
@@ -717,35 +717,35 @@ export function ReviewPanelPage() {
             <div style={{ flex: 1, overflowY: 'auto' }}>
               {paginatedQueue.map(item => {
                 const sel = item.id === selectedChangeId;
-                const cc = item.change_type === 'added' ? '#2EBD85' : item.change_type === 'removed' ? '#F6465D' : '#F0B90B';
+                const cc = item.change_type === 'added' ? '#1D5FBF' : item.change_type === 'removed' ? '#C4242A' : '#0A0A0A';
                 const rs = item.review_status === 'resolved' ? '●' : item.review_status === 'in_review' ? '◑' : '○';
-                const rc = item.review_status === 'resolved' ? '#2EBD85' : item.review_status === 'in_review' ? '#F0B90B' : '#F6465D';
+                const rc = item.review_status === 'resolved' ? '#2E7D32' : item.review_status === 'in_review' ? '#0A0A0A' : '#C4242A';
                 return (
                   <button key={item.id} type="button" className="queue-q-btn"
                     aria-label={item.summary}
                     onClick={() => updateQueueParams({ change: String(item.id) })}
-                    style={{ width: '100%', display: 'flex', border: 'none', padding: 0, cursor: 'pointer', background: sel ? '#FFF8E6' : 'transparent', textAlign: 'left', borderBottom: '1px solid #F4F5F7', transition: 'background 120ms' }}>
+                    style={{ width: '100%', display: 'flex', border: 'none', padding: 0, cursor: 'pointer', background: sel ? '#EEEEEE' : 'transparent', textAlign: 'left', borderBottom: '1px solid #F0F0F0', transition: 'background 120ms' }}>
                     <div style={{ width: '3px', flexShrink: 0, background: cc, opacity: sel ? 1 : 0.2, borderRadius: '0 2px 2px 0' }} />
-                    <div style={{ flex: 1, padding: '9px 11px' }}>
+                    <div style={{ flex: 1, minWidth: 0, padding: '9px 13px' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '2px' }}>
-                        <span style={{ fontSize: '11px', fontWeight: 600, color: '#1E2026', lineHeight: 1.3, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.section_title || item.surface_key}</span>
-                        <span style={{ fontSize: '12px', color: rc, flexShrink: 0, marginLeft: '4px' }}>{rs}</span>
+                        <span style={{ fontSize: '13px', fontWeight: 600, color: '#0A0A0A', lineHeight: 1.35, flex: 1, minWidth: 0 }}>{item.section_title || item.surface_key}</span>
+                        <span style={{ fontSize: '13px', color: rc, flexShrink: 0, marginLeft: '4px' }}>{rs}</span>
                       </div>
-                      <p style={{ fontSize: '10px', color: '#848E9C', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 1, WebkitBoxOrient: 'vertical' }}>{item.summary || item.change_type}</p>
+                      <p style={{ fontSize: '13px', color: '#6B6B6B', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 1, WebkitBoxOrient: 'vertical' }}>{item.summary || item.change_type}</p>
                     </div>
                   </button>
                 );
               })}
               {filteredQueue.length > REVIEW_QUEUE_PAGE_SIZE && (
                 <>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 12px', borderBottom: '1px solid #E6E8EA' }}>
-                    <span style={{ fontSize: '10px', color: '#848E9C' }}>Page {currentPage} of {totalPages}</span>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 16px', borderBottom: '1px solid #E6E6E6' }}>
+                    <span style={{ fontSize: '13px', color: '#6B6B6B' }}>Page {currentPage} of {totalPages}</span>
                   </div>
-                  <div style={{ display: 'flex', gap: '5px', padding: '8px 12px', borderTop: '1px solid #E6E8EA' }}>
+                  <div style={{ display: 'flex', gap: '5px', padding: '8px 12px', borderTop: '1px solid #E6E6E6' }}>
                     {[['\u2039', 'Previous page', currentPage <= 1, () => updateQueueParams({ page: currentPage - 1 })],
                     ['\u203a', 'Next page', currentPage >= totalPages, () => updateQueueParams({ page: currentPage + 1 })]].map(([l, label, d, fn]) => (
                       <button key={l} type="button" aria-label={label} disabled={!!d} onClick={fn}
-                        style={{ flex: 1, padding: '3px', borderRadius: '5px', border: '1px solid #E6E8EA', background: '#fff', color: '#474D57', fontSize: '13px', fontWeight: 700, cursor: d ? 'not-allowed' : 'pointer', opacity: d ? 0.4 : 1 }}>{l}</button>
+                        style={{ flex: 1, padding: '3px', borderRadius: '5px', border: '1px solid #E6E6E6', background: '#fff', color: '#3D3D3D', fontSize: '14px', fontWeight: 600, cursor: d ? 'not-allowed' : 'pointer', opacity: d ? 0.4 : 1 }}>{l}</button>
                     ))}
                   </div>
                 </>
@@ -756,21 +756,21 @@ export function ReviewPanelPage() {
 
         {/* ── FULL-SCREEN DIFF: OLD | NEW ──────────────────────── */}
         {changeItem ? (
-          <div key={changeItem.id} className="rw-fade-up" style={{ flex: 1, display: 'flex', overflow: 'hidden', minWidth: 0 }}>
+          <div key={changeItem.id} className="rw-fade-up ws-pane ws-pane-main ws-split" style={{ flex: 1, display: 'flex', overflow: 'hidden', minWidth: 0 }}>
 
             {/* OLD half */}
-            <div className="jv-half" style={{ borderRight: '2px solid #F0B90B22' }}>
-              <div style={{ flexShrink: 0, height: '36px', display: 'flex', alignItems: 'center', padding: '0 24px', background: '#FFF1F0', borderBottom: '1px solid #F6465D22', gap: '8px' }}>
-                <span style={{ display: 'inline-block', width: '8px', height: '8px', borderRadius: '50%', background: '#F6465D', flexShrink: 0 }} />
-                <span style={{ fontSize: '10px', fontWeight: 700, color: '#C03050', textTransform: 'uppercase', letterSpacing: '.07em' }}>Original</span>
-                <span title={compareRun?.source_version?.version_label ?? 'v1'} style={{ fontSize: '10px', color: '#C03050', opacity: .7, marginLeft: '4px', maxWidth: '120px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'inline-block', verticalAlign: 'middle' }}>{compareRun?.source_version?.version_label ?? 'v1'}</span>
+            <div className="jv-half" style={{ borderRight: '2px solid #E6E6E6' }}>
+              <div style={{ flexShrink: 0, height: '36px', display: 'flex', alignItems: 'center', padding: '0 24px', background: '#FFFFFF', borderBottom: '1px solid #E6E6E6', gap: '8px' }}>
+                <span style={{ display: 'inline-block', width: '8px', height: '8px', borderRadius: '50%', background: '#C4242A', flexShrink: 0 }} />
+                <span style={{ fontSize: '13px', fontWeight: 600, color: '#0A0A0A' }}>Original</span>
+                <span title={compareRun?.source_version?.version_label ?? 'v1'} style={{ fontSize: '13px', color: '#6B6B6B', marginLeft: '4px', maxWidth: '120px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'inline-block', verticalAlign: 'middle' }}>{compareRun?.source_version?.version_label ?? 'v1'}</span>
               </div>
               <div className="jv-half-body">
                 {diffParts.length === 0
-                  ? <span style={{ color: '#C0C6CF', fontStyle: 'italic' }}>No content</span>
+                  ? <span style={{ color: '#6B6B6B', fontStyle: 'italic' }}>No content</span>
                   : oldTokens.map((part, i) => (
                     part.removed
-                      ? <mark key={i} style={{ background: 'rgba(246,70,93,0.15)', color: '#A82045', textDecoration: 'line-through', textDecorationColor: '#F6465D', borderRadius: '3px', padding: '0 2px', fontWeight: 600 }}>{part.value}</mark>
+                      ? <mark key={i} style={{ background: '#FFEDEA', color: '#C4242A', textDecoration: 'line-through', textDecorationThickness: '1px', borderRadius: '2px', padding: '0 1px' }}>{part.value}</mark>
                       : <span key={i}>{part.value}</span>
                   ))
                 }
@@ -779,23 +779,23 @@ export function ReviewPanelPage() {
 
             {/* NEW half */}
             <div className="jv-half">
-              <div style={{ flexShrink: 0, height: '36px', display: 'flex', alignItems: 'center', padding: '0 24px', background: '#EBF9F4', borderBottom: '1px solid #2EBD8522', gap: '8px' }}>
-                <span style={{ display: 'inline-block', width: '8px', height: '8px', borderRadius: '50%', background: '#2EBD85', flexShrink: 0 }} />
-                <span style={{ fontSize: '10px', fontWeight: 700, color: '#16714E', textTransform: 'uppercase', letterSpacing: '.07em' }}>Revised</span>
-                <span title={compareRun?.target_version?.version_label ?? 'v2'} style={{ fontSize: '10px', color: '#16714E', opacity: .7, marginLeft: '4px', maxWidth: '120px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'inline-block', verticalAlign: 'middle' }}>{compareRun?.target_version?.version_label ?? 'v2'}</span>
+              <div style={{ flexShrink: 0, height: '36px', display: 'flex', alignItems: 'center', padding: '0 24px', background: '#FFFFFF', borderBottom: '1px solid #E6E6E6', gap: '8px' }}>
+                <span style={{ display: 'inline-block', width: '8px', height: '8px', borderRadius: '50%', background: '#1D5FBF', flexShrink: 0 }} />
+                <span style={{ fontSize: '13px', fontWeight: 600, color: '#0A0A0A' }}>Revised</span>
+                <span title={compareRun?.target_version?.version_label ?? 'v2'} style={{ fontSize: '13px', color: '#6B6B6B', marginLeft: '4px', maxWidth: '120px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'inline-block', verticalAlign: 'middle' }}>{compareRun?.target_version?.version_label ?? 'v2'}</span>
                 {changeItem.ai_review_draft && (() => {
                   const risk = (changeItem.ai_review_draft.risk_level || '').toLowerCase();
-                  const cfg = { high: ['#FFF1F0', '#C03050'], medium: ['#FFF8E6', '#B07D0A'], low: ['#EBF9F4', '#16714E'] };
+                  const cfg = { high: ['#FFEDEA', '#C4242A'], medium: ['#EEEEEE', '#3D3D3D'], low: ['#DCFAE5', '#2E7D32'] };
                   const [bg, col] = cfg[risk] || cfg.medium;
-                  return risk ? <span style={{ marginLeft: 'auto', fontSize: '9px', fontWeight: 800, padding: '1px 7px', borderRadius: '4px', background: bg, color: col, textTransform: 'uppercase', letterSpacing: '.05em' }}>{risk} risk</span> : null;
+                  return risk ? <span style={{ marginLeft: 'auto', fontSize: '13px', fontWeight: 600, padding: '1px 7px', borderRadius: '4px', background: bg, color: col, }}>{risk} risk</span> : null;
                 })()}
               </div>
-              <div className="jv-half-body" style={{ background: changeItem.change_type === 'added' ? '#F8FFFE' : changeItem.change_type === 'removed' ? '#FFFAFA' : '#FFFFFF' }}>
+              <div className="jv-half-body" style={{ background: changeItem.change_type === 'added' ? '#FFFFFF' : changeItem.change_type === 'removed' ? '#F8F8F8' : '#FFFFFF' }}>
                 {diffParts.length === 0
-                  ? <span style={{ color: '#C0C6CF', fontStyle: 'italic' }}>No content</span>
+                  ? <span style={{ color: '#6B6B6B', fontStyle: 'italic' }}>No content</span>
                   : newTokens.map((part, i) => (
                     part.added
-                      ? <mark key={i} style={{ background: 'rgba(46,189,133,0.18)', color: '#15643E', borderRadius: '3px', padding: '0 2px', fontWeight: 600, textDecoration: 'none' }}>{part.value}</mark>
+                      ? <mark key={i} style={{ background: '#EAF1FB', color: '#1D5FBF', textDecoration: 'underline', textDecorationThickness: '1px', textUnderlineOffset: '3px', borderRadius: '2px', padding: '0 1px' }}>{part.value}</mark>
                       : <span key={i}>{part.value}</span>
                   ))
                 }
@@ -804,32 +804,32 @@ export function ReviewPanelPage() {
 
             {/* AI sticky sidebar (only when AI draft exists) */}
             {changeItem.ai_review_draft?.explanation && (
-              <section style={{ width: '260px', flexShrink: 0, borderLeft: '1px solid #E6E8EA', background: '#FAFAFA', display: 'flex', flexDirection: 'column', overflowY: 'auto' }}>
-                <div style={{ padding: '10px 14px', borderBottom: '1px solid #E6E8EA' }}>
+              <section className="ws-pane" style={{ width: '260px', flexShrink: 0, borderLeft: '1px solid #E6E6E6', background: '#F8F8F8', display: 'flex', flexDirection: 'column', overflowY: 'auto' }}>
+                <div style={{ padding: '10px 14px', borderBottom: '1px solid #E6E6E6' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
-                    <div style={{ width: '18px', height: '18px', borderRadius: '5px', background: '#FFF8E6', border: '1px solid #F0B90B44', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <Sparkles size={11} style={{ color: '#B07D0A' }} />
+                    <div style={{ width: '18px', height: '18px', borderRadius: '5px', background: '#EEEEEE', border: '1px solid #E6E6E6', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                      <Sparkles size={11} style={{ color: '#3D3D3D' }} />
                     </div>
-                    <h3 style={{ fontSize: '10px', fontWeight: 700, color: '#848E9C', textTransform: 'uppercase', letterSpacing: '.06em', margin: 0 }}>AI Insight</h3>
+                    <h3 style={{ fontSize: '13px', fontWeight: 600, color: '#6B6B6B', margin: 0 }}>AI Insight</h3>
                   </div>
-                  <p style={{ fontSize: '12px', color: '#474D57', lineHeight: 1.65 }}>{changeItem.ai_review_draft.explanation}</p>
+                  <p style={{ fontSize: '13px', color: '#3D3D3D', lineHeight: 1.65 }}>{changeItem.ai_review_draft.explanation}</p>
                   {aiConfidenceLabel && (
-                    <span style={{ marginTop: '6px', display: 'inline-block', fontSize: '10px', fontWeight: 700, padding: '1px 7px', borderRadius: '4px', background: '#F4F5F7', color: '#848E9C', border: '1px solid #E6E8EA' }}>
+                    <span style={{ marginTop: '6px', display: 'inline-block', fontSize: '13px', fontWeight: 600, padding: '1px 7px', borderRadius: '4px', background: '#F8F8F8', color: '#6B6B6B', border: '1px solid #E6E6E6' }}>
                       {aiConfidenceLabel} confidence
                     </span>
                   )}
                   {changeItem.ai_review_draft.provider_used && (
-                    <span style={{ marginTop: '4px', display: 'inline-block', marginLeft: '4px', fontSize: '10px', fontWeight: 700, padding: '1px 7px', borderRadius: '4px', background: '#EBF9F4', color: '#16714E', border: '1px solid #2EBD8544' }}>
-                      ✦ AI Generated ({changeItem.ai_review_draft.provider_used})
+                    <span style={{ marginTop: '4px', display: 'inline-block', marginLeft: '4px', fontSize: '13px', fontWeight: 600, padding: '1px 7px', borderRadius: '4px', background: '#EEEEEE', color: '#3D3D3D', border: '1px solid #B7E4C7' }}>
+                      AI draft ({changeItem.ai_review_draft.provider_used})
                     </span>
                   )}
                   {changeItem.ai_review_draft.fallback_used && (
-                    <span style={{ marginTop: '4px', display: 'inline-block', marginLeft: '4px', fontSize: '10px', fontWeight: 700, padding: '1px 7px', borderRadius: '4px', background: '#FFF1F0', color: '#C03050', border: '1px solid #F6465D44' }}>
+                    <span style={{ marginTop: '4px', display: 'inline-block', marginLeft: '4px', fontSize: '13px', fontWeight: 600, padding: '1px 7px', borderRadius: '4px', background: '#FFEDEA', color: '#C4242A', border: '1px solid #F3C4C1' }}>
                       Fallback used
                     </span>
                   )}
                   {changeItem.ai_review_draft.error_message && (
-                    <p style={{ marginTop: '6px', fontSize: '11px', color: '#C03050', lineHeight: 1.5 }}>
+                    <p style={{ marginTop: '6px', fontSize: '13px', color: '#C4242A', lineHeight: 1.5 }}>
                       AI error: {changeItem.ai_review_draft.error_message}
                     </p>
                   )}
@@ -837,33 +837,33 @@ export function ReviewPanelPage() {
                   {canReview && (
                     <button type="button"
                       onClick={() => { setReviewSummary(changeItem.ai_review_draft.explanation); setReviewMessage('AI insight applied as review note.'); }}
-                      style={{ marginTop: '8px', width: '100%', padding: '5px 0', borderRadius: '6px', border: '1px solid #F0B90B44', background: '#FFF8E6', color: '#B07D0A', fontSize: '10px', fontWeight: 700, cursor: 'pointer', transition: 'all 150ms' }}
-                      onMouseEnter={e => e.currentTarget.style.background = '#F0B90B22'}
-                      onMouseLeave={e => e.currentTarget.style.background = '#FFF8E6'}>
-                      ✦ Apply as Review Note
+                      style={{ marginTop: '8px', width: '100%', padding: '5px 0', borderRadius: '6px', border: '1px solid #E6E6E6', background: '#EEEEEE', color: '#3D3D3D', fontSize: '13px', fontWeight: 600, cursor: 'pointer', transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease' }}
+                      onMouseEnter={e => e.currentTarget.style.background = '#EEEEEE'}
+                      onMouseLeave={e => e.currentTarget.style.background = '#EEEEEE'}>
+                      Apply as review note
                     </button>
                   )}
                 </div>
                 {changeItem.ai_review_draft.draft_comment && (
-                  <div style={{ padding: '10px 14px', borderBottom: '1px solid #E6E8EA' }}>
-                    <p style={{ fontSize: '9px', fontWeight: 700, color: '#2EBD85', textTransform: 'uppercase', letterSpacing: '.06em', marginBottom: '5px' }}>✦ Suggested Redline</p>
-                    <p style={{ fontSize: '11px', color: '#474D57', fontFamily: 'JetBrains Mono, monospace', lineHeight: 1.7 }}>{changeItem.ai_review_draft.draft_comment}</p>
+                  <div style={{ padding: '10px 14px', borderBottom: '1px solid #E6E6E6' }}>
+                    <p style={{ fontSize: '13px', fontWeight: 600, color: '#0A0A0A', marginBottom: '5px' }}>Suggested redline</p>
+                    <p style={{ fontSize: '13px', color: '#3D3D3D', fontFamily: 'inherit', lineHeight: 1.7 }}>{changeItem.ai_review_draft.draft_comment}</p>
                     {/* Action: Post AI draft as comment */}
                     {canReview && (
                       <button type="button"
                         onClick={() => { setCommentDraft(changeItem.ai_review_draft.draft_comment); setCommentsOpen(true); }}
-                        style={{ marginTop: '6px', width: '100%', padding: '5px 0', borderRadius: '6px', border: '1px solid #2EBD8544', background: '#EBF9F4', color: '#16714E', fontSize: '10px', fontWeight: 700, cursor: 'pointer', transition: 'all 150ms' }}
-                        onMouseEnter={e => e.currentTarget.style.background = '#2EBD8522'}
-                        onMouseLeave={e => e.currentTarget.style.background = '#EBF9F4'}>
-                        💬 Use as Comment Draft
+                        style={{ marginTop: '6px', width: '100%', padding: '5px 0', borderRadius: '6px', border: '1px solid #D4D4D4', background: '#FFFFFF', color: '#0A0A0A', fontSize: '13px', fontWeight: 600, cursor: 'pointer', transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease' }}
+                        onMouseEnter={e => e.currentTarget.style.background = '#F3F3F3'}
+                        onMouseLeave={e => e.currentTarget.style.background = '#FFFFFF'}>
+                        Use as comment draft
                       </button>
                     )}
                   </div>
                 )}
                 {changeItem.ai_review_draft.suggested_checks && (
                   <div style={{ padding: '10px 14px' }}>
-                    <p style={{ fontSize: '9px', fontWeight: 700, color: '#848E9C', textTransform: 'uppercase', letterSpacing: '.06em', marginBottom: '5px' }}>Checklist</p>
-                    <p style={{ fontSize: '11px', color: '#474D57', lineHeight: 1.65 }}>{changeItem.ai_review_draft.suggested_checks}</p>
+                    <p style={{ fontSize: '13px', fontWeight: 600, color: '#6B6B6B', marginBottom: '5px' }}>Checklist</p>
+                    <p style={{ fontSize: '13px', color: '#3D3D3D', lineHeight: 1.65 }}>{changeItem.ai_review_draft.suggested_checks}</p>
                   </div>
                 )}
               </section>
@@ -872,13 +872,13 @@ export function ReviewPanelPage() {
         ) : (
           /* Empty state */
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px' }}>
-            <div style={{ width: '64px', height: '64px', borderRadius: '16px', background: '#F4F5F7', border: '1px solid #E6E8EA', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <FileDiff size={28} style={{ color: '#C0C6CF' }} />
+            <div style={{ width: '64px', height: '64px', borderRadius: '16px', background: '#F8F8F8', border: '1px solid #E6E6E6', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <FileDiff size={28} style={{ color: '#6B6B6B' }} />
             </div>
-            <p style={{ fontSize: '16px', fontWeight: 700, color: '#1E2026' }}>Open the queue to start reviewing</p>
-            <p style={{ fontSize: '13px', color: '#848E9C' }}>Click "Queue" above or use Prev / Next to navigate clause changes.</p>
+            <p style={{ fontSize: '16px', fontWeight: 600, color: '#0A0A0A' }}>Open the queue to start reviewing</p>
+            <p style={{ fontSize: '14px', color: '#6B6B6B' }}>Click "Queue" above or use Prev / Next to navigate clause changes.</p>
             <button type="button" onClick={() => setQueueOpen(true)}
-              style={{ marginTop: '4px', padding: '9px 24px', borderRadius: '8px', background: '#F0B90B', color: '#1E2026', border: 'none', fontSize: '13px', fontWeight: 700, cursor: 'pointer', boxShadow: '0 2px 10px rgba(240,185,11,0.3)' }}>
+              style={{ marginTop: '4px', padding: '9px 24px', borderRadius: '8px', background: '#141414', color: '#FFFFFF', border: 'none', fontSize: '14px', fontWeight: 600, cursor: 'pointer', boxShadow: 'none' }}>
               Open Queue →
             </button>
           </div>
@@ -887,22 +887,22 @@ export function ReviewPanelPage() {
 
       {/* ─── BOTTOM DECISION BAR ─────────────────────────────────── */}
       {selectedChangeReady && (
-        <section role="region" aria-label="Human review command" style={{ flexShrink: 0, height: '72px', borderTop: '2px solid #E6E8EA', background: '#fff', display: 'flex', alignItems: 'center', padding: '0 20px', gap: '14px', zIndex: 10, boxShadow: '0 -4px 20px rgba(0,0,0,0.06)' }}>
+        <section role="region" aria-label="Human review command" className="ws-toolbar ws-decision" style={{ flexShrink: 0, height: '72px', borderTop: '2px solid #E6E6E6', background: '#fff', display: 'flex', alignItems: 'center', padding: '0 20px', gap: '14px', zIndex: 10, boxShadow: '0 -4px 20px rgba(0,0,0,0.06)' }}>
 
           {canReview ? (
             <>
               {/* Status quick chips */}
               <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
-                <h3 style={{ fontSize: '10px', fontWeight: 700, color: '#848E9C', textTransform: 'uppercase', letterSpacing: '.05em', alignSelf: 'center', marginRight: '2px', margin: 0 }}>Verdict:</h3>
-                {[['open', 'Open', CircleDashed, '#FFF1F0', '#F6465D44', '#C03050'],
-                ['in_review', 'In Review', Clock, '#FFF8E6', '#F0B90B44', '#B07D0A'],
-                ['resolved', 'Resolved ✓', CheckCircle2, '#EBF9F4', '#2EBD8544', '#16714E']
+                <h3 style={{ fontSize: '13px', fontWeight: 600, color: '#6B6B6B', alignSelf: 'center', marginRight: '2px', margin: 0 }}>Verdict:</h3>
+                {[['open', 'Open', CircleDashed, '#FFEDEA', '#FFEDEA', '#C4242A'],
+                ['in_review', 'In Review', Clock, '#EEEEEE', '#EEEEEE', '#3D3D3D'],
+                ['resolved', 'Resolved', CheckCircle2, '#DCFAE5', '#DCFAE5', '#2E7D32']
                 ].map(([val, lbl, Icon, bg, bdr, col]) => {
                   const active = reviewStatus === val;
                   return (
                     <button key={val} type="button" className="jv-status-chip"
                       onClick={() => setReviewStatus(val)}
-                      style={{ padding: '5px 12px', flexDirection: 'row', gap: '5px', borderColor: active ? bdr : '#E6E8EA', background: active ? bg : '#fff', color: active ? col : '#848E9C' }}>
+                      style={{ padding: '5px 12px', flexDirection: 'row', gap: '5px', borderColor: active ? bdr : '#F3F3F3', background: active ? bg : '#fff', color: active ? col : '#6B6B6B' }}>
                       <Icon size={12} /> {lbl}
                     </button>
                   );
@@ -910,13 +910,13 @@ export function ReviewPanelPage() {
               </div>
 
               {/* Separator */}
-              <div style={{ width: '1px', height: '32px', background: '#E6E8EA', flexShrink: 0 }} />
+              <div style={{ width: '1px', height: '32px', background: '#F3F3F3', flexShrink: 0 }} />
 
               {/* Assignee */}
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-                <label htmlFor="rw-assignee" style={{ fontSize: '10px', fontWeight: 700, color: '#848E9C', textTransform: 'uppercase', letterSpacing: '.05em' }}>Assignee</label>
+                <label htmlFor="rw-assignee" style={{ fontSize: '13px', fontWeight: 600, color: '#6B6B6B', }}>Assignee</label>
                 <select id="rw-assignee" aria-label="Assignee" value={assigneeUserId} onChange={e => setAssigneeUserId(e.target.value)}
-                  style={{ padding: '5px 8px', borderRadius: '6px', border: '1px solid #E6E8EA', background: '#F4F5F7', color: '#1E2026', fontSize: '12px', outline: 'none', maxWidth: '140px' }}>
+                  style={{ padding: '5px 8px', borderRadius: '6px', border: '1px solid #E6E6E6', background: '#F8F8F8', color: '#0A0A0A', fontSize: '13px', outline: 'none', maxWidth: '140px' }}>
                   <option value="">No assignee</option>
                   {assigneeOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
                 </select>
@@ -924,41 +924,41 @@ export function ReviewPanelPage() {
 
               {/* Notes inline */}
               <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
-                <label htmlFor="rw-summary" style={{ fontSize: '10px', fontWeight: 700, color: '#848E9C', textTransform: 'uppercase', letterSpacing: '.05em', flexShrink: 0 }}>Review summary</label>
+                <label htmlFor="rw-summary" style={{ fontSize: '13px', fontWeight: 600, color: '#6B6B6B', flexShrink: 0 }}>Review summary</label>
                 <input id="rw-summary" type="text" aria-label="Review summary" value={reviewSummary} onChange={e => setReviewSummary(e.target.value)}
                   placeholder="Add a brief note…"
-                  onFocus={e => e.target.style.borderColor = '#F0B90B'}
-                  onBlur={e => e.target.style.borderColor = '#E6E8EA'}
-                  style={{ flex: 1, padding: '5px 10px', borderRadius: '6px', border: '1px solid #E6E8EA', background: '#F4F5F7', color: '#1E2026', fontSize: '12px', outline: 'none', minWidth: 0 }} />
+                  onFocus={e => e.target.style.borderColor = '#0A0A0A'}
+                  onBlur={e => e.target.style.borderColor = '#E6E6E6'}
+                  style={{ flex: 1, padding: '5px 10px', borderRadius: '6px', border: '1px solid #E6E6E6', background: '#F8F8F8', color: '#0A0A0A', fontSize: '13px', outline: 'none', minWidth: 0 }} />
               </div>
 
               {/* Separator */}
-              <div style={{ width: '1px', height: '32px', background: '#E6E8EA', flexShrink: 0 }} />
+              <div style={{ width: '1px', height: '32px', background: '#F3F3F3', flexShrink: 0 }} />
             </>
           ) : (
             <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-              <span style={{ fontSize: '10px', fontWeight: 700, color: '#848E9C', textTransform: 'uppercase', letterSpacing: '.05em' }}>Status:</span>
-              <span style={{ fontSize: '12px', fontWeight: 700, color: '#1E2026' }}>{formatReviewStatus(reviewStatus)}</span>
+              <span style={{ fontSize: '13px', fontWeight: 600, color: '#6B6B6B', }}>Status:</span>
+              <span style={{ fontSize: '13px', fontWeight: 600, color: '#0A0A0A' }}>{formatReviewStatus(reviewStatus)}</span>
               {changeItem?.assignee_display_name && (
-                <span style={{ fontSize: '12px', color: '#848E9C' }}>· Assignee: {changeItem.assignee_display_name}</span>
+                <span style={{ fontSize: '13px', color: '#6B6B6B' }}>· Assignee: {changeItem.assignee_display_name}</span>
               )}
             </div>
           )}
 
           {/* Comments toggle */}
           <button type="button" aria-label="Toggle comments" onClick={() => setCommentsOpen(o => !o)}
-            style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '6px 12px', borderRadius: '7px', border: '1px solid #E6E8EA', background: commentsOpen ? '#EBF9F4' : '#fff', color: commentsOpen ? '#16714E' : '#474D57', fontSize: '12px', fontWeight: 700, cursor: 'pointer', transition: 'all 150ms', flexShrink: 0 }}>
-            💬 {changeItem?.comments?.length ?? 0}
+            style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '6px 12px', borderRadius: '7px', border: '1px solid #E6E6E6', background: commentsOpen ? '#EEEEEE' : '#fff', color: commentsOpen ? '#0A0A0A' : '#3D3D3D', fontSize: '13px', fontWeight: 600, cursor: 'pointer', transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease', flexShrink: 0 }}>
+            <MessageSquare size={14} aria-hidden="true" /> {changeItem?.comments?.length ?? 0}
           </button>
 
           {/* AI Review */}
           {canReview && (
             <button type="button" disabled={isRegeneratingAiDraft || !selectedChangeReady} onClick={handleRegenerateAiDraft}
-              onMouseEnter={e => { if (!e.currentTarget.disabled) { e.currentTarget.style.transform = 'translateY(-1px)'; e.currentTarget.style.boxShadow = '0 4px 12px rgba(240,185,11,0.35)'; } }}
-              onMouseLeave={e => { e.currentTarget.style.transform = ''; e.currentTarget.style.boxShadow = '0 2px 6px rgba(240,185,11,0.2)'; }}
-              style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '6px 14px', borderRadius: '7px', background: '#F4F5F7', color: '#474D57', border: '1px solid #E6E8EA', fontSize: '12px', fontWeight: 700, cursor: isRegeneratingAiDraft || !selectedChangeReady ? 'not-allowed' : 'pointer', opacity: isRegeneratingAiDraft || !selectedChangeReady ? 0.5 : 1, transition: 'all 150ms', flexShrink: 0 }}>
+              onMouseEnter={e => { if (!e.currentTarget.disabled) { e.currentTarget.style.transform = 'translateY(-1px)'; e.currentTarget.style.boxShadow = 'none'; } }}
+              onMouseLeave={e => { e.currentTarget.style.transform = ''; e.currentTarget.style.boxShadow = 'none'; }}
+              style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '6px 14px', borderRadius: '7px', background: '#F8F8F8', color: '#3D3D3D', border: '1px solid #E6E6E6', fontSize: '13px', fontWeight: 600, cursor: isRegeneratingAiDraft || !selectedChangeReady ? 'not-allowed' : 'pointer', opacity: isRegeneratingAiDraft || !selectedChangeReady ? 0.5 : 1, transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease', flexShrink: 0 }}>
               {isRegeneratingAiDraft
-                ? <><div style={{ width: '11px', height: '11px', borderRadius: '50%', border: '2px solid rgba(71,77,87,0.3)', borderTopColor: '#474D57', animation: 'rwSpin 0.8s linear infinite' }} /> Generating…</>
+                ? <><div style={{ width: '11px', height: '11px', borderRadius: '50%', border: '2px solid rgba(71,77,87,0.3)', borderTopColor: '#D4D4D4', animation: 'rwSpin 0.8s linear infinite' }} /> Generating…</>
                 : <><Sparkles size={13} /> {changeItem?.ai_review_draft ? 'Refresh AI' : 'AI Review'}</>}
             </button>
           )}
@@ -966,11 +966,11 @@ export function ReviewPanelPage() {
           {/* Save */}
           {canReview && (
             <button type="button" disabled={isSavingReview || !selectedChangeReady} onClick={handleSaveReview}
-              onMouseEnter={e => { if (!e.currentTarget.disabled) { e.currentTarget.style.transform = 'translateY(-1px)'; e.currentTarget.style.boxShadow = '0 4px 14px rgba(240,185,11,0.4)'; } }}
-              onMouseLeave={e => { e.currentTarget.style.transform = ''; e.currentTarget.style.boxShadow = '0 2px 6px rgba(240,185,11,0.2)'; }}
-              style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '7px 20px', borderRadius: '8px', background: '#F0B90B', color: '#1E2026', border: 'none', fontSize: '13px', fontWeight: 700, cursor: isSavingReview || !selectedChangeReady ? 'not-allowed' : 'pointer', opacity: isSavingReview || !selectedChangeReady ? 0.6 : 1, boxShadow: '0 2px 6px rgba(240,185,11,0.2)', transition: 'all 150ms', flexShrink: 0 }}>
+              onMouseEnter={e => { if (!e.currentTarget.disabled) { e.currentTarget.style.transform = 'translateY(-1px)'; e.currentTarget.style.boxShadow = 'none'; } }}
+              onMouseLeave={e => { e.currentTarget.style.transform = ''; e.currentTarget.style.boxShadow = 'none'; }}
+              style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '7px 20px', borderRadius: '8px', background: '#141414', color: '#FFFFFF', border: 'none', fontSize: '14px', fontWeight: 600, cursor: isSavingReview || !selectedChangeReady ? 'not-allowed' : 'pointer', opacity: isSavingReview || !selectedChangeReady ? 0.6 : 1, boxShadow: 'none', transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease', flexShrink: 0 }}>
               {isSavingReview
-                ? <><div style={{ width: '12px', height: '12px', borderRadius: '50%', border: '2px solid rgba(30,32,38,0.2)', borderTopColor: '#1E2026', animation: 'rwSpin 0.8s linear infinite' }} /> Saving…</>
+                ? <><div style={{ width: '12px', height: '12px', borderRadius: '50%', border: '2px solid rgba(30,32,38,0.2)', borderTopColor: '#0A0A0A', animation: 'rwSpin 0.8s linear infinite' }} /> Saving…</>
                 : <><Save size={14} /> Save</>}
             </button>
           )}
@@ -979,12 +979,12 @@ export function ReviewPanelPage() {
 
       {/* ─── COMMENTS SLIDE-UP DRAWER ───────────────────────────── */}
       {commentsOpen && selectedChangeReady && (
-        <div className="rw-fade-up" style={{ position: 'absolute', bottom: selectedChangeReady ? '72px' : '0', right: 0, width: '340px', maxHeight: '420px', background: '#fff', borderLeft: '1px solid #E6E8EA', borderTop: '1px solid #E6E8EA', borderRadius: '12px 0 0 0', display: 'flex', flexDirection: 'column', zIndex: 20, boxShadow: '-4px -4px 20px rgba(0,0,0,0.08)' }}>
+        <div className="rw-fade-up" style={{ position: 'absolute', bottom: selectedChangeReady ? '72px' : '0', right: 0, width: '340px', maxHeight: '420px', background: '#fff', borderLeft: '1px solid #E6E6E6', borderTop: '1px solid #E6E6E6', borderRadius: '12px 0 0 0', display: 'flex', flexDirection: 'column', zIndex: 20, boxShadow: '-4px -4px 20px rgba(0,0,0,0.08)' }}>
           {/* Drawer header */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', borderBottom: '1px solid #E6E8EA' }}>
-            <span style={{ fontSize: '11px', fontWeight: 700, color: '#848E9C', textTransform: 'uppercase', letterSpacing: '.06em' }}>💬 Comments {changeItem.comments?.length > 0 ? `(${changeItem.comments.length})` : ''}</span>
-            <button type="button" onClick={() => setCommentsOpen(false)}
-              style={{ padding: '2px 8px', borderRadius: '5px', border: '1px solid #E6E8EA', background: '#fff', color: '#848E9C', fontSize: '12px', cursor: 'pointer' }}>✕</button>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', borderBottom: '1px solid #E6E6E6' }}>
+            <span style={{ fontSize: '13px', fontWeight: 600, color: '#6B6B6B', }}>Comments {changeItem.comments?.length > 0 ? `(${changeItem.comments.length})` : ''}</span>
+            <button type="button" aria-label="Close comments" onClick={() => setCommentsOpen(false)}
+              style={{ padding: '2px 8px', borderRadius: '5px', border: '1px solid #E6E6E6', background: '#fff', color: '#6B6B6B', fontSize: '13px', cursor: 'pointer' }}>Close</button>
           </div>
           {/* Comment list */}
           <div style={{ flex: 1, overflowY: 'auto', padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -993,36 +993,36 @@ export function ReviewPanelPage() {
               const initials = name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
               return (
                 <div key={comment.id} style={{ display: 'flex', gap: '7px' }}>
-                  <div style={{ flexShrink: 0, width: '26px', height: '26px', borderRadius: '50%', background: '#F0B90B22', border: '1px solid #F0B90B44', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '9px', fontWeight: 700, color: '#B07D0A' }}>{initials}</div>
-                  <div style={{ flex: 1, padding: '7px 9px', borderRadius: '7px', background: '#F4F5F7', border: '1px solid #E6E8EA' }}>
+                  <div style={{ flexShrink: 0, width: '26px', height: '26px', borderRadius: '50%', background: '#EEEEEE', border: '1px solid #E6E6E6', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '13px', fontWeight: 600, color: '#3D3D3D' }}>{initials}</div>
+                  <div style={{ flex: 1, padding: '7px 9px', borderRadius: '7px', background: '#F8F8F8', border: '1px solid #E6E6E6' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '3px' }}>
-                      <span style={{ fontSize: '11px', fontWeight: 600, color: '#1E2026' }}>{name}</span>
-                      <span style={{ fontSize: '10px', color: '#C0C6CF' }}>{formatDateTime(comment.created_at)}</span>
+                      <span style={{ fontSize: '13px', fontWeight: 600, color: '#0A0A0A' }}>{name}</span>
+                      <span style={{ fontSize: '13px', color: '#6B6B6B' }}>{formatDateTime(comment.created_at)}</span>
                     </div>
-                    <p style={{ fontSize: '12px', color: '#474D57', lineHeight: 1.5 }}>{comment.content}</p>
+                    <p style={{ fontSize: '13px', color: '#3D3D3D', lineHeight: 1.5 }}>{comment.content}</p>
                   </div>
                 </div>
               );
             }) : (
-              <p style={{ fontSize: '12px', color: '#C0C6CF', textAlign: 'center', padding: '16px' }}>No comments yet.</p>
+              <p style={{ fontSize: '13px', color: '#6B6B6B', textAlign: 'center', padding: '16px' }}>No comments yet.</p>
             )}
           </div>
           {/* Add comment */}
           {canReview && (
-            <div style={{ borderTop: '1px solid #E6E8EA', padding: '10px 14px', display: 'flex', gap: '6px' }}>
+            <div style={{ borderTop: '1px solid #E6E6E6', padding: '10px 14px', display: 'flex', gap: '6px' }}>
               <input type="text" aria-label="Add comment" value={commentDraft} onChange={e => setCommentDraft(e.target.value)}
                 placeholder="Write a comment…"
                 onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleAddComment(); } }}
-                style={{ flex: 1, padding: '6px 10px', borderRadius: '6px', border: '1px solid #E6E8EA', background: '#F4F5F7', color: '#1E2026', fontSize: '12px', outline: 'none' }}
-                onFocus={e => e.target.style.borderColor = '#F0B90B'}
-                onBlur={e => e.target.style.borderColor = '#E6E8EA'} />
+                style={{ flex: 1, padding: '6px 10px', borderRadius: '6px', border: '1px solid #E6E6E6', background: '#F8F8F8', color: '#0A0A0A', fontSize: '13px', outline: 'none' }}
+                onFocus={e => e.target.style.borderColor = '#0A0A0A'}
+                onBlur={e => e.target.style.borderColor = '#E6E6E6'} />
               <button type="button" disabled={isSubmittingComment || !selectedChangeReady} onClick={handleAddComment}
-                style={{ padding: '6px 12px', borderRadius: '6px', background: '#F0B90B', color: '#1E2026', border: 'none', fontSize: '12px', fontWeight: 700, cursor: isSubmittingComment || !selectedChangeReady ? 'not-allowed' : 'pointer', opacity: isSubmittingComment || !selectedChangeReady ? 0.6 : 1 }}>
+                style={{ padding: '6px 12px', borderRadius: '6px', background: '#141414', color: '#FFFFFF', border: 'none', fontSize: '13px', fontWeight: 600, cursor: isSubmittingComment || !selectedChangeReady ? 'not-allowed' : 'pointer', opacity: isSubmittingComment || !selectedChangeReady ? 0.6 : 1 }}>
                 {isSubmittingComment ? '…' : 'Post'}
               </button>
             </div>
           )}
-          {commentMessage && <p style={{ fontSize: '11px', color: '#16714E', padding: '5px 14px' }}>{commentMessage}</p>}
+          {commentMessage && <p style={{ fontSize: '13px', color: '#2E7D32', padding: '5px 14px' }}>{commentMessage}</p>}
         </div>
       )}
 

@@ -1,4 +1,5 @@
 ﻿import { useCallback, useEffect, useState } from "react";
+import { KpiStrip } from "../components/KpiStrip";
 import { Link, useParams, useNavigate, useLocation } from "react-router-dom";
 import { encodeId, decodeId } from "../lib/idCodec";
 import { canEditProjectContent, canManageProjectMembers, normalizeProjectRole } from "../lib/projectRoles";
@@ -96,17 +97,17 @@ function InlineTable({ headers, rows, colWidths }) {
           </colgroup>
         )}
         <thead>
-          <tr className="border-b border-[#E6E8EA]">
+          <tr className="border-b border-[#E6E6E6]">
             {headers.map((h, i) => (
-              <th key={i} className="text-[11px] font-semibold text-[#848E9C] uppercase tracking-wider py-3 px-3 first:pl-0 last:pr-0">{h}</th>
+              <th key={i} className="text-[12px] font-semibold text-[#6B6B6B] py-3 px-3 first:pl-0 last:pr-0">{h}</th>
             ))}
           </tr>
         </thead>
         <tbody>
           {rows.map((row, ri) => (
-            <tr key={ri} className="border-b border-[#E6E8EA] last:border-b-0" style={{ transition: "background 200ms ease" }} onMouseEnter={e => e.currentTarget.style.background = "#F5F5F5"} onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
+            <tr key={ri} className="border-b border-[#E6E6E6] last:border-b-0" style={{ transition: "background 200ms ease" }} onMouseEnter={e => e.currentTarget.style.background = "#F8F8F8"} onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
               {row.map((cell, ci) => (
-                <td key={ci} className="text-[13px] font-medium text-[#1E2026] py-3 px-3 first:pl-0 last:pr-0">{cell}</td>
+                <td key={ci} className="text-[14px] font-medium text-[#0A0A0A] py-3 px-3 first:pl-0 last:pr-0">{cell}</td>
               ))}
             </tr>
           ))}
@@ -119,11 +120,11 @@ function InlineTable({ headers, rows, colWidths }) {
 /* ─── Binance-spec section card ─── */
 function Card({ title, aside, children }) {
   return (
-    <div className="bg-white border border-[#E6E8EA] overflow-hidden" style={{ borderRadius: "12px", boxShadow: "rgba(32, 32, 37, 0.05) 0px 3px 5px 0px" }}>
+    <div className="bg-white border border-[#E6E6E6] overflow-hidden" style={{ borderRadius: "12px", boxShadow: "none" }}>
       {title && (
-        <div className="px-5 py-4 border-b border-[#E6E8EA] flex items-center justify-between">
-          <h3 className="text-[16px] font-semibold text-[#1E2026]">{title}</h3>
-          {aside && (typeof aside === "string" ? <span className="text-[12px] font-semibold text-[#848E9C]">{aside}</span> : aside)}
+        <div className="px-5 py-4 border-b border-[#E6E6E6] flex items-center justify-between">
+          <h3 className="text-[16px] font-semibold text-[#0A0A0A]">{title}</h3>
+          {aside && (typeof aside === "string" ? <span className="text-[12px] font-semibold text-[#6B6B6B]">{aside}</span> : aside)}
         </div>
       )}
       <div className="p-5">{children}</div>
@@ -135,13 +136,13 @@ function Card({ title, aside, children }) {
 function FormInput({ label, "aria-label": ariaLabel, ...props }) {
   return (
     <div className="flex flex-col gap-1.5">
-      {label && <label className="text-[12px] font-semibold text-[#848E9C] uppercase tracking-wider">{label}</label>}
+      {label && <label className="text-[12px] font-semibold text-[#6B6B6B] ">{label}</label>}
       <input
         aria-label={ariaLabel ?? label}
-        className="h-10 px-3 bg-[#F5F5F5] border border-[#E6E8EA] text-[14px] font-medium text-[#1E2026] placeholder-[#848E9C]"
+        className="h-10 px-3 bg-[#F8F8F8] border border-[#E6E6E6] text-[14px] font-medium text-[#0A0A0A] placeholder-[#6B6B6B]"
         style={{ borderRadius: "8px", outline: "none", transition: "border-color 200ms ease" }}
-        onFocus={e => { e.target.style.borderColor = "#000000"; }}
-        onBlur={e => { e.target.style.borderColor = "#E6E8EA"; }}
+        onFocus={e => { e.target.style.borderColor = "#0A0A0A"; }}
+        onBlur={e => { e.target.style.borderColor = "#E6E6E6"; }}
         {...props}
       />
     </div>
@@ -151,13 +152,13 @@ function FormInput({ label, "aria-label": ariaLabel, ...props }) {
 function FormTextarea({ label, "aria-label": ariaLabel, ...props }) {
   return (
     <div className="flex flex-col gap-1.5">
-      {label && <label className="text-[12px] font-semibold text-[#848E9C] uppercase tracking-wider">{label}</label>}
+      {label && <label className="text-[12px] font-semibold text-[#6B6B6B] ">{label}</label>}
       <textarea
         aria-label={ariaLabel ?? label}
-        className="px-3 py-2.5 bg-[#F5F5F5] border border-[#E6E8EA] text-[14px] font-medium text-[#1E2026] placeholder-[#848E9C] min-h-[80px] resize-y"
+        className="px-3 py-2.5 bg-[#F8F8F8] border border-[#E6E6E6] text-[14px] font-medium text-[#0A0A0A] placeholder-[#6B6B6B] min-h-[80px] resize-y"
         style={{ borderRadius: "8px", outline: "none", transition: "border-color 200ms ease", lineHeight: "1.50" }}
-        onFocus={e => { e.target.style.borderColor = "#000000"; }}
-        onBlur={e => { e.target.style.borderColor = "#E6E8EA"; }}
+        onFocus={e => { e.target.style.borderColor = "#0A0A0A"; }}
+        onBlur={e => { e.target.style.borderColor = "#E6E6E6"; }}
         {...props}
       />
     </div>
@@ -167,13 +168,13 @@ function FormTextarea({ label, "aria-label": ariaLabel, ...props }) {
 function FormSelect({ label, children, "aria-label": ariaLabel, ...props }) {
   return (
     <div className="flex flex-col gap-1.5">
-      {label && <label className="text-[12px] font-semibold text-[#848E9C] uppercase tracking-wider">{label}</label>}
+      {label && <label className="text-[12px] font-semibold text-[#6B6B6B] ">{label}</label>}
       <select
         aria-label={ariaLabel ?? label}
-        className="h-10 px-3 bg-[#F5F5F5] border border-[#E6E8EA] text-[14px] font-medium text-[#1E2026]"
+        className="h-10 px-3 bg-[#F8F8F8] border border-[#E6E6E6] text-[14px] font-medium text-[#0A0A0A]"
         style={{ borderRadius: "8px", outline: "none", transition: "border-color 200ms ease" }}
-        onFocus={e => { e.target.style.borderColor = "#000000"; }}
-        onBlur={e => { e.target.style.borderColor = "#E6E8EA"; }}
+        onFocus={e => { e.target.style.borderColor = "#0A0A0A"; }}
+        onBlur={e => { e.target.style.borderColor = "#E6E6E6"; }}
         {...props}
       >{children}</select>
     </div>
@@ -1085,11 +1086,11 @@ export function ProjectDetailPage() {
     : "Create a new contract in this project.";
 
   /* ─── Binance-spec buttons ─── */
-  const pillBtnCls = "flex items-center gap-2 bg-[#F0B90B] text-[#1E2026] px-5 py-2 font-semibold text-[14px] border-none cursor-pointer hover:bg-[#E0AB0A] disabled:bg-[#E6E8EA] disabled:text-[#848E9C] disabled:cursor-not-allowed";
-  const pillBtnStyle = { borderRadius: "50px", boxShadow: "rgb(153,153,153) 0px 2px 10px -3px", transition: "all 200ms ease" };
-  const formBtnPrimary = "flex items-center gap-1.5 bg-[#F0B90B] text-[#1E2026] px-5 py-2 font-semibold text-[14px] border-none cursor-pointer disabled:opacity-50";
-  const formBtnSecondary = "flex items-center gap-1.5 bg-white border border-[#E6E8EA] text-[#32313A] px-5 py-2 font-semibold text-[14px] cursor-pointer";
-  const formBtnStyle = { borderRadius: "6px", transition: "all 200ms ease" };
+  const pillBtnCls = "flex items-center gap-2 bg-[#141414] text-white px-5 py-2 font-semibold text-[14px] border-none cursor-pointer hover:bg-[#2E2E2E] disabled:bg-[#F3F3F3] disabled:text-[#6B6B6B] disabled:cursor-not-allowed";
+  const pillBtnStyle = { borderRadius: "6px", boxShadow: "none", transition: "background-color 150ms ease, border-color 150ms ease, color 150ms ease" };
+  const formBtnPrimary = "flex items-center gap-1.5 bg-[#141414] text-white px-5 py-2 font-semibold text-[14px] border-none cursor-pointer disabled:opacity-50";
+  const formBtnSecondary = "flex items-center gap-1.5 bg-white border border-[#E6E6E6] text-[#0A0A0A] px-5 py-2 font-semibold text-[14px] cursor-pointer";
+  const formBtnStyle = { borderRadius: "6px", transition: "background-color 150ms ease, border-color 150ms ease, color 150ms ease" };
 
   return (
     <>
@@ -1099,33 +1100,21 @@ export function ProjectDetailPage() {
 
         {/* Project header */}
         <div className="mb-6">
-          <p className="text-[12px] font-semibold text-[#848E9C] uppercase tracking-wider mb-1 flex items-center gap-1.5">
-            <Link to="/dashboard" className="text-[#848E9C] no-underline hover:text-[#1E2026]" style={{ transition: "color 150ms ease" }}>My Projects</Link>
+          <p className="text-[12px] font-semibold text-[#6B6B6B] mb-1 flex items-center gap-1.5">
+            <Link to="/dashboard" className="text-[#6B6B6B] no-underline hover:text-[#0A0A0A]" style={{ transition: "color 150ms ease" }}>My Projects</Link>
             <span>/</span>
-            <span className="text-[#1E2026]">{project?.name ?? (projectId ? `Project ${projectId}` : "Project")}</span>
+            <span className="text-[#0A0A0A]">{project?.name ?? (projectId ? `Project ${projectId}` : "Project")}</span>
           </p>
           <h2 className="sr-only">Project Workspace</h2>
-          <h1 className="text-[28px] font-medium text-[#1E2026] mb-1" style={{ lineHeight: "1.00" }}>{project?.name ?? "Project workspace"}</h1>
-          <p className="text-[14px] font-medium text-[#848E9C] mt-2" style={{ lineHeight: "1.43" }}>{project?.description || "Project workspace for contract review."}</p>
+          <h1 className="text-[22px] sm:text-[24px] font-semibold text-[#0A0A0A] mb-1" style={{ lineHeight: "1.25" }}>{project?.name ?? "Project workspace"}</h1>
+          <p className="text-[14px] font-medium text-[#6B6B6B] mt-2" style={{ lineHeight: "1.43" }}>{project?.description || "Project workspace for contract review."}</p>
         </div>
 
         {/* Quick stats row */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 mb-8">
-          {stats.map((s, i) => (
-            <div key={i} className="bg-white border border-[#E6E8EA] p-5 flex items-center gap-4" style={{ borderRadius: "12px", boxShadow: "rgba(32, 32, 37, 0.05) 0px 3px 5px 0px" }}>
-              <div className="w-10 h-10 flex items-center justify-center text-[#F0B90B]" style={{ borderRadius: "8px", background: "rgba(240, 185, 11, 0.1)" }}>
-                {i === 0 ? <FileText size={18} /> : i === 1 ? <Users size={18} /> : <Clock size={18} />}
-              </div>
-              <div>
-                <p className="text-[14px] font-bold text-[#1E2026] leading-tight">{s.value}</p>
-                <p className="text-[12px] font-semibold text-[#848E9C]">{s.label}</p>
-              </div>
-            </div>
-          ))}
-        </div>
+        <KpiStrip items={stats.map((s, i) => ({ label: s.label, value: s.value, kind: i === 0 ? "number" : "text" }))} />
 
         {/* Tabs — Binance spec: border-b with gold active indicator */}
-        <nav className="flex gap-6 border-b border-[#E6E8EA] mb-6 overflow-x-auto" role="tablist">
+        <nav className="flex flex-wrap gap-x-6 gap-y-1 border-b border-[#E6E6E6] mb-6" role="tablist">
           {[
             { key: "documents", label: "Contracts", count: documents.length },
             { key: "requirements", label: "Obligations", count: requirements.length },
@@ -1135,22 +1124,22 @@ export function ProjectDetailPage() {
           ].map(tab => (
             <button
               key={tab.key}
-              className={`pb-3 text-[14px] font-semibold whitespace-nowrap flex items-center gap-2 border-b-2 bg-transparent border-x-0 border-t-0 cursor-pointer ${activeTab === tab.key ? "border-[#F0B90B] text-[#1E2026]" : "border-transparent text-[#848E9C]"}`}
-              style={{ transition: "all 200ms ease" }}
+              className={`pb-3 text-[14px] font-semibold whitespace-nowrap flex items-center gap-2 border-b-2 bg-transparent border-x-0 border-t-0 cursor-pointer ${activeTab === tab.key ? "border-[#0A0A0A] text-[#0A0A0A]" : "border-transparent text-[#6B6B6B]"}`}
+              style={{ transition: "background-color 150ms ease, border-color 150ms ease, color 150ms ease" }}
               onClick={() => setActiveTab(tab.key)}
               role="tab"
               aria-selected={activeTab === tab.key}
               type="button"
             >
               {tab.label}
-              <span className="bg-[#F5F5F5] text-[#32313A] px-2 py-0.5 text-[11px] font-semibold" style={{ borderRadius: "50px" }}>{tab.count}</span>
+              <span className="bg-[#F8F8F8] text-[#0A0A0A] px-2 py-0.5 text-[12px] font-semibold" style={{ borderRadius: "50px" }}>{tab.count}</span>
             </button>
           ))}
         </nav>
 
         {!canEditContent && (
           <p
-            className="mb-5 px-4 py-3 text-[13px] text-[#474D57] bg-[#F5F5F5] border border-[#E6E8EA]"
+            className="mb-5 px-4 py-3 text-[14px] text-[#3D3D3D] bg-[#F8F8F8] border border-[#E6E6E6]"
             role="note"
             style={{ borderRadius: "10px" }}
           >
@@ -1171,34 +1160,34 @@ export function ProjectDetailPage() {
               >
                 {isLoading ? (
                   <div className="space-y-3">
-                    {[1, 2].map(i => <div key={i} className="h-12 bg-[#F5F5F5] animate-pulse" style={{ borderRadius: "8px" }} />)}
+                    {[1, 2].map(i => <div key={i} className="h-12 bg-[#F8F8F8] animate-pulse" style={{ borderRadius: "8px" }} />)}
                   </div>
                 ) : documents.length > 0 ? (
                   <InlineTable
                     headers={["Title", "Type", "Description", "Last Activity", "Actions"]}
                     colWidths={["36%", "10%", "18%", "18%", "18%"]}
                     rows={documents.map(doc => [
-                      <Link key={doc.id} className="font-semibold text-[#1E2026] no-underline" style={{ transition: "color 200ms ease" }} onMouseEnter={e => { e.target.style.color = "#F0B90B"; }} onMouseLeave={e => { e.target.style.color = "#1E2026"; }} to={`/contracts/${encodeId(doc.id)}`}>{doc.title}</Link>,
-                      <span key={`${doc.id}-t`} className="text-[12px] text-[#848E9C] font-medium">{doc.document_type || "Contract"}</span>,
-                      <span key={`${doc.id}-d`} className="text-[12px] text-[#848E9C]">{doc.description || "No description"}</span>,
-                      <span key={`${doc.id}-u`} className="text-[12px] text-[#848E9C]">{formatDateTime(doc.updated_at)}</span>,
+                      <Link key={doc.id} className="font-semibold text-[#0A0A0A] no-underline" style={{ transition: "color 200ms ease" }} onMouseEnter={e => { e.target.style.color = "#0A0A0A"; }} onMouseLeave={e => { e.target.style.color = "#0A0A0A"; }} to={`/contracts/${encodeId(doc.id)}`}>{doc.title}</Link>,
+                      <span key={`${doc.id}-t`} className="text-[12px] text-[#6B6B6B] font-medium">{doc.document_type || "Contract"}</span>,
+                      <span key={`${doc.id}-d`} className="text-[12px] text-[#6B6B6B]">{doc.description || "No description"}</span>,
+                      <span key={`${doc.id}-u`} className="text-[12px] text-[#6B6B6B]">{formatDateTime(doc.updated_at)}</span>,
                       <div key={`${doc.id}-a`} className="flex items-center gap-1">
-                        <Link className="p-1.5 text-[#848E9C]" style={{ borderRadius: "6px", transition: "color 200ms ease" }} to={`/contracts/${encodeId(doc.id)}`} title="Open"><FolderOpen size={15} /></Link>
-                        <Link className="p-1.5 text-[#F0B90B]" style={{ borderRadius: "6px", transition: "color 200ms ease" }} to={`/contracts/${encodeId(doc.id)}/chat`} title="Q&A"><MessageSquare size={15} /></Link>
+                        <Link className="p-1.5 text-[#6B6B6B]" style={{ borderRadius: "6px", transition: "color 200ms ease" }} to={`/contracts/${encodeId(doc.id)}`} title="Open"><FolderOpen size={15} /></Link>
+                        <Link className="p-1.5 text-[#0A0A0A]" style={{ borderRadius: "6px", transition: "color 200ms ease" }} to={`/contracts/${encodeId(doc.id)}/chat`} title="Q&A"><MessageSquare size={15} /></Link>
                         {canEditContent && (
-                          <button aria-label="Edit" className="p-1.5 text-[#848E9C] bg-transparent border-none cursor-pointer" style={{ borderRadius: "6px", transition: "color 200ms ease" }} onClick={() => beginDocumentEdit(doc)} type="button" title="Edit"><Pencil size={15} /></button>
+                          <button aria-label="Edit" className="p-1.5 text-[#6B6B6B] bg-transparent border-none cursor-pointer" style={{ borderRadius: "6px", transition: "color 200ms ease" }} onClick={() => beginDocumentEdit(doc)} type="button" title="Edit"><Pencil size={15} /></button>
                         )}
                         {canEditContent && (
-                          <button aria-label="Delete" className="p-1.5 text-[#848E9C] bg-transparent border-none cursor-pointer" style={{ borderRadius: "6px", transition: "color 200ms ease" }} onClick={() => setDeleteTarget(doc)} type="button" title="Delete"><Trash2 size={15} /></button>
+                          <button aria-label="Delete" className="p-1.5 text-[#6B6B6B] bg-transparent border-none cursor-pointer" style={{ borderRadius: "6px", transition: "color 200ms ease" }} onClick={() => setDeleteTarget(doc)} type="button" title="Delete"><Trash2 size={15} /></button>
                         )}
                       </div>
                     ])}
                   />
                 ) : (
-                  <div className="flex flex-col items-center justify-center p-12 text-center border-2 border-dashed border-[#E6E8EA]" style={{ borderRadius: "12px" }}>
-                    <FolderOpen size={32} className="mb-3 text-[#848E9C]" />
-                    <h3 className="text-[16px] font-semibold text-[#1E2026] mb-1">No contracts yet</h3>
-                    <p className="text-[14px] font-medium text-[#848E9C] mb-4">Create your first contract to start reviewing.</p>
+                  <div className="flex flex-col items-center justify-center p-12 text-center border-2 border-dashed border-[#E6E6E6]" style={{ borderRadius: "12px" }}>
+                    <FolderOpen size={32} className="mb-3 text-[#6B6B6B]" />
+                    <h3 className="text-[16px] font-semibold text-[#0A0A0A] mb-1">No contracts yet</h3>
+                    <p className="text-[14px] font-medium text-[#6B6B6B] mb-4">Create your first contract to start reviewing.</p>
                     {canEditContent && (
                       <button className={pillBtnCls} disabled={!hasValidProjectId} style={pillBtnStyle} onClick={openCreateDocumentForm} type="button"><Plus size={16} /> New Contract</button>
                     )}
@@ -1210,26 +1199,26 @@ export function ProjectDetailPage() {
               <Card title="Workspace Snapshot">
                 <dl className="space-y-4">
                   {[["Contracts", documents.length], ["Obligations", requirements.length], ["Compliance Checks", testCases.length]].map(([label, val], i, arr) => (
-                    <div key={label} className={`flex items-center justify-between gap-4 ${i < arr.length - 1 ? "border-b border-[#E6E8EA] pb-3" : ""}`}>
-                      <dt className="text-[12px] font-medium text-[#848E9C]">{label}</dt>
-                      <dd className="text-[14px] font-bold text-[#1E2026]">{val}</dd>
+                    <div key={label} className={`flex items-center justify-between gap-4 ${i < arr.length - 1 ? "border-b border-[#E6E6E6] pb-3" : ""}`}>
+                      <dt className="text-[12px] font-medium text-[#6B6B6B]">{label}</dt>
+                      <dd className="text-[14px] font-semibold text-[#0A0A0A]">{val}</dd>
                     </div>
                   ))}
                 </dl>
               </Card>
               <Card title="Recent Activity">
                 {activityLogs.length > 0 ? (
-                  <div className="relative pl-3 border-l-2 border-[#E6E8EA] space-y-5">
+                  <div className="relative pl-3 border-l-2 border-[#E6E6E6] space-y-5">
                     {activityLogs.slice(0, 3).map(entry => (
                       <div key={entry.id} className="relative">
-                        <div className="absolute -left-[11px] top-1.5 w-2.5 h-2.5 bg-[#F0B90B]" style={{ borderRadius: "50%", border: "2px solid white" }} />
-                        <p className="text-[13px] font-medium text-[#1E2026]">{entry.description}</p>
-                        <p className="text-[11px] text-[#848E9C] mt-0.5">{formatDateTime(entry.created_at)}</p>
+                        <div className="absolute -left-[11px] top-1.5 w-2.5 h-2.5 bg-[#141414]" style={{ borderRadius: "50%", border: "2px solid white" }} />
+                        <p className="text-[14px] font-medium text-[#0A0A0A]">{entry.description}</p>
+                        <p className="text-[12px] text-[#6B6B6B] mt-0.5">{formatDateTime(entry.created_at)}</p>
                       </div>
                     ))}
                   </div>
                 ) : (
-                  <p className="text-[13px] text-[#848E9C] text-center py-4">No recent activity.</p>
+                  <p className="text-[14px] text-[#6B6B6B] text-center py-4">No recent activity.</p>
                 )}
               </Card>
             </div>
@@ -1250,21 +1239,21 @@ export function ProjectDetailPage() {
                       type="search"
                       value={requirementSearch}
                       onChange={e => setRequirementSearch(e.target.value)}
-                      className="h-8 pl-3 pr-3 bg-[#F5F5F5] border border-[#E6E8EA] text-[13px] text-[#1E2026] placeholder-[#848E9C]"
+                      className="h-8 pl-3 pr-3 bg-[#F8F8F8] border border-[#E6E6E6] text-[14px] text-[#0A0A0A] placeholder-[#6B6B6B]"
                       style={{ borderRadius: "8px", outline: "none", width: "200px", transition: "border-color 200ms ease" }}
-                      onFocus={e => { e.target.style.borderColor = "#000"; }}
-                      onBlur={e => { e.target.style.borderColor = "#E6E8EA"; }}
+                      onFocus={e => { e.target.style.borderColor = "#0A0A0A"; }}
+                      onBlur={e => { e.target.style.borderColor = "#E6E6E6"; }}
                     />
                   </div>
                 )}
                 {canEditContent && (
-                  <button className={pillBtnCls} style={{ ...pillBtnStyle, padding: "6px 14px", fontSize: "13px" }} onClick={openCreateRequirementForm} type="button" disabled={!hasValidProjectId || documents.length === 0}><Plus size={14} /> New Obligation</button>
+                  <button className={pillBtnCls} style={{ ...pillBtnStyle, padding: "6px 14px", fontSize: "14px" }} onClick={openCreateRequirementForm} type="button" disabled={!hasValidProjectId || documents.length === 0}><Plus size={14} /> New Obligation</button>
                 )}
               </div>
             }
           >
             {showRequirementForm && (
-              <form className="bg-[#F5F5F5] border border-[#E6E8EA] p-5 mb-5 space-y-4" style={{ borderRadius: "12px" }} onSubmit={handleRequirementSubmit}>
+              <form className="bg-[#F8F8F8] border border-[#E6E6E6] p-5 mb-5 space-y-4" style={{ borderRadius: "12px" }} onSubmit={handleRequirementSubmit}>
                 <FormSelect label="Obligation contract" disabled={Boolean(editingRequirementId)} onChange={e => setRequirementForm(v => ({ ...v, documentId: e.target.value }))} value={requirementForm.documentId}>
                   <option value="">Select contract</option>
                   {documents.map(d => <option key={d.id} value={d.id}>{d.title}</option>)}
@@ -1272,44 +1261,44 @@ export function ProjectDetailPage() {
                 <FormInput label="Obligation code" disabled={Boolean(editingRequirementId)} onChange={e => setRequirementForm(v => ({ ...v, requirementCode: e.target.value }))} placeholder="OBL-NDA-001" type="text" value={requirementForm.requirementCode} />
                 <FormInput label="Obligation title" onChange={e => setRequirementForm(v => ({ ...v, title: e.target.value }))} placeholder="Confidentiality obligation" type="text" value={requirementForm.title} />
                 <FormTextarea label="Description" onChange={e => setRequirementForm(v => ({ ...v, description: e.target.value }))} rows={2} value={requirementForm.description} />
-                <div className="flex gap-3 pt-3 border-t border-[#E6E8EA]">
+                <div className="flex gap-3 pt-3 border-t border-[#E6E6E6]">
                   <button className={formBtnPrimary} style={formBtnStyle} disabled={isSavingRequirement} type="submit">{isSavingRequirement ? "Saving..." : editingRequirementId ? "Save Obligation" : "Create Obligation"}</button>
                   <button className={formBtnSecondary} style={formBtnStyle} disabled={isSavingRequirement} onClick={resetRequirementForm} type="button">Cancel</button>
                 </div>
               </form>
             )}
             {documents.length === 0 ? (
-              <div className="flex flex-col items-center justify-center p-12 text-center border-2 border-dashed border-[#E6E8EA]" style={{ borderRadius: "12px" }}>
-                <FileText size={32} className="mb-3 text-[#848E9C]" />
-                <h3 className="text-[15px] font-semibold text-[#1E2026] mb-1">No contracts yet</h3>
-                <p className="text-[13px] text-[#848E9C]">Create a contract first before adding obligations.</p>
+              <div className="flex flex-col items-center justify-center p-12 text-center border-2 border-dashed border-[#E6E6E6]" style={{ borderRadius: "12px" }}>
+                <FileText size={32} className="mb-3 text-[#6B6B6B]" />
+                <h3 className="text-[15px] font-semibold text-[#0A0A0A] mb-1">No contracts yet</h3>
+                <p className="text-[14px] text-[#6B6B6B]">Create a contract first before adding obligations.</p>
               </div>
             ) : filteredRequirements.length > 0 ? (
               <InlineTable
                 headers={["Code", "Title", "Contract", "Description", "Actions"]}
                 colWidths={["12%", "25%", "22%", "30%", "11%"]}
                 rows={filteredRequirements.map(r => [
-                  <span key={`${r.id}-c`} className="px-2 py-0.5 bg-[#F5F5F5] border border-[#E6E8EA] text-[11px] font-semibold text-[#32313A]" style={{ borderRadius: "6px" }}>{r.requirement_code}</span>,
-                  <span key={`${r.id}-t`} className="font-semibold text-[#1E2026]">{r.title}</span>,
-                  <span key={`${r.id}-d`} className="text-[#848E9C]">{documentLookup.get(r.document_id) || `Contract ${r.document_id}`}</span>,
-                  <span key={`${r.id}-de`} className="text-[#848E9C]">{r.description || "—"}</span>,
+                  <span key={`${r.id}-c`} className="px-2 py-0.5 bg-[#F8F8F8] border border-[#E6E6E6] text-[12px] font-semibold text-[#0A0A0A]" style={{ borderRadius: "6px" }}>{r.requirement_code}</span>,
+                  <span key={`${r.id}-t`} className="font-semibold text-[#0A0A0A]">{r.title}</span>,
+                  <span key={`${r.id}-d`} className="text-[#6B6B6B]">{documentLookup.get(r.document_id) || `Contract ${r.document_id}`}</span>,
+                  <span key={`${r.id}-de`} className="text-[#6B6B6B]">{r.description || "—"}</span>,
                   <div key={`${r.id}-a`} className="flex items-center gap-1">
                     {canEditContent && (
-                      <button aria-label={`Edit obligation ${r.requirement_code}`} className="p-1.5 text-[#848E9C] bg-transparent border-none cursor-pointer" style={{ borderRadius: "6px" }} onClick={() => beginRequirementEdit(r)} type="button"><Pencil size={14} /></button>
+                      <button aria-label={`Edit obligation ${r.requirement_code}`} className="p-1.5 text-[#6B6B6B] bg-transparent border-none cursor-pointer" style={{ borderRadius: "6px" }} onClick={() => beginRequirementEdit(r)} type="button"><Pencil size={14} /></button>
                     )}
                     {canEditContent && (
-                      <button aria-label={`Delete obligation ${r.requirement_code}`} className="p-1.5 text-[#848E9C] bg-transparent border-none cursor-pointer" style={{ borderRadius: "6px" }} onClick={() => setRequirementDeleteTarget(r)} type="button"><Trash2 size={14} /></button>
+                      <button aria-label={`Delete obligation ${r.requirement_code}`} className="p-1.5 text-[#6B6B6B] bg-transparent border-none cursor-pointer" style={{ borderRadius: "6px" }} onClick={() => setRequirementDeleteTarget(r)} type="button"><Trash2 size={14} /></button>
                     )}
                   </div>
                 ])}
               />
             ) : requirements.length > 0 ? (
-              <p className="text-[14px] text-[#848E9C] py-4 text-center">No obligations match your search.</p>
+              <p className="text-[14px] text-[#6B6B6B] py-4 text-center">No obligations match your search.</p>
             ) : (
-              <div className="flex flex-col items-center justify-center p-12 text-center border-2 border-dashed border-[#E6E8EA]" style={{ borderRadius: "12px" }}>
-                <ClipboardList size={32} className="mb-3 text-[#848E9C]" />
-                <h3 className="text-[15px] font-semibold text-[#1E2026] mb-1">No obligations yet</h3>
-                <p className="text-[13px] text-[#848E9C]">Add your first obligation to start tracking compliance.</p>
+              <div className="flex flex-col items-center justify-center p-12 text-center border-2 border-dashed border-[#E6E6E6]" style={{ borderRadius: "12px" }}>
+                <ClipboardList size={32} className="mb-3 text-[#6B6B6B]" />
+                <h3 className="text-[15px] font-semibold text-[#0A0A0A] mb-1">No obligations yet</h3>
+                <p className="text-[14px] text-[#6B6B6B]">Add your first obligation to start tracking compliance.</p>
               </div>
             )}
           </Card>
@@ -1328,20 +1317,20 @@ export function ProjectDetailPage() {
                     type="search"
                     value={testCaseSearch}
                     onChange={e => setTestCaseSearch(e.target.value)}
-                    className="h-8 pl-3 pr-3 bg-[#F5F5F5] border border-[#E6E8EA] text-[13px] text-[#1E2026] placeholder-[#848E9C]"
+                    className="h-8 pl-3 pr-3 bg-[#F8F8F8] border border-[#E6E6E6] text-[14px] text-[#0A0A0A] placeholder-[#6B6B6B]"
                     style={{ borderRadius: "8px", outline: "none", width: "200px", transition: "border-color 200ms ease" }}
-                    onFocus={e => { e.target.style.borderColor = "#000"; }}
-                    onBlur={e => { e.target.style.borderColor = "#E6E8EA"; }}
+                    onFocus={e => { e.target.style.borderColor = "#0A0A0A"; }}
+                    onBlur={e => { e.target.style.borderColor = "#E6E6E6"; }}
                   />
                 )}
                 {canEditContent && (
-                  <button className={pillBtnCls} disabled={!hasValidProjectId} style={{ ...pillBtnStyle, padding: "6px 14px", fontSize: "13px" }} onClick={openCreateTestCaseForm} type="button"><Plus size={14} /> New Compliance Check</button>
+                  <button className={pillBtnCls} disabled={!hasValidProjectId} style={{ ...pillBtnStyle, padding: "6px 14px", fontSize: "14px" }} onClick={openCreateTestCaseForm} type="button"><Plus size={14} /> New Compliance Check</button>
                 )}
               </div>
             }
           >
             {showTestCaseForm && (
-              <form className="bg-[#F5F5F5] border border-[#E6E8EA] p-5 mb-5 space-y-4" style={{ borderRadius: "12px" }} onSubmit={handleTestCaseSubmit}>
+              <form className="bg-[#F8F8F8] border border-[#E6E6E6] p-5 mb-5 space-y-4" style={{ borderRadius: "12px" }} onSubmit={handleTestCaseSubmit}>
                 <FormInput label="Compliance check code" disabled={Boolean(editingTestCaseId)} onChange={e => setTestCaseForm(v => ({ ...v, testCaseCode: e.target.value }))} placeholder="CC-NDA-01" type="text" value={testCaseForm.testCaseCode} />
                 <FormInput label="Compliance check title" onChange={e => setTestCaseForm(v => ({ ...v, title: e.target.value }))} placeholder="NDA confidentiality clause verified" type="text" value={testCaseForm.title} />
                 <FormTextarea label="Description" onChange={e => setTestCaseForm(v => ({ ...v, description: e.target.value }))} rows={2} value={testCaseForm.description} />
@@ -1350,7 +1339,7 @@ export function ProjectDetailPage() {
                   <option value="medium">Medium</option>
                   <option value="high">High</option>
                 </FormSelect>
-                <div className="flex gap-3 pt-3 border-t border-[#E6E8EA]">
+                <div className="flex gap-3 pt-3 border-t border-[#E6E6E6]">
                   <button className={formBtnPrimary} style={formBtnStyle} disabled={isSavingTestCase} type="submit">{isSavingTestCase ? "Saving..." : editingTestCaseId ? "Save Compliance Check" : "Create Compliance Check"}</button>
                   <button className={formBtnSecondary} style={formBtnStyle} disabled={isSavingTestCase} onClick={resetTestCaseForm} type="button">Cancel</button>
                 </div>
@@ -1361,27 +1350,27 @@ export function ProjectDetailPage() {
                 headers={["Code", "Title", "Priority", "Description", "Actions"]}
                 colWidths={["12%", "28%", "12%", "36%", "12%"]}
                 rows={filteredTestCases.map(tc => [
-                  <span key={`${tc.id}-c`} className="px-2 py-0.5 bg-[#F5F5F5] border border-[#E6E8EA] text-[11px] font-semibold text-[#32313A]" style={{ borderRadius: "6px" }}>{tc.test_case_code}</span>,
-                  <span key={`${tc.id}-t`} className="font-semibold text-[#1E2026]">{tc.title}</span>,
-                  <span key={`${tc.id}-p`} className={`px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider ${tc.priority === "high" ? "text-[#F6465D] bg-[#F6465D]/5 border border-[#F6465D]/20" : tc.priority === "medium" ? "text-[#F0B90B] bg-[#F0B90B]/5 border border-[#F0B90B]/20" : "text-[#848E9C] bg-[#F5F5F5] border border-[#E6E8EA]"}`} style={{ borderRadius: "6px" }}>{tc.priority || "unspecified"}</span>,
-                  <span key={`${tc.id}-d`} className="text-[#848E9C]">{tc.description || "—"}</span>,
+                  <span key={`${tc.id}-c`} className="px-2 py-0.5 bg-[#F8F8F8] border border-[#E6E6E6] text-[12px] font-semibold text-[#0A0A0A]" style={{ borderRadius: "6px" }}>{tc.test_case_code}</span>,
+                  <span key={`${tc.id}-t`} className="font-semibold text-[#0A0A0A]">{tc.title}</span>,
+                  <span key={`${tc.id}-p`} className={`px-2 py-0.5 text-[12px] font-semibold ${tc.priority === "high" ? "text-[#C4242A] bg-[#C4242A]/5 border border-[#C4242A]/20" : tc.priority === "medium" ? "text-white bg-[#141414]/5 border border-[#0A0A0A]/20" : "text-[#6B6B6B] bg-[#F8F8F8] border border-[#E6E6E6]"}`} style={{ borderRadius: "6px" }}>{tc.priority || "unspecified"}</span>,
+                  <span key={`${tc.id}-d`} className="text-[#6B6B6B]">{tc.description || "—"}</span>,
                   <div key={`${tc.id}-a`} className="flex items-center gap-1">
                     {canEditContent && (
-                      <button aria-label={`Edit compliance check ${tc.test_case_code}`} className="p-1.5 text-[#848E9C] bg-transparent border-none cursor-pointer" style={{ borderRadius: "6px" }} onClick={() => beginTestCaseEdit(tc)} type="button"><Pencil size={14} /></button>
+                      <button aria-label={`Edit compliance check ${tc.test_case_code}`} className="p-1.5 text-[#6B6B6B] bg-transparent border-none cursor-pointer" style={{ borderRadius: "6px" }} onClick={() => beginTestCaseEdit(tc)} type="button"><Pencil size={14} /></button>
                     )}
                     {canEditContent && (
-                      <button aria-label={`Delete compliance check ${tc.test_case_code}`} className="p-1.5 text-[#848E9C] bg-transparent border-none cursor-pointer" style={{ borderRadius: "6px" }} onClick={() => setTestCaseDeleteTarget(tc)} type="button"><Trash2 size={14} /></button>
+                      <button aria-label={`Delete compliance check ${tc.test_case_code}`} className="p-1.5 text-[#6B6B6B] bg-transparent border-none cursor-pointer" style={{ borderRadius: "6px" }} onClick={() => setTestCaseDeleteTarget(tc)} type="button"><Trash2 size={14} /></button>
                     )}
                   </div>
                 ])}
               />
             ) : testCases.length > 0 ? (
-              <p className="text-[14px] text-[#848E9C] py-4 text-center">No compliance checks match your search.</p>
+              <p className="text-[14px] text-[#6B6B6B] py-4 text-center">No compliance checks match your search.</p>
             ) : (
-              <div className="flex flex-col items-center justify-center p-12 text-center border-2 border-dashed border-[#E6E8EA]" style={{ borderRadius: "12px" }}>
-                <CheckSquare size={32} className="mb-3 text-[#848E9C]" />
-                <h3 className="text-[15px] font-semibold text-[#1E2026] mb-1">No compliance checks yet</h3>
-                <p className="text-[13px] text-[#848E9C]">Add checks to verify your contracts meet obligations.</p>
+              <div className="flex flex-col items-center justify-center p-12 text-center border-2 border-dashed border-[#E6E6E6]" style={{ borderRadius: "12px" }}>
+                <CheckSquare size={32} className="mb-3 text-[#6B6B6B]" />
+                <h3 className="text-[15px] font-semibold text-[#0A0A0A] mb-1">No compliance checks yet</h3>
+                <p className="text-[14px] text-[#6B6B6B]">Add checks to verify your contracts meet obligations.</p>
               </div>
             )}
           </Card>
@@ -1399,7 +1388,7 @@ export function ProjectDetailPage() {
                     <button
                       className={pillBtnCls}
                       disabled={!hasValidProjectId}
-                      style={{ ...pillBtnStyle, padding: "6px 14px", fontSize: "13px" }}
+                      style={{ ...pillBtnStyle, padding: "6px 14px", fontSize: "14px" }}
                       onClick={() => { if (!hasValidProjectId) return; setShowMemberForm(true); setError(""); setFeedback(""); }}
                       type="button"
                     >
@@ -1415,32 +1404,32 @@ export function ProjectDetailPage() {
                       const isOwner = (m.role || "").toLowerCase() === "owner";
                       const isAdmin = (m.role || "").toLowerCase() === "admin";
                       const roleColor = isOwner
-                        ? "bg-[#FFF8E6] border-[#F0B90B44] text-[#B07D00]"
+                        ? "bg-[#EEEEEE] border-[#E6E6E6] text-[#3D3D3D]"
                         : isAdmin
-                          ? "bg-[#E8F5E9] border-[#A5D6A7] text-[#1B5E20]"
-                          : "bg-[#F5F5F5] border-[#E6E8EA] text-[#474D57]";
+                          ? "bg-[#DCFAE5] border-[#B7E4C7] text-[#2E7D32]"
+                          : "bg-[#F8F8F8] border-[#E6E6E6] text-[#3D3D3D]";
                       return (
-                        <li key={m.id} className="flex items-center justify-between px-4 py-3 border border-[#E6E8EA] bg-white" style={{ borderRadius: "10px", transition: "box-shadow 200ms ease" }}
-                          onMouseEnter={e => e.currentTarget.style.boxShadow = "rgba(32,32,37,0.06) 0px 2px 8px 0px"}
+                        <li key={m.id} className="flex items-center justify-between px-4 py-3 border border-[#E6E6E6] bg-white" style={{ borderRadius: "10px", transition: "box-shadow 200ms ease" }}
+                          onMouseEnter={e => e.currentTarget.style.boxShadow = "none"}
                           onMouseLeave={e => e.currentTarget.style.boxShadow = "none"}
                         >
                           <div className="flex items-center gap-3">
-                            <div className="w-9 h-9 flex items-center justify-center text-[13px] font-bold text-white bg-[#F0B90B] flex-shrink-0" style={{ borderRadius: "50%" }}>
+                            <div className="w-9 h-9 flex items-center justify-center text-[14px] font-semibold text-white bg-[#141414] flex-shrink-0" style={{ borderRadius: "50%" }}>
                               {initials}
                             </div>
                             <div>
-                              <p className="text-[14px] font-semibold text-[#1E2026] leading-snug">{m.user_display_name || "No Name"}</p>
-                              <p className="text-[12px] text-[#848E9C] font-medium">{m.user_email || `User #${m.user_id}`}</p>
+                              <p className="text-[14px] font-semibold text-[#0A0A0A] leading-snug">{m.user_display_name || "No Name"}</p>
+                              <p className="text-[12px] text-[#6B6B6B] font-medium">{m.user_email || `User #${m.user_id}`}</p>
                             </div>
                           </div>
                           <div className="flex items-center gap-2">
-                            <span className={`px-2.5 py-0.5 border text-[11px] font-semibold uppercase tracking-wider ${roleColor}`} style={{ borderRadius: "6px" }}>
+                            <span className={`px-2.5 py-0.5 border text-[12px] font-semibold ${roleColor}`} style={{ borderRadius: "6px" }}>
                               {m.role || "Member"}
                             </span>
                             {canManageMembers && m.user_id !== user?.id && (isCurrentUserOwner || normalizeProjectRole(m.role) !== "owner") && (
                               <button
                                 aria-label={`Remove member ${m.user_email || m.user_display_name}`}
-                                className="p-1.5 text-[#848E9C] bg-transparent border-none cursor-pointer hover:text-[#F6465D]"
+                                className="p-1.5 text-[#6B6B6B] bg-transparent border-none cursor-pointer hover:text-[#C4242A]"
                                 style={{ borderRadius: "6px", transition: "color 200ms ease" }}
                                 onClick={() => handleDeleteMember(m.id)}
                                 type="button"
@@ -1455,15 +1444,15 @@ export function ProjectDetailPage() {
                     })}
                   </ul>
                 ) : (
-                  <div className="flex flex-col items-center justify-center p-10 text-center border-2 border-dashed border-[#E6E8EA]" style={{ borderRadius: "12px" }}>
-                    <Users size={28} className="mb-3 text-[#C0C6CF]" />
-                    <p className="text-[14px] font-semibold text-[#1E2026] mb-1">No members yet</p>
-                    <p className="text-[13px] text-[#848E9C] mb-4">Invite teammates to collaborate on this project.</p>
+                  <div className="flex flex-col items-center justify-center p-10 text-center border-2 border-dashed border-[#E6E6E6]" style={{ borderRadius: "12px" }}>
+                    <Users size={28} className="mb-3 text-[#6B6B6B]" />
+                    <p className="text-[14px] font-semibold text-[#0A0A0A] mb-1">No members yet</p>
+                    <p className="text-[14px] text-[#6B6B6B] mb-4">Invite teammates to collaborate on this project.</p>
                     {canManageMembers && (
                       <button
                         className={pillBtnCls}
                         disabled={!hasValidProjectId}
-                        style={{ ...pillBtnStyle, padding: "6px 18px", fontSize: "13px" }}
+                        style={{ ...pillBtnStyle, padding: "6px 18px", fontSize: "14px" }}
                         onClick={() => { if (!hasValidProjectId) return; setShowMemberForm(true); setError(""); }}
                         type="button"
                       >
@@ -1487,22 +1476,22 @@ export function ProjectDetailPage() {
                 <Card title="Pending Invitations" aside={`${invitations.length} pending`}>
                   <ul style={{ listStyle: "none", margin: 0, padding: 0 }} className="space-y-2">
                     {invitations.map(inv => (
-                      <li key={inv.id} className="flex items-center justify-between px-4 py-3 border border-[#E6E8EA] bg-[#FFF8E6]" style={{ borderRadius: "10px" }}>
+                      <li key={inv.id} className="flex items-center justify-between px-4 py-3 border border-[#E6E6E6] bg-[#EEEEEE]" style={{ borderRadius: "10px" }}>
                         <div className="flex items-center gap-3">
-                          <div className="w-9 h-9 flex items-center justify-center text-[12px] font-bold text-[#B07D00] bg-[#F0B90B]/15 border border-[#F0B90B]/30 flex-shrink-0" style={{ borderRadius: "50%" }}>
+                          <div className="w-9 h-9 flex items-center justify-center text-[12px] font-semibold text-[#3D3D3D] bg-[#141414]/15 border border-[#0A0A0A]/30 flex-shrink-0" style={{ borderRadius: "50%" }}>
                             {inv.email[0]?.toUpperCase()}
                           </div>
                           <div>
-                            <p className="text-[13px] font-semibold text-[#1E2026]">{inv.email}</p>
-                            <p className="text-[11px] text-[#848E9C]">Invited by {inv.invited_by_display_name || "Unknown"} · {formatDateTime(inv.created_at)}</p>
+                            <p className="text-[14px] font-semibold text-[#0A0A0A]">{inv.email}</p>
+                            <p className="text-[12px] text-[#6B6B6B]">Invited by {inv.invited_by_display_name || "Unknown"} · {formatDateTime(inv.created_at)}</p>
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
                           <span
                             className={
                               inv.is_expired
-                                ? "px-2.5 py-0.5 bg-[#FDECEC] border border-[#F6465D33] text-[11px] font-semibold text-[#C62828] uppercase tracking-wider"
-                                : "px-2.5 py-0.5 bg-[#FFF8E6] border border-[#F0B90B44] text-[11px] font-semibold text-[#B07D00] uppercase tracking-wider"
+                                ? "px-2.5 py-0.5 bg-[#FFEDEA] border border-[#F3C4C1] text-[12px] font-semibold text-[#C4242A] "
+                                : "px-2.5 py-0.5 bg-[#EEEEEE] border border-[#E6E6E6] text-[12px] font-semibold text-[#3D3D3D] "
                             }
                             style={{ borderRadius: "6px" }}
                           >
@@ -1511,7 +1500,7 @@ export function ProjectDetailPage() {
                           {canManageMembers && (
                             <button
                               aria-label={`Create new invite link for ${inv.email}`}
-                              className="p-1.5 text-[#848E9C] bg-transparent border-none cursor-pointer hover:text-[#B07D00] disabled:opacity-50"
+                              className="p-1.5 text-[#6B6B6B] bg-transparent border-none cursor-pointer hover:text-[#3D3D3D] disabled:opacity-50"
                               style={{ borderRadius: "6px", transition: "color 200ms ease" }}
                               disabled={regeneratingInvitationId === inv.id}
                               onClick={() => handleRegenerateInviteLink(inv)}
@@ -1524,7 +1513,7 @@ export function ProjectDetailPage() {
                           {canManageMembers && (
                             <button
                               aria-label={`Revoke invitation ${inv.email}`}
-                              className="p-1.5 text-[#848E9C] bg-transparent border-none cursor-pointer hover:text-[#F6465D] disabled:opacity-50"
+                              className="p-1.5 text-[#6B6B6B] bg-transparent border-none cursor-pointer hover:text-[#C4242A] disabled:opacity-50"
                               style={{ borderRadius: "6px", transition: "color 200ms ease" }}
                               disabled={revokingInvitationId === inv.id}
                               onClick={() => handleRevokeInvitation(inv.id)}
@@ -1547,30 +1536,30 @@ export function ProjectDetailPage() {
               <Card title="Access Levels">
                 <ul className="space-y-3" style={{ listStyle: "none", margin: 0, padding: 0 }}>
                   {[
-                    { role: "Owner", color: "bg-[#FFF8E6] border-[#F0B90B44] text-[#B07D00]", desc: "Full access: manage members, edit & delete project" },
-                    { role: "Admin", color: "bg-[#E8F5E9] border-[#A5D6A7] text-[#1B5E20]", desc: "Manage contracts, compare runs, review" },
-                    { role: "Member", color: "bg-[#F5F5F5] border-[#E6E8EA] text-[#474D57]", desc: "View and collaborate on all contracts" },
+                    { role: "Owner", color: "bg-[#EEEEEE] border-[#E6E6E6] text-[#3D3D3D]", desc: "Full access: manage members, edit & delete project" },
+                    { role: "Admin", color: "bg-[#DCFAE5] border-[#B7E4C7] text-[#2E7D32]", desc: "Manage contracts, compare runs, review" },
+                    { role: "Member", color: "bg-[#F8F8F8] border-[#E6E6E6] text-[#3D3D3D]", desc: "View and collaborate on all contracts" },
                   ].map(({ role, color, desc }) => (
                     <li key={role} className="flex items-start gap-3">
-                      <span className={`px-2.5 py-0.5 border text-[11px] font-semibold uppercase tracking-wider flex-shrink-0 mt-0.5 ${color}`} style={{ borderRadius: "6px" }}>{role}</span>
-                      <p className="text-[12px] text-[#848E9C] font-medium leading-snug">{desc}</p>
+                      <span className={`px-2.5 py-0.5 border text-[12px] font-semibold flex-shrink-0 mt-0.5 ${color}`} style={{ borderRadius: "6px" }}>{role}</span>
+                      <p className="text-[12px] text-[#6B6B6B] font-medium leading-snug">{desc}</p>
                     </li>
                   ))}
                 </ul>
               </Card>
               <Card title="Team Summary">
                 <div className="space-y-3">
-                  <div className="flex justify-between items-center py-2 border-b border-[#E6E8EA]">
-                    <span className="text-[13px] font-medium text-[#848E9C]">Active members</span>
-                    <span className="text-[14px] font-bold text-[#1E2026]">{members.length}</span>
+                  <div className="flex justify-between items-center py-2 border-b border-[#E6E6E6]">
+                    <span className="text-[14px] font-medium text-[#6B6B6B]">Active members</span>
+                    <span className="text-[14px] font-semibold text-[#0A0A0A]">{members.length}</span>
                   </div>
-                  <div className="flex justify-between items-center py-2 border-b border-[#E6E8EA]">
-                    <span className="text-[13px] font-medium text-[#848E9C]">Pending invitations</span>
-                    <span className="text-[14px] font-bold text-[#F0B90B]">{invitations.length}</span>
+                  <div className="flex justify-between items-center py-2 border-b border-[#E6E6E6]">
+                    <span className="text-[14px] font-medium text-[#6B6B6B]">Pending invitations</span>
+                    <span className="text-[14px] font-semibold text-[#0A0A0A]">{invitations.length}</span>
                   </div>
                   <div className="flex justify-between items-center py-2">
-                    <span className="text-[13px] font-medium text-[#848E9C]">Owners</span>
-                    <span className="text-[14px] font-bold text-[#1E2026]">{members.filter(m => (m.role || "").toLowerCase() === "owner").length}</span>
+                    <span className="text-[14px] font-medium text-[#6B6B6B]">Owners</span>
+                    <span className="text-[14px] font-semibold text-[#0A0A0A]">{members.filter(m => (m.role || "").toLowerCase() === "owner").length}</span>
                   </div>
                 </div>
               </Card>
@@ -1587,15 +1576,15 @@ export function ProjectDetailPage() {
           >
             <div
               {...inviteModalA11y.dialogProps}
-              className="w-full max-w-[440px] bg-white border border-[#E6E8EA] overflow-hidden"
+              className="w-full max-w-[440px] bg-white border border-[#E6E6E6] overflow-hidden"
               onClick={e => e.stopPropagation()}
               style={{ borderRadius: "12px", boxShadow: "rgba(0,0,0,0.18) 0px 8px 32px", animation: "pdModalIn 0.2s ease-out" }}
             >
               {/* Modal header */}
-              <div className="relative px-6 pt-6 pb-4 border-b border-[#E6E8EA] bg-[#F5F5F5]">
+              <div className="relative px-6 pt-6 pb-4 border-b border-[#E6E6E6] bg-[#F8F8F8]">
                 <button
                   aria-label="Close"
-                  className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center bg-transparent border-none text-[#848E9C] hover:text-[#1E2026] cursor-pointer"
+                  className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center bg-transparent border-none text-[#6B6B6B] hover:text-[#0A0A0A] cursor-pointer"
                   style={{ borderRadius: "6px", transition: "color 200ms ease" }}
                   disabled={isAddingMember}
                   onClick={() => { setShowMemberForm(false); setNewMemberEmail(""); }}
@@ -1604,12 +1593,12 @@ export function ProjectDetailPage() {
                   <X size={18} />
                 </button>
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 flex items-center justify-center text-[#F0B90B]" style={{ borderRadius: "8px", background: "rgba(240,185,11,0.1)" }}>
+                  <div className="w-10 h-10 flex items-center justify-center text-[#0A0A0A]" style={{ borderRadius: "8px", background: "#EEEEEE" }}>
                     <Users size={20} />
                   </div>
                   <div>
-                    <h2 id={inviteModalA11y.titleId} className="text-[18px] font-semibold text-[#1E2026]">Invite Member</h2>
-                    <p className="text-[13px] text-[#848E9C] mt-0.5">Share this project with a teammate</p>
+                    <h2 id={inviteModalA11y.titleId} className="text-[18px] font-semibold text-[#0A0A0A]">Invite Member</h2>
+                    <p className="text-[14px] text-[#6B6B6B] mt-0.5">Share this project with a teammate</p>
                   </div>
                 </div>
               </div>
@@ -1623,29 +1612,29 @@ export function ProjectDetailPage() {
                 }}
               >
                 <div>
-                  <label className="text-[12px] font-semibold text-[#848E9C] uppercase tracking-wider block mb-1.5">
+                  <label className="text-[12px] font-semibold text-[#6B6B6B] block mb-1.5">
                     Email address
                   </label>
                   <input
                     aria-label="Member email"
                     autoFocus
-                    className="w-full h-11 px-3 bg-[#F5F5F5] border border-[#E6E8EA] text-[14px] font-medium text-[#1E2026] placeholder-[#848E9C]"
+                    className="w-full h-11 px-3 bg-[#F8F8F8] border border-[#E6E6E6] text-[14px] font-medium text-[#0A0A0A] placeholder-[#6B6B6B]"
                     style={{ borderRadius: "8px", outline: "none", transition: "border-color 200ms ease" }}
-                    onFocus={e => { e.target.style.borderColor = "#000"; }}
-                    onBlur={e => { e.target.style.borderColor = "#E6E8EA"; }}
+                    onFocus={e => { e.target.style.borderColor = "#0A0A0A"; }}
+                    onBlur={e => { e.target.style.borderColor = "#E6E6E6"; }}
                     type="email"
                     placeholder="teammate@company.com"
                     value={newMemberEmail}
                     onChange={e => setNewMemberEmail(e.target.value)}
                     required
                   />
-                  <p className="text-[12px] text-[#848E9C] mt-1.5">
+                  <p className="text-[12px] text-[#6B6B6B] mt-1.5">
                     This creates a pending invitation and gives you an invite link to send them. They join after
                     accepting it with an account that uses this email address.
                   </p>
                 </div>
 
-                <div className="flex gap-3 pt-2 border-t border-[#E6E8EA]">
+                <div className="flex gap-3 pt-2 border-t border-[#E6E6E6]">
                   <button
                     className={formBtnPrimary}
                     style={{ ...formBtnStyle, flex: 1, justifyContent: "center" }}
@@ -1675,26 +1664,26 @@ export function ProjectDetailPage() {
             {activityLogs.length > 0 ? (
               <ul className="space-y-1 max-h-[60vh] overflow-y-auto pr-2" style={{ listStyle: "none", margin: 0, padding: 0 }}>
                 {activityLogs.map(entry => (
-                  <li key={entry.id} className="bg-white border border-transparent px-4 py-3 flex items-center justify-between" style={{ borderRadius: "8px", transition: "all 200ms ease" }} onMouseEnter={e => { e.currentTarget.style.background = "#F5F5F5"; e.currentTarget.style.borderColor = "#E6E8EA"; }} onMouseLeave={e => { e.currentTarget.style.background = "white"; e.currentTarget.style.borderColor = "transparent"; }}>
+                  <li key={entry.id} className="bg-white border border-transparent px-4 py-3 flex items-center justify-between" style={{ borderRadius: "8px", transition: "background-color 150ms ease, border-color 150ms ease, color 150ms ease" }} onMouseEnter={e => { e.currentTarget.style.background = "#F8F8F8"; e.currentTarget.style.borderColor = "#E6E6E6"; }} onMouseLeave={e => { e.currentTarget.style.background = "white"; e.currentTarget.style.borderColor = "transparent"; }}>
                     <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 bg-[#F5F5F5] border border-[#E6E8EA] flex items-center justify-center flex-shrink-0 text-[#848E9C]" style={{ borderRadius: "8px" }}><History size={14} /></div>
+                      <div className="w-8 h-8 bg-[#F8F8F8] border border-[#E6E6E6] flex items-center justify-center flex-shrink-0 text-[#6B6B6B]" style={{ borderRadius: "8px" }}><History size={14} /></div>
                       <div>
-                        <p className="font-semibold text-[13px] text-[#1E2026]">{entry.description}</p>
+                        <p className="font-semibold text-[14px] text-[#0A0A0A]">{entry.description}</p>
                         <div className="flex items-center gap-2 mt-1">
-                          <span className="px-1.5 py-0.5 bg-[#F0B90B]/10 border border-[#F0B90B]/20 text-[#F0B90B] text-[10px] uppercase font-bold tracking-wider" style={{ borderRadius: "4px" }}>{entry.action}</span>
-                          <span className="px-1.5 py-0.5 bg-[#F5F5F5] border border-[#E6E8EA] text-[#848E9C] text-[10px] uppercase tracking-wider" style={{ borderRadius: "4px" }}>{entry.entity_type}</span>
+                          <span className="px-1.5 py-0.5 bg-[#141414]/10 border border-[#0A0A0A]/20 text-white text-[12px] font-semibold " style={{ borderRadius: "4px" }}>{entry.action}</span>
+                          <span className="px-1.5 py-0.5 bg-[#F8F8F8] border border-[#E6E6E6] text-[#6B6B6B] text-[12px] " style={{ borderRadius: "4px" }}>{entry.entity_type}</span>
                         </div>
                       </div>
                     </div>
-                    <p className="text-[12px] text-[#848E9C] font-medium">{entry.created_at ? formatDateTime(entry.created_at) : ""}</p>
+                    <p className="text-[12px] text-[#6B6B6B] font-medium">{entry.created_at ? formatDateTime(entry.created_at) : ""}</p>
                   </li>
                 ))}
               </ul>
             ) : (
-              <div className="flex flex-col items-center justify-center p-12 text-center border-2 border-dashed border-[#E6E8EA]" style={{ borderRadius: "12px" }}>
-                <History size={32} className="mb-3 text-[#848E9C]" />
-                <h3 className="text-[15px] font-semibold text-[#1E2026] mb-1">No activity recorded yet</h3>
-                <p className="text-[13px] text-[#848E9C]">Actions like creating contracts and adding members will appear here.</p>
+              <div className="flex flex-col items-center justify-center p-12 text-center border-2 border-dashed border-[#E6E6E6]" style={{ borderRadius: "12px" }}>
+                <History size={32} className="mb-3 text-[#6B6B6B]" />
+                <h3 className="text-[15px] font-semibold text-[#0A0A0A] mb-1">No activity recorded yet</h3>
+                <p className="text-[14px] text-[#6B6B6B]">Actions like creating contracts and adding members will appear here.</p>
               </div>
             )}
           </Card>
@@ -1704,14 +1693,14 @@ export function ProjectDetailPage() {
       {/* ═══ CONTRACT MODAL ═══ */}
       {showDocumentForm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: "rgba(30,32,38,0.4)", backdropFilter: "blur(4px)" }} onClick={() => { if (!isSavingDocument) resetDocumentForm(); }}>
-          <div {...documentModalA11y.dialogProps} className="w-full max-w-[480px] bg-white border border-[#E6E8EA] overflow-hidden" onClick={e => e.stopPropagation()} style={{ borderRadius: "12px", boxShadow: "rgba(0,0,0,0.15) 0px 8px 30px", animation: "pdModalIn 0.2s ease-out" }}>
-            <div className="relative px-6 pt-6 pb-4 border-b border-[#E6E8EA] bg-[#F5F5F5]">
-              <button aria-label="Close" className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center bg-transparent border-none text-[#848E9C] cursor-pointer" style={{ borderRadius: "6px", transition: "color 200ms ease" }} disabled={isSavingDocument} onClick={resetDocumentForm} type="button"><X size={18} /></button>
+          <div {...documentModalA11y.dialogProps} className="w-full max-w-[480px] bg-white border border-[#E6E6E6] overflow-hidden" onClick={e => e.stopPropagation()} style={{ borderRadius: "12px", boxShadow: "rgba(0,0,0,0.15) 0px 8px 30px", animation: "pdModalIn 0.2s ease-out" }}>
+            <div className="relative px-6 pt-6 pb-4 border-b border-[#E6E6E6] bg-[#F8F8F8]">
+              <button aria-label="Close" className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center bg-transparent border-none text-[#6B6B6B] cursor-pointer" style={{ borderRadius: "6px", transition: "color 200ms ease" }} disabled={isSavingDocument} onClick={resetDocumentForm} type="button"><X size={18} /></button>
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 flex items-center justify-center" style={{ borderRadius: "8px", background: "rgba(240,185,11,0.1)" }}><FileText size={20} className="text-[#F0B90B]" /></div>
+                <div className="w-10 h-10 flex items-center justify-center" style={{ borderRadius: "8px", background: "#EEEEEE" }}><FileText size={20} className="text-[#0A0A0A]" /></div>
                 <div>
-                  <h2 id={documentModalA11y.titleId} className="text-[20px] font-semibold text-[#1E2026]" style={{ lineHeight: "1.25" }}>{drawerTitle}</h2>
-                  <p className="text-[14px] font-medium text-[#848E9C] mt-0.5">{drawerSubtitle}</p>
+                  <h2 id={documentModalA11y.titleId} className="text-[20px] font-semibold text-[#0A0A0A]" style={{ lineHeight: "1.25" }}>{drawerTitle}</h2>
+                  <p className="text-[14px] font-medium text-[#6B6B6B] mt-0.5">{drawerSubtitle}</p>
                 </div>
               </div>
             </div>
@@ -1719,7 +1708,7 @@ export function ProjectDetailPage() {
               <FormInput label="Contract title" onChange={e => setDocumentForm(v => ({ ...v, title: e.target.value }))} placeholder="Vendor Master Services Agreement" type="text" value={documentForm.title} />
               <FormInput label="Contract type" onChange={e => setDocumentForm(v => ({ ...v, document_type: e.target.value }))} placeholder="MSA" type="text" value={documentForm.document_type} />
               <FormTextarea label="Description" onChange={e => setDocumentForm(v => ({ ...v, description: e.target.value }))} placeholder="Describe the review purpose or scope." rows={3} value={documentForm.description} />
-              <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#E6E8EA]">
+              <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#E6E6E6]">
                 <button className={formBtnSecondary} style={formBtnStyle} disabled={isSavingDocument} onClick={resetDocumentForm} type="button">Cancel</button>
                 <button className={formBtnPrimary} style={formBtnStyle} disabled={isSavingDocument} type="submit">{isSavingDocument ? "Saving..." : editingDocumentId ? "Save Contract" : "Create Contract"}</button>
               </div>

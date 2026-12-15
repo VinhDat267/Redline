@@ -14,7 +14,7 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000
 function FieldLabel({ children, htmlFor }) {
   return (
     <label
-      className="text-[13px] font-semibold text-[#474D57]"
+      className="text-[14px] font-semibold text-[#3D3D3D]"
       htmlFor={htmlFor}
     >
       {children}
@@ -29,12 +29,12 @@ function StyledInput({ id, type = "text", value, onChange, readOnly = false, pla
         <Icon
           aria-hidden="true"
           size={16}
-          className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#B7BDC6] pointer-events-none"
+          className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B6B6B] pointer-events-none"
         />
       )}
       <input
         autoComplete={autoComplete}
-        className="h-11 w-full border border-[#E6E8EA] bg-white px-3.5 text-[14px] text-[#1E2026] outline-none transition-all focus:border-[#F0B90B] focus:shadow-[0_0_0_3px_rgba(240,185,11,0.08)]"
+        className="h-11 w-full border border-[#E6E6E6] bg-white px-3.5 text-[14px] text-[#0A0A0A] outline-none transition-colors focus:border-[#0A0A0A]"
         id={id}
         minLength={minLength}
         onChange={onChange}
@@ -44,7 +44,7 @@ function StyledInput({ id, type = "text", value, onChange, readOnly = false, pla
           borderRadius: "10px",
           paddingLeft: Icon ? "2.75rem" : "0.875rem",
           ...(readOnly
-            ? { background: "#FAFAFA", color: "#848E9C", cursor: "default" }
+            ? { background: "#F8F8F8", color: "#6B6B6B", cursor: "default" }
             : {}),
         }}
         type={type}
@@ -61,11 +61,11 @@ function PasswordInput({ id, value, onChange, placeholder, minLength, autoComple
       <KeyRound
         aria-hidden="true"
         size={16}
-        className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#B7BDC6] pointer-events-none"
+        className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B6B6B] pointer-events-none"
       />
       <input
         autoComplete={autoComplete}
-        className="h-11 w-full border border-[#E6E8EA] bg-white pl-[2.75rem] pr-11 text-[14px] text-[#1E2026] outline-none transition-all focus:border-[#F0B90B] focus:shadow-[0_0_0_3px_rgba(240,185,11,0.08)]"
+        className="h-11 w-full border border-[#E6E6E6] bg-white pl-[2.75rem] pr-11 text-[14px] text-[#0A0A0A] outline-none transition-colors focus:border-[#0A0A0A]"
         id={id}
         minLength={minLength}
         onChange={onChange}
@@ -76,7 +76,7 @@ function PasswordInput({ id, value, onChange, placeholder, minLength, autoComple
       />
       <button
         aria-label={showPassword ? "Hide password" : "Show password"}
-        className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center justify-center w-7 h-7 text-[#B7BDC6] bg-transparent border-none cursor-pointer hover:text-[#474D57] transition-colors"
+        className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center justify-center w-7 h-7 text-[#6B6B6B] bg-transparent border-none cursor-pointer hover:text-[#3D3D3D] transition-colors"
         onClick={() => setShowPassword((prev) => !prev)}
         type="button"
         style={{ borderRadius: "6px" }}
@@ -91,22 +91,20 @@ function StatusMessage({ type, children }) {
   if (!children) return null;
   const styles = {
     error: {
-      bg: "#FEF2F2",
-      border: "#FECACA",
-      color: "#DC2626",
-      icon: "⚠",
+      bg: "#FFEDEA",
+      border: "#F3C4C1",
+      color: "#C4242A",
     },
     success: {
-      bg: "#F0FDF4",
-      border: "#BBF7D0",
-      color: "#16A34A",
-      icon: "✓",
+      bg: "#DCFAE5",
+      border: "#B7E4C7",
+      color: "#2E7D32",
     },
   };
   const s = styles[type] || styles.error;
   return (
     <div
-      className="flex items-center gap-2 px-4 py-3 text-[13px] font-medium"
+      className="flex items-center gap-2 px-4 py-3 text-[14px] font-medium"
       role={type === "error" ? "alert" : "status"}
       style={{
         borderRadius: "10px",
@@ -115,7 +113,6 @@ function StatusMessage({ type, children }) {
         color: s.color,
       }}
     >
-      <span>{s.icon}</span>
       {children}
     </div>
   );
@@ -127,8 +124,8 @@ function AuthMethodBadge({ icon: Icon, label, active }) {
       className="flex items-center gap-2.5 px-4 py-3 border"
       style={{
         borderRadius: "10px",
-        background: active ? "#F0FDF4" : "#FAFAFA",
-        borderColor: active ? "#BBF7D0" : "#E6E8EA",
+        background: active ? "#DCFAE5" : "#F8F8F8",
+        borderColor: active ? "#B7E4C7" : "#E6E6E6",
       }}
     >
       <div
@@ -142,16 +139,16 @@ function AuthMethodBadge({ icon: Icon, label, active }) {
       >
         <Icon
           size={16}
-          style={{ color: active ? "#16A34A" : "#848E9C" }}
+          style={{ color: active ? "#2E7D32" : "#6B6B6B" }}
         />
       </div>
       <div className="min-w-0">
-        <p className="text-[13px] font-semibold text-[#1E2026] m-0">
+        <p className="text-[14px] font-semibold text-[#0A0A0A] m-0">
           {label}
         </p>
         <p
-          className="text-[11px] m-0 mt-0.5"
-          style={{ color: active ? "#16A34A" : "#848E9C" }}
+          className="text-[12px] m-0 mt-0.5"
+          style={{ color: active ? "#2E7D32" : "#6B6B6B" }}
         >
           {active ? "Connected" : "Not connected"}
         </p>
@@ -160,7 +157,7 @@ function AuthMethodBadge({ icon: Icon, label, active }) {
         <CheckCircle2
           size={16}
           className="ml-auto shrink-0"
-          style={{ color: "#16A34A" }}
+          style={{ color: "#2E7D32" }}
         />
       )}
     </div>
@@ -346,26 +343,26 @@ export function AccountPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F7F8FA]">
+    <div className="min-h-screen bg-[#F8F8F8]">
       <div className="max-w-[820px] mx-auto px-6 py-10">
         {/* Breadcrumb */}
-        <nav className="flex items-center gap-1.5 text-[13px] text-[#848E9C] mb-6">
+        <nav className="flex items-center gap-1.5 text-[14px] text-[#6B6B6B] mb-6">
           <Link
             to="/dashboard"
-            className="hover:text-[#1E2026] transition-colors no-underline text-[#848E9C]"
+            className="hover:text-[#0A0A0A] transition-colors no-underline text-[#6B6B6B]"
           >
             Dashboard
           </Link>
           <ChevronRight size={14} className="opacity-50" />
-          <span className="text-[#1E2026] font-semibold">Account</span>
+          <span className="text-[#0A0A0A] font-semibold">Account</span>
         </nav>
 
         {/* Profile header card */}
         <div
-          className="bg-white border border-[#E6E8EA] p-6 mb-6"
+          className="bg-white border border-[#E6E6E6] p-6 mb-6"
           style={{
             borderRadius: "16px",
-            boxShadow: "0 1px 3px rgba(0,0,0,0.04)",
+            boxShadow: "none",
           }}
         >
           <div className="flex items-center gap-5">
@@ -384,11 +381,11 @@ export function AccountPage() {
                   src={avatarUrl}
                   alt={`${user?.display_name || "User"} avatar`}
                   className="w-20 h-20 object-cover shrink-0"
-                  style={{ borderRadius: "50%", border: "3px solid #F0B90B" }}
+                  style={{ borderRadius: "50%", border: "3px solid #0A0A0A" }}
                 />
               ) : (
                 <div
-                  className="w-20 h-20 bg-gradient-to-br from-[#F0B90B] to-[#E5A800] flex items-center justify-center text-[#1E2026] font-bold text-2xl shrink-0"
+                  className="w-20 h-20 bg-[#EEEEEE] flex items-center justify-center text-[#0A0A0A] font-semibold text-2xl shrink-0"
                   style={{ borderRadius: "50%" }}
                 >
                   {initial}
@@ -417,29 +414,29 @@ export function AccountPage() {
                   onClick={handleAvatarRemove}
                   title="Remove avatar"
                   aria-label="Remove avatar"
-                  className="absolute -bottom-1 -right-1 w-7 h-7 flex items-center justify-center bg-white border border-[#E6E8EA] shadow-sm hover:bg-red-50 hover:border-red-300 transition-all"
+                  className="absolute -bottom-1 -right-1 w-7 h-7 flex items-center justify-center bg-white border border-[#E6E6E6] hover:bg-red-50 hover:border-red-300 transition-colors"
                   style={{ borderRadius: "50%" }}
                 >
-                  <Trash2 size={13} className="text-[#848E9C] hover:text-red-500" />
+                  <Trash2 size={13} className="text-[#6B6B6B] hover:text-red-500" />
                 </button>
               )}
             </div>
 
             {/* Name + meta */}
             <div className="min-w-0 flex-1">
-              <h1 className="text-[22px] font-bold text-[#1E2026] tracking-tight m-0">
+              <h1 className="text-[22px] sm:text-[24px] font-semibold text-[#0A0A0A] m-0">
                 {user?.display_name || "User"}
               </h1>
-              <p className="text-[14px] text-[#848E9C] m-0 mt-1">
+              <p className="text-[14px] text-[#6B6B6B] m-0 mt-1">
                 {user?.email}
               </p>
               <div className="flex items-center gap-3 mt-2">
                 <span
-                  className="inline-flex items-center gap-1 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider"
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 text-[12px] font-semibold "
                   style={{
                     borderRadius: "6px",
-                    background: "#FFF8E6",
-                    color: "#B8860B",
+                    background: "#EEEEEE",
+                    color: "#3D3D3D",
                   }}
                 >
                   Member since {memberSince}
@@ -462,10 +459,10 @@ export function AccountPage() {
         <div className="grid gap-6 lg:grid-cols-2">
           {/* ─── Profile Section ─── */}
           <div
-            className="bg-white border border-[#E6E8EA]"
+            className="bg-white border border-[#E6E6E6]"
             style={{
               borderRadius: "16px",
-              boxShadow: "0 1px 3px rgba(0,0,0,0.04)",
+              boxShadow: "none",
             }}
           >
             {/* Section header */}
@@ -474,16 +471,16 @@ export function AccountPage() {
                 className="w-9 h-9 flex items-center justify-center shrink-0"
                 style={{
                   borderRadius: "10px",
-                  background: "rgba(240, 185, 11, 0.1)",
+                  background: "#EEEEEE",
                 }}
               >
-                <UserRound size={18} className="text-[#F0B90B]" />
+                <UserRound size={18} className="text-[#0A0A0A]" />
               </div>
               <div>
-                <h2 className="text-[15px] font-bold text-[#1E2026] m-0">
+                <h2 className="text-[15px] font-semibold text-[#0A0A0A] m-0">
                   Profile
                 </h2>
-                <p className="text-[12px] text-[#848E9C] m-0 mt-0.5">
+                <p className="text-[12px] text-[#6B6B6B] m-0 mt-0.5">
                   Your public display information
                 </p>
               </div>
@@ -515,7 +512,7 @@ export function AccountPage() {
                   type="email"
                   value={user?.email ?? ""}
                 />
-                <p className="text-[11px] text-[#B7BDC6] m-0 ml-1">
+                <p className="text-[12px] text-[#6B6B6B] m-0 ml-1">
                   Email cannot be changed
                 </p>
               </div>
@@ -525,23 +522,23 @@ export function AccountPage() {
 
               <div className="pt-1">
                 <button
-                  className="inline-flex h-10 items-center gap-2 px-5 border-none text-[13px] font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="inline-flex h-10 items-center gap-2 px-5 border-none text-[14px] font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   disabled={isSavingProfile}
                   style={{
                     borderRadius: "10px",
-                    background: "#F0B90B",
-                    color: "#1E2026",
-                    transition: "all 150ms ease",
+                    background: "#141414",
+                    color: "#FFFFFF",
+                    transition: "background-color 150ms ease, border-color 150ms ease, color 150ms ease",
                   }}
                   type="submit"
                   onMouseEnter={(e) => {
-                    e.currentTarget.style.background = "#FFD000";
+                    e.currentTarget.style.background = "#2E2E2E";
                     e.currentTarget.style.transform = "translateY(-1px)";
                     e.currentTarget.style.boxShadow =
-                      "0 4px 12px rgba(240,185,11,0.3)";
+                      "0 4px 12px rgba(0,0,0,0)";
                   }}
                   onMouseLeave={(e) => {
-                    e.currentTarget.style.background = "#F0B90B";
+                    e.currentTarget.style.background = "#141414";
                     e.currentTarget.style.transform = "translateY(0)";
                     e.currentTarget.style.boxShadow = "none";
                   }}
@@ -555,10 +552,10 @@ export function AccountPage() {
 
           {/* ─── Security Section ─── */}
           <div
-            className="bg-white border border-[#E6E8EA]"
+            className="bg-white border border-[#E6E6E6]"
             style={{
               borderRadius: "16px",
-              boxShadow: "0 1px 3px rgba(0,0,0,0.04)",
+              boxShadow: "none",
             }}
           >
             {/* Section header */}
@@ -567,16 +564,16 @@ export function AccountPage() {
                 className="w-9 h-9 flex items-center justify-center shrink-0"
                 style={{
                   borderRadius: "10px",
-                  background: "rgba(240, 185, 11, 0.1)",
+                  background: "#EEEEEE",
                 }}
               >
-                <Shield size={18} className="text-[#F0B90B]" />
+                <Shield size={18} className="text-[#0A0A0A]" />
               </div>
               <div>
-                <h2 className="text-[15px] font-bold text-[#1E2026] m-0">
+                <h2 className="text-[15px] font-semibold text-[#0A0A0A] m-0">
                   Security
                 </h2>
-                <p className="text-[12px] text-[#848E9C] m-0 mt-0.5">
+                <p className="text-[12px] text-[#6B6B6B] m-0 mt-0.5">
                   Sign-in methods &amp; password
                 </p>
               </div>
@@ -585,7 +582,7 @@ export function AccountPage() {
             <div className="p-6 flex flex-col gap-5">
               {/* Auth methods */}
               <div>
-                <p className="text-[12px] font-semibold text-[#848E9C] uppercase tracking-wider m-0 mb-2.5">
+                <p className="text-[12px] font-semibold text-[#6B6B6B] m-0 mb-2.5">
                   Sign-in Methods
                 </p>
                 <div className="flex flex-col gap-2">
@@ -632,7 +629,7 @@ export function AccountPage() {
                   className="flex flex-col gap-4 pt-2 border-t border-[#F0F0F0]"
                   onSubmit={handlePasswordSubmit}
                 >
-                  <p className="text-[12px] font-semibold text-[#848E9C] uppercase tracking-wider m-0">
+                  <p className="text-[12px] font-semibold text-[#6B6B6B] m-0">
                     Change Password
                   </p>
 
@@ -670,20 +667,20 @@ export function AccountPage() {
 
                   <div className="pt-1">
                     <button
-                      className="inline-flex h-10 items-center gap-2 px-5 border border-[#E6E8EA] bg-white text-[13px] font-semibold text-[#1E2026] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="inline-flex h-10 items-center gap-2 px-5 border border-[#E6E6E6] bg-white text-[14px] font-semibold text-[#0A0A0A] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       disabled={isChangingPassword}
                       style={{
                         borderRadius: "10px",
-                        transition: "all 150ms ease",
+                        transition: "background-color 150ms ease, border-color 150ms ease, color 150ms ease",
                       }}
                       type="submit"
                       onMouseEnter={(e) => {
-                        e.currentTarget.style.background = "#F5F5F5";
-                        e.currentTarget.style.borderColor = "#D0D5DD";
+                        e.currentTarget.style.background = "#F8F8F8";
+                        e.currentTarget.style.borderColor = "#D4D4D4";
                       }}
                       onMouseLeave={(e) => {
                         e.currentTarget.style.background = "#FFFFFF";
-                        e.currentTarget.style.borderColor = "#E6E8EA";
+                        e.currentTarget.style.borderColor = "#E6E6E6";
                       }}
                     >
                       <KeyRound aria-hidden="true" size={15} />
@@ -699,10 +696,10 @@ export function AccountPage() {
                   onSubmit={handleSetPasswordSubmit}
                 >
                   <div>
-                    <p className="text-[12px] font-semibold text-[#848E9C] uppercase tracking-wider m-0">
+                    <p className="text-[12px] font-semibold text-[#6B6B6B] m-0">
                       Set a password
                     </p>
-                    <p className="text-[12px] text-[#848E9C] m-0 mt-1">
+                    <p className="text-[12px] text-[#6B6B6B] m-0 mt-1">
                       Add a password so you can also sign in with your email and password.
                     </p>
                   </div>
@@ -742,20 +739,20 @@ export function AccountPage() {
 
                   <div className="pt-1">
                     <button
-                      className="inline-flex h-10 items-center gap-2 px-5 border border-[#E6E8EA] bg-white text-[13px] font-semibold text-[#1E2026] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="inline-flex h-10 items-center gap-2 px-5 border border-[#E6E6E6] bg-white text-[14px] font-semibold text-[#0A0A0A] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       disabled={isSettingPassword}
                       style={{
                         borderRadius: "10px",
-                        transition: "all 150ms ease",
+                        transition: "background-color 150ms ease, border-color 150ms ease, color 150ms ease",
                       }}
                       type="submit"
                       onMouseEnter={(e) => {
-                        e.currentTarget.style.background = "#F5F5F5";
-                        e.currentTarget.style.borderColor = "#D0D5DD";
+                        e.currentTarget.style.background = "#F8F8F8";
+                        e.currentTarget.style.borderColor = "#D4D4D4";
                       }}
                       onMouseLeave={(e) => {
                         e.currentTarget.style.background = "#FFFFFF";
-                        e.currentTarget.style.borderColor = "#E6E8EA";
+                        e.currentTarget.style.borderColor = "#E6E6E6";
                       }}
                     >
                       <KeyRound aria-hidden="true" size={15} />
@@ -765,16 +762,16 @@ export function AccountPage() {
                 </form>
               ) : (
                 <div
-                  className="border border-[#E6E8EA] px-4 py-4"
+                  className="border border-[#E6E6E6] px-4 py-4"
                   style={{
                     borderRadius: "10px",
-                    background: "#FAFAFA",
+                    background: "#F8F8F8",
                   }}
                 >
-                  <p className="text-[13px] font-semibold text-[#474D57] m-0">
+                  <p className="text-[14px] font-semibold text-[#3D3D3D] m-0">
                     Password sign-in is not enabled
                   </p>
-                  <p className="text-[12px] text-[#848E9C] m-0 mt-1">
+                  <p className="text-[12px] text-[#6B6B6B] m-0 mt-1">
                     Local password setup is not available for this account.
                   </p>
                 </div>

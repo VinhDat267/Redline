@@ -15,11 +15,11 @@ const EXPIRED_MESSAGE =
   "This invitation has expired. Ask a project admin to send a new invite link.";
 
 const primaryBtnCls =
-  "inline-flex items-center justify-center rounded-md bg-[#F0B90B] hover:bg-[#FFD000] text-[#1E2026] font-medium " +
+  "inline-flex items-center justify-center rounded-md bg-[#141414] hover:bg-[#2E2E2E] text-white font-medium " +
   "text-[14px] px-5 py-2.5 transition-colors disabled:opacity-60 disabled:cursor-not-allowed border-none cursor-pointer";
 const secondaryBtnCls =
-  "inline-flex items-center justify-center rounded-md border border-[#E6E8EA] bg-white hover:bg-[#F5F5F5] " +
-  "text-[#1E2026] font-medium text-[14px] px-5 py-2.5 transition-colors disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer";
+  "inline-flex items-center justify-center rounded-md border border-[#E6E6E6] bg-white hover:bg-[#F8F8F8] " +
+  "text-[#0A0A0A] font-medium text-[14px] px-5 py-2.5 transition-colors disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer";
 
 export function InvitationAcceptPage() {
   const { invitationId: encodedInvitationId } = useParams();
@@ -90,22 +90,22 @@ export function InvitationAcceptPage() {
     <main className="flex justify-center px-6 py-16">
       <section
         aria-labelledby="invitation-heading"
-        className="max-w-lg w-full rounded-lg border border-[#E6E8EA] bg-white p-8 shadow-sm"
+        className="max-w-lg w-full rounded-lg border border-[#E6E6E6] bg-white p-8 "
       >
         <div
-          className="w-11 h-11 mb-4 flex items-center justify-center bg-[#FFF8E6] text-[#B07D00]"
+          className="w-11 h-11 mb-4 flex items-center justify-center bg-[#EEEEEE] text-[#3D3D3D]"
           style={{ borderRadius: "10px" }}
           aria-hidden="true"
         >
           <MailCheck size={22} />
         </div>
-        <h1 id="invitation-heading" className="text-[22px] font-semibold text-[#1E2026] mb-2">
+        <h1 id="invitation-heading" className="text-[22px] font-semibold text-[#0A0A0A] mb-2">
           Project invitation
         </h1>
 
         {invitationId === null ? (
           <>
-            <p role="alert" className="text-[14px] text-[#474D57] leading-relaxed mb-6">
+            <p role="alert" className="text-[14px] text-[#3D3D3D] leading-relaxed mb-6">
               This invite link is not valid. Check that you copied the whole link, or ask a project admin for a new one.
             </p>
             <Link to="/dashboard" className={secondaryBtnCls}>
@@ -114,7 +114,7 @@ export function InvitationAcceptPage() {
           </>
         ) : isDeclined ? (
           <>
-            <p role="status" className="text-[14px] text-[#474D57] leading-relaxed mb-6">
+            <p role="status" className="text-[14px] text-[#3D3D3D] leading-relaxed mb-6">
               You declined this invitation.
             </p>
             <Link to="/dashboard" className={secondaryBtnCls}>
@@ -123,15 +123,15 @@ export function InvitationAcceptPage() {
           </>
         ) : (
           <>
-            <p className="text-[14px] text-[#474D57] leading-relaxed mb-2">
+            <p className="text-[14px] text-[#3D3D3D] leading-relaxed mb-2">
               You have been invited to join a Redline project.
             </p>
-            <p className="text-[13px] text-[#848E9C] leading-relaxed mb-6">
-              Signed in as <span className="font-semibold text-[#1E2026]">{user?.email}</span>. The invitation only
+            <p className="text-[14px] text-[#6B6B6B] leading-relaxed mb-6">
+              Signed in as <span className="font-semibold text-[#0A0A0A]">{user?.email}</span>. The invitation only
               works for the email address it was sent to.
             </p>
             {!inviteToken && (
-              <p className="text-[13px] text-[#848E9C] leading-relaxed mb-4">
+              <p className="text-[14px] text-[#6B6B6B] leading-relaxed mb-4">
                 This link has no invite code. It only works if your email address is already verified, for example
                 because you signed in with Google.
               </p>
@@ -139,7 +139,7 @@ export function InvitationAcceptPage() {
             {error && (
               <p
                 role="alert"
-                className="text-[13px] text-[#C62828] bg-[#FDECEC] border border-[#F6465D33] px-3 py-2 mb-4 leading-relaxed"
+                className="text-[14px] text-[#C4242A] bg-[#FFEDEA] border border-[#F3C4C1] px-3 py-2 mb-4 leading-relaxed"
                 style={{ borderRadius: "8px" }}
               >
                 {error}

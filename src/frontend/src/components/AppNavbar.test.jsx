@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -32,12 +32,12 @@ function renderNavbar(path) {
 }
 
 function getActiveNavLabels() {
-  const nav = screen.getByRole("navigation");
+  const nav = screen.getByRole("navigation", { name: "Main" });
   return NAV_TAB_LABELS.filter((label) => {
     const link = Array.from(nav.querySelectorAll("a")).find(
       (anchor) => anchor.textContent?.trim() === label
     );
-    return link?.style.background === "rgb(245, 245, 245)";
+    return link?.getAttribute("aria-current") === "page";
   });
 }
 
@@ -108,6 +108,33 @@ describe("AppNavbar active tab highlighting", () => {
     const active = getActiveNavLabels();
     expect(active).not.toContain(forbiddenTab);
     expect(active.length).toBeLessThanOrEqual(1);
+  });
+
+  test("hides project-scoped links when no project is active", () => {
+    window.localStorage.removeItem(ACTIVE_PROJECT_STORAGE_KEY);
+    renderNavbar("/dashboard");
+
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    const labels = Array.from(nav.querySelectorAll("a")).map((anchor) => anchor.textContent?.trim());
+    expect(labels).toEqual(["Projects"]);
+  });
+
+  test("opens the menu sheet with every link and closes it on Escape", () => {
+    renderNavbar("/compare-runs/abc123");
+
+    const toggle = screen.getByRole("button", { name: "Open menu" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+
+    const sheet = document.getElementById("app-menu-sheet");
+    expect(sheet).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Close menu" })).toHaveAttribute("aria-expanded", "true");
+    const sheetLinks = within(sheet).getAllByRole("link").map((link) => link.textContent?.trim());
+    expect(sheetLinks).toEqual(NAV_TAB_LABELS);
+    expect(within(sheet).getByRole("link", { name: "Compare" })).toHaveAttribute("aria-current", "page");
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(document.getElementById("app-menu-sheet")).toBeNull();
   });
 
   test("pauses notification polling while document is hidden and resumes on visibilitychange", async () => {

@@ -642,31 +642,31 @@ export function CompareScreenPage() {
   }, [filteredQueue, selectedChangeId, setSearchParams]);
   return (
     <>
-      <div style={{ display: 'flex', overflow: 'hidden', width: '100%', height: 'calc(100vh - 64px)', background: '#F4F5F7', color: '#1E2026', fontFamily: 'Inter, sans-serif' }}>
+      <div className="ws-root ws-panes" style={{ display: 'flex', overflow: 'hidden', width: '100%', height: 'calc(100vh - 52px)', background: '#F8F8F8', color: '#0A0A0A', fontFamily: 'inherit' }}>
         {/* ── Global animation + diff token override styles ──────── */}
         <style>{`
         @keyframes cwFade { from { opacity:0; transform:translateY(5px); } to { opacity:1; transform:translateY(0); } }
         @keyframes cwSpin { to { transform:rotate(360deg); } }
         .cw-diff-area { animation: cwFade 200ms ease-out both; }
-        .diff-token-added { background:rgba(46,189,133,0.15)!important; color:#16714E!important; font-weight:600!important; border-radius:3px!important; padding:0 2px!important; }
-        .diff-token-removed { background:rgba(246,70,93,0.12)!important; color:#C03050!important; text-decoration:line-through!important; border-radius:3px!important; padding:0 2px!important; }
-        .diff-content,.workspace-diff-copy { font-family:'JetBrains Mono',monospace!important; font-size:13px!important; line-height:1.75!important; color:#474D57!important; white-space:pre-wrap!important; word-break:break-word!important; }
-        .workspace-kicker { font-size:10px!important; font-weight:700!important; text-transform:uppercase!important; letter-spacing:.06em!important; color:#848E9C!important; margin-bottom:8px!important; }
-        .diff-toolbar { padding:10px 16px!important; border-bottom:1px solid #E6E8EA!important; background:#FAFAFA!important; }
-        .diff-mode-btn { font-size:11px!important; font-weight:600!important; padding:4px 10px!important; border-radius:6px!important; border:1px solid #E6E8EA!important; background:#fff!important; color:#848E9C!important; cursor:pointer!important; display:flex!important; align-items:center!important; gap:4px!important; transition:all 150ms!important; }
-        .diff-mode-btn:hover { background:#F4F5F7!important; color:#474D57!important; }
-        .diff-mode-btn-active { background:#FFF8E6!important; color:#B07D0A!important; border-color:#F0B90B66!important; }
+        .diff-token-added { background:var(--ins-bg)!important; color:var(--ins)!important; text-decoration:underline!important; text-decoration-thickness:1px!important; text-underline-offset:3px!important; font-weight:inherit!important; border-radius:2px!important; padding:0 1px!important; }
+        .diff-token-removed { background:var(--del-bg)!important; color:var(--del)!important; text-decoration:line-through!important; text-decoration-thickness:1px!important; font-weight:inherit!important; border-radius:2px!important; padding:0 1px!important; }
+        .diff-content,.workspace-diff-copy { font-family:inherit!important; font-size: 15px!important; line-height:1.7!important; color:#0A0A0A!important; white-space:pre-wrap!important; word-break:break-word!important; }
+        .workspace-kicker { font-size: 13px!important; font-weight: 600!important; letter-spacing: 0!important; color:#6B6B6B!important; margin-bottom:8px!important; }
+        .diff-toolbar { padding:10px 16px!important; border-bottom:1px solid #F3F3F3!important; background:#F8F8F8!important; }
+        .diff-mode-btn { font-size: 13px!important; font-weight:600!important; padding:4px 10px!important; border-radius:6px!important; border:1px solid #E6E6E6!important; background:#fff!important; color:#6B6B6B!important; cursor:pointer!important; display:flex!important; align-items:center!important; gap:4px!important; transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease; }
+        .diff-mode-btn:hover { background:#F8F8F8!important; color:#3D3D3D!important; }
+        .diff-mode-btn-active { background:#EEEEEE!important; color:#3D3D3D!important; border-color:#3D3D3D!important; }
         .diff-mode-group { display:flex!important; gap:4px!important; }
-        .diff-wrapper { border-radius:10px!important; overflow:hidden!important; border:1px solid #E6E8EA!important; background:#fff!important; }
+        .diff-wrapper { border-radius:10px!important; overflow:hidden!important; border:1px solid #E6E6E6!important; background:#fff!important; }
         .workspace-layout-halves { display:grid!important; grid-template-columns:1fr 1fr!important; }
         .workspace-subpanel { padding:16px!important; }
-        .cw-q-btn:hover > .cw-q-inner { background:#F4F5F7!important; }
-        .cw-nav-link:hover { background:#F4F5F7!important; color:#1E2026!important; }
+        .cw-q-btn:hover > .cw-q-inner { background:#F8F8F8!important; }
+        .cw-nav-link:hover { background:#F8F8F8!important; color:#0A0A0A!important; }
       `}</style>
         {/* ═══ LEFT: Change Queue 260px ═══════════════════════════════ */}
-        <section style={{ width: '260px', flexShrink: 0, display: 'flex', flexDirection: 'column', height: '100%', background: '#fff', borderRight: '1px solid #E6E8EA' }}>
+        <section className="ws-pane" style={{ width: '260px', flexShrink: 0, display: 'flex', flexDirection: 'column', height: '100%', background: '#fff', borderRight: '1px solid #E6E6E6' }}>
           {/* Progress Ring Header */}
-          <div style={{ padding: '14px 16px', borderBottom: '1px solid #E6E8EA', flexShrink: 0 }}>
+          <div style={{ padding: '14px 16px', borderBottom: '1px solid #E6E6E6', flexShrink: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
               {/* SVG Donut */}
               {(() => {
@@ -676,69 +676,69 @@ export function CompareScreenPage() {
                 const inReviewDash = (reviewCounts.inReview / total) * circ;
                 return (
                   <svg width="44" height="44" viewBox="0 0 40 40" style={{ flexShrink: 0 }}>
-                    <circle cx="20" cy="20" r={r} fill="none" stroke="#F4F5F7" strokeWidth="5" />
-                    <circle cx="20" cy="20" r={r} fill="none" stroke="#E6E8EA" strokeWidth="5"
+                    <circle cx="20" cy="20" r={r} fill="none" stroke="#F0F0F0" strokeWidth="5" />
+                    <circle cx="20" cy="20" r={r} fill="none" stroke="#E6E6E6" strokeWidth="5"
                       strokeDasharray={circ} style={{ transform: 'rotate(-90deg)', transformOrigin: 'center' }} />
                     {reviewCounts.inReview > 0 && (
-                      <circle cx="20" cy="20" r={r} fill="none" stroke="#F0B90B" strokeWidth="5" strokeLinecap="round"
+                      <circle cx="20" cy="20" r={r} fill="none" stroke="#0A0A0A" strokeWidth="5" strokeLinecap="round"
                         strokeDasharray={`${inReviewDash} ${circ}`}
                         strokeDashoffset={-resolvedDash}
-                        style={{ transform: 'rotate(-90deg)', transformOrigin: 'center', transition: 'all 600ms ease' }} />
+                        style={{ transform: 'rotate(-90deg)', transformOrigin: 'center', transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease' }} />
                     )}
                     {reviewCounts.resolved > 0 && (
-                      <circle cx="20" cy="20" r={r} fill="none" stroke="#2EBD85" strokeWidth="5" strokeLinecap="round"
+                      <circle cx="20" cy="20" r={r} fill="none" stroke="#2E7D32" strokeWidth="5" strokeLinecap="round"
                         strokeDasharray={`${resolvedDash} ${circ}`}
-                        style={{ transform: 'rotate(-90deg)', transformOrigin: 'center', transition: 'all 600ms ease' }} />
+                        style={{ transform: 'rotate(-90deg)', transformOrigin: 'center', transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease' }} />
                     )}
-                    <text x="20" y="24" textAnchor="middle" fontSize="9" fontWeight="700" fill="#1E2026">
+                    <text x="20" y="24" textAnchor="middle" fontSize="9" fontWeight="700" fill="#141414">
                       {Math.round((reviewCounts.resolved / total) * 100)}%
                     </text>
                   </svg>
                 );
               })()}
               <div>
-                <h2 style={{ fontSize: '10px', fontWeight: 700, color: '#848E9C', textTransform: 'uppercase', letterSpacing: '.06em', marginBottom: '4px', margin: 0 }}>Change Queue</h2>
-                <div style={{ display: 'flex', gap: '8px' }}>
-                  <span style={{ fontSize: '11px', color: '#2EBD85', fontWeight: 700 }}>✓ {reviewCounts.resolved}</span>
-                  <span style={{ fontSize: '11px', color: '#F0B90B', fontWeight: 700 }}>⟳ {reviewCounts.inReview}</span>
-                  <span style={{ fontSize: '11px', color: '#848E9C', fontWeight: 700 }}>○ {reviewCounts.open}</span>
+                <h2 style={{ fontSize: '13px', fontWeight: 600, color: '#6B6B6B', marginBottom: '4px', margin: 0 }}>Change Queue</h2>
+                <div style={{ display: 'flex', flexWrap: 'wrap', columnGap: '8px', rowGap: '2px' }}>
+                  <span style={{ fontSize: '13px', color: '#2E7D32', fontWeight: 600, whiteSpace: 'nowrap' }}>{reviewCounts.resolved} resolved</span>
+                  <span style={{ fontSize: '13px', color: '#0A0A0A', fontWeight: 600, whiteSpace: 'nowrap' }}>{reviewCounts.inReview} in review</span>
+                  <span style={{ fontSize: '13px', color: '#6B6B6B', fontWeight: 600, whiteSpace: 'nowrap' }}>{reviewCounts.open} open</span>
                 </div>
               </div>
             </div>
           </div>
           {/* Search + type chips + filters */}
-          <div style={{ padding: '10px 12px', borderBottom: '1px solid #E6E8EA', flexShrink: 0, display: 'flex', flexDirection: 'column', gap: '7px' }}>
+          <div style={{ padding: '10px 16px', borderBottom: '1px solid #E6E6E6', flexShrink: 0, display: 'flex', flexDirection: 'column', gap: '7px' }}>
             <input type="search" aria-label="Search queue" value={queueSearch}
               onChange={e => updateQueueParams({ search: e.target.value, page: null })}
               placeholder="Search changes…"
-              onFocus={e => e.target.style.borderColor = '#F0B90B'}
-              onBlur={e => e.target.style.borderColor = '#E6E8EA'}
-              style={{ width: '100%', padding: '6px 10px', borderRadius: '7px', border: '1px solid #E6E8EA', background: '#F4F5F7', color: '#1E2026', fontSize: '12px', outline: 'none', boxSizing: 'border-box' }} />
+              onFocus={e => e.target.style.borderColor = '#0A0A0A'}
+              onBlur={e => e.target.style.borderColor = '#E6E6E6'}
+              style={{ width: '100%', padding: '6px 10px', borderRadius: '7px', border: '1px solid #E6E6E6', background: '#F8F8F8', color: '#0A0A0A', fontSize: '13px', outline: 'none', boxSizing: 'border-box' }} />
             <div style={{ display: 'flex', gap: '5px' }}>
               {[
-                ['added', '+', '#2EBD85', 'Filter added changes'],
-                ['modified', '~', '#F0B90B', 'Filter modified changes'],
-                ['removed', '−', '#F6465D', 'Filter removed changes']
+                ['added', '+', '#1D5FBF', 'Filter added changes'],
+                ['modified', '~', '#0A0A0A', 'Filter modified changes'],
+                ['removed', '−', '#C4242A', 'Filter removed changes']
               ].map(([t, s, c, label]) => {
                 const on = changeTypeFilter === t;
                 return (
                   <button key={t} type="button" onClick={() => updateQueueParams({ changeType: on ? 'all' : t, page: null })}
                     aria-label={label}
                     aria-pressed={on}
-                    style={{ flex: 1, padding: '4px 0', borderRadius: '6px', border: `1px solid ${on ? c + '88' : '#E6E8EA'}`, background: on ? c + '18' : '#fff', color: on ? c : '#848E9C', fontSize: '11px', fontWeight: 700, cursor: 'pointer', transition: 'all 150ms' }}>
+                    style={{ flex: 1, padding: '4px 0', borderRadius: '6px', border: `1px solid ${on ? c + '88' : '#E6E6E6'}`, background: on ? c + '18' : '#fff', color: on ? c : '#6B6B6B', fontSize: '13px', fontWeight: 600, cursor: 'pointer', transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease' }}>
                     {s}
                   </button>
                 );
               })}
             </div>
-            <div style={{ display: 'flex', gap: '5px', overflow: 'hidden' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '5px' }}>
               {[
                 { k: 'changeType', v: changeTypeFilter, opts: [['all', 'All Types'], ['added', 'Added'], ['modified', 'Modified'], ['removed', 'Removed']] },
                 { k: 'reviewStatus', v: reviewStatusFilter, opts: [['all', 'All Review'], ['open', 'Open'], ['in_review', 'In Review'], ['resolved', 'Resolved']] },
                 { k: 'aiStatus', v: aiStatusFilter, opts: [['all', 'All AI'], ['not_requested', 'No AI'], ['pending', 'Generating'], ['generated', 'AI Ready'], ['failed', 'Failed']] },
               ].map(({ k, v, opts }) => (
                 <select key={k} aria-label={k === 'reviewStatus' ? 'Review status' : k === 'aiStatus' ? 'AI status' : 'Change type'} value={v} onChange={e => updateQueueParams({ [k]: e.target.value, page: null })}
-                  style={{ flex: 1, minWidth: 0, padding: '3px 5px', borderRadius: '5px', border: '1px solid #E6E8EA', background: '#F4F5F7', color: '#474D57', fontSize: '10px', outline: 'none', boxSizing: 'border-box' }}>
+                  style={{ flex: 1, minWidth: 0, padding: '3px 5px', borderRadius: '5px', border: '1px solid #E6E6E6', background: '#F8F8F8', color: '#3D3D3D', fontSize: '13px', outline: 'none', boxSizing: 'border-box' }}>
                   {opts.map(([val, lbl]) => <option key={val} value={val}>{lbl}</option>)}
                 </select>
               ))}
@@ -747,47 +747,47 @@ export function CompareScreenPage() {
           {/* Item count */}
           {(normalizedSearch || changeTypeFilter !== 'all' || reviewStatusFilter !== 'all' || aiStatusFilter !== 'all') && (
             <div style={{ padding: '4px 12px', flexShrink: 0 }}>
-              <span style={{ fontSize: '10px', color: '#848E9C', fontWeight: 600 }}>{formatItemCount(queueTotalCount)}</span>
+              <span style={{ fontSize: '13px', color: '#6B6B6B', fontWeight: 600 }}>{formatItemCount(queueTotalCount)}</span>
             </div>
           )}
           {/* Timeline Queue */}
           <div style={{ flex: 1, overflowY: 'auto' }}>
             {isWorkspaceLoading ? (
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '20px 16px' }}>
-                <div style={{ width: '14px', height: '14px', borderRadius: '50%', border: '2px solid rgba(240,185,11,0.3)', borderTopColor: '#F0B90B', animation: 'cwSpin 0.8s linear infinite' }} />
-                <span style={{ fontSize: '12px', color: '#848E9C' }}>Loading…</span>
+                <div style={{ width: '14px', height: '14px', borderRadius: '50%', border: '2px solid #E6E6E6', borderTopColor: '#0A0A0A', animation: 'cwSpin 0.8s linear infinite' }} />
+                <span style={{ fontSize: '13px', color: '#6B6B6B' }}>Loading…</span>
               </div>
             ) : paginatedQueue.length === 0 ? (
-              <p style={{ padding: '20px 16px', fontSize: '12px', color: '#848E9C', textAlign: 'center' }}>No matching changes</p>
+              <p style={{ padding: '20px 16px', fontSize: '13px', color: '#6B6B6B', textAlign: 'center' }}>No matching changes</p>
             ) : paginatedQueue.map(item => {
               const sel = item.id === selectedChangeId;
-              const cc = item.change_type === 'added' ? '#2EBD85' : item.change_type === 'removed' ? '#F6465D' : '#F0B90B';
+              const cc = item.change_type === 'added' ? '#1D5FBF' : item.change_type === 'removed' ? '#C4242A' : '#0A0A0A';
               const cs = item.change_type === 'added' ? '+' : item.change_type === 'removed' ? '−' : '~';
-              const rbg = item.review_status === 'resolved' ? '#EBF9F4' : item.review_status === 'in_review' ? '#FFF8E6' : '#FFF1F0';
-              const rc = item.review_status === 'resolved' ? '#16714E' : item.review_status === 'in_review' ? '#B07D0A' : '#C03050';
+              const rbg = item.review_status === 'resolved' ? '#DCFAE5' : item.review_status === 'in_review' ? '#EEEEEE' : '#FFEDEA';
+              const rc = item.review_status === 'resolved' ? '#2E7D32' : item.review_status === 'in_review' ? '#3D3D3D' : '#C4242A';
               return (
                 <button key={item.id} type="button" className="cw-q-btn"
                   aria-label={item.summary}
                   onClick={() => updateQueueParams({ change: String(item.id) })}
-                  style={{ width: '100%', display: 'flex', border: 'none', padding: 0, cursor: 'pointer', background: 'transparent', textAlign: 'left', borderBottom: '1px solid #F4F5F7' }}>
+                  style={{ width: '100%', display: 'flex', border: 'none', padding: 0, cursor: 'pointer', background: 'transparent', textAlign: 'left', borderBottom: '1px solid #F0F0F0' }}>
                   {/* Colored left timeline bar */}
                   <div style={{ width: '3px', flexShrink: 0, background: cc, opacity: sel ? 1 : 0.3, transition: 'opacity 150ms', borderRadius: '0 2px 2px 0' }} />
-                  <div className="cw-q-inner" style={{ flex: 1, padding: '10px 12px', background: sel ? '#FFF8E6' : '#fff', transition: 'background 150ms' }}>
+                  <div className="cw-q-inner" style={{ flex: 1, padding: '10px 14px', background: sel ? '#EEEEEE' : '#fff', transition: 'background 150ms' }}>
                     <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '8px', marginBottom: '3px' }}>
-                      <span style={{ fontSize: '12px', fontWeight: 600, color: '#1E2026', lineHeight: 1.3, flex: 1 }}>{item.section_title || item.surface_key}</span>
-                      <span style={{ flexShrink: 0, width: '18px', height: '18px', borderRadius: '50%', background: cc + '20', color: cc, fontSize: '11px', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{cs}</span>
+                      <span style={{ fontSize: '13px', fontWeight: 600, color: '#0A0A0A', lineHeight: 1.3, flex: 1 }}>{item.section_title || item.surface_key}</span>
+                      <span style={{ flexShrink: 0, width: '18px', height: '18px', borderRadius: '50%', background: cc + '20', color: cc, fontSize: '13px', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{cs}</span>
                     </div>
-                    <p style={{ fontSize: '11px', color: '#848E9C', marginBottom: '6px', lineHeight: 1.35, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>
+                    <p style={{ fontSize: '13px', color: '#6B6B6B', marginBottom: '6px', lineHeight: 1.35, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>
                       {item.summary || `${item.change_type} change`}
                     </p>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
-                      <span style={{ fontSize: '9px', fontWeight: 700, padding: '1px 5px', borderRadius: '3px', background: rbg, color: rc, textTransform: 'uppercase', letterSpacing: '.03em' }}>
+                      <span style={{ fontSize: '13px', fontWeight: 600, padding: '1px 5px', borderRadius: '3px', background: rbg, color: rc, }}>
                         {formatReviewStatus(item.review_status)}
                       </span>
                       {item.ai_generation_status === 'generated' && (
-                        <span style={{ fontSize: '9px', fontWeight: 700, padding: '1px 5px', borderRadius: '3px', background: '#EBF9F4', color: '#16714E' }}>✦ AI</span>
+                        <span style={{ fontSize: '13px', fontWeight: 600, padding: '1px 5px', borderRadius: '3px', background: '#EEEEEE', color: '#3D3D3D' }}>AI draft</span>
                       )}
-                      <span style={{ fontSize: '9px', color: '#C0C6CF', fontFamily: 'monospace' }}>{item.surface_key}</span>
+                      <span style={{ fontSize: '13px', color: '#6B6B6B', fontFamily: 'var(--font-app-mono)' }}>{item.surface_key}</span>
                     </div>
                   </div>
                 </button>
@@ -796,14 +796,14 @@ export function CompareScreenPage() {
           </div>
           {/* Pagination */}
           {queueTotalCount > QUEUE_PAGE_SIZE && (
-            <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '9px 14px', borderTop: '1px solid #E6E8EA' }}>
-              <span style={{ fontSize: '11px', color: '#848E9C' }}>Page {currentPage} of {totalPages}</span>
+            <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '9px 16px', borderTop: '1px solid #E6E6E6' }}>
+              <span style={{ fontSize: '13px', color: '#6B6B6B' }}>Page {currentPage} of {totalPages}</span>
               <div style={{ display: 'flex', gap: '5px' }}>
                 {[['‹', 'Previous page', currentPage <= 1, () => updateQueueParams({ page: currentPage - 1 })],
                 ['›', 'Next page', currentPage >= totalPages, () => updateQueueParams({ page: currentPage + 1 })]
                 ].map(([lbl, ariaLbl, dis, fn]) => (
                   <button key={lbl} type="button" aria-label={ariaLbl} disabled={!!dis} onClick={fn}
-                    style={{ padding: '3px 10px', borderRadius: '5px', border: '1px solid #E6E8EA', background: '#fff', color: '#474D57', fontSize: '13px', fontWeight: 700, cursor: dis ? 'not-allowed' : 'pointer', opacity: dis ? 0.4 : 1 }}>
+                    style={{ padding: '3px 10px', borderRadius: '5px', border: '1px solid #E6E6E6', background: '#fff', color: '#3D3D3D', fontSize: '14px', fontWeight: 600, cursor: dis ? 'not-allowed' : 'pointer', opacity: dis ? 0.4 : 1 }}>
                     {lbl}
                   </button>
                 ))}
@@ -812,41 +812,41 @@ export function CompareScreenPage() {
           )}
         </section>
         {/* ═══ CENTER: Diff Viewer ═══════════════════════════════════ */}
-        <section aria-label="Clause delta" style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#F4F5F7' }}>
+        <section aria-label="Clause delta" className="ws-pane ws-pane-main" style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#F8F8F8' }}>
           {/* Version comparison toolbar */}
-          <div style={{ flexShrink: 0, height: '52px', background: '#fff', borderBottom: '1px solid #E6E8EA', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 20px', gap: '12px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1, overflow: 'hidden' }}>
+          <div className="ws-toolbar" style={{ flexShrink: 0, height: '52px', background: '#fff', borderBottom: '1px solid #E6E6E6', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 20px', gap: '12px' }}>
+            <div className="ws-title" style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1, overflow: 'hidden' }}>
               {/* Version pills */}
-              <span style={{ padding: '3px 10px', borderRadius: '20px', background: '#FFF1F0', border: '1px solid #F6465D33', color: '#C03050', fontSize: '11px', fontWeight: 700, flexShrink: 0, maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <span style={{ padding: '3px 10px', borderRadius: '20px', background: '#FFEDEA', border: '1px solid #FFEDEA', color: '#831C1E', fontSize: '13px', fontWeight: 600, flexShrink: 0, maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 v1 · {compareRun?.source_version?.version_label ?? '…'}
               </span>
-              <div style={{ display: 'flex', alignItems: 'center', color: '#C0C6CF', flexShrink: 0 }}>
-                <div style={{ height: '1px', width: '14px', background: '#C0C6CF' }} />
+              <div style={{ display: 'flex', alignItems: 'center', color: '#6B6B6B', flexShrink: 0 }}>
+                <div style={{ height: '1px', width: '14px', background: '#D4D4D4' }} />
                 <ArrowRight size={11} />
               </div>
-              <span style={{ padding: '3px 10px', borderRadius: '20px', background: '#EBF9F4', border: '1px solid #2EBD8533', color: '#16714E', fontSize: '11px', fontWeight: 700, flexShrink: 0, maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <span style={{ padding: '3px 10px', borderRadius: '20px', background: '#EAF1FB', border: '1px solid #EAF1FB', color: '#1D5FBF', fontSize: '13px', fontWeight: 600, flexShrink: 0, maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 v2 · {compareRun?.target_version?.version_label ?? '…'}
               </span>
               {currentChangeIndex >= 0 && queueTotalCount > 0 && (
-                <span style={{ fontSize: '11px', color: '#848E9C', flexShrink: 0, marginLeft: '4px' }}>
-                  · change <strong style={{ color: '#474D57' }}>{currentChangeIndex + 1}</strong>/{queueTotalCount}
+                <span style={{ fontSize: '13px', color: '#6B6B6B', flexShrink: 0, marginLeft: '4px' }}>
+                  · change <strong style={{ color: '#3D3D3D' }}>{currentChangeIndex + 1}</strong>/{queueTotalCount}
                 </span>
               )}
               {selectedChangeId && (
-                <span style={{ fontSize: '10px', color: '#C0C6CF', marginLeft: '6px', display: 'flex', alignItems: 'center', gap: '3px', flexShrink: 0 }}>
+                <span className="ws-kbd-hint" style={{ fontSize: '13px', color: '#6B6B6B', marginLeft: '6px', display: 'flex', alignItems: 'center', gap: '3px', flexShrink: 0 }}>
                   {['J', 'K'].map(k => (
-                    <kbd key={k} style={{ display: 'inline-block', padding: '1px 5px', borderRadius: '4px', border: '1px solid #D1D5DB', background: '#F9FAFB', fontSize: '10px', fontFamily: 'monospace', color: '#6B7280' }}>{k}</kbd>
+                    <kbd key={k} style={{ display: 'inline-block', padding: '1px 5px', borderRadius: '4px', border: '1px solid #D4D4D4', background: '#F8F8F8', fontSize: '13px', fontFamily: 'var(--font-app-mono)', color: '#6B6B6B' }}>{k}</kbd>
                   ))} navigate
                 </span>
               )}
             </div>
-            <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
+            <div className="ws-actions" style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
               {selectedChangeId && [
                 { to: impactPath, icon: Flag, label: 'Trace' },
                 { to: reviewPath, icon: Eye, label: 'Review' },
               ].map(({ to, icon: Icon, label }) => (
                 <Link key={label} to={to} className="cw-nav-link"
-                  style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '5px 10px', borderRadius: '6px', border: '1px solid #E6E8EA', color: '#474D57', fontSize: '11px', fontWeight: 600, textDecoration: 'none', background: '#fff', transition: 'all 150ms' }}>
+                  style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '5px 10px', borderRadius: '6px', border: '1px solid #E6E6E6', color: '#3D3D3D', fontSize: '13px', fontWeight: 600, textDecoration: 'none', background: '#fff', transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease' }}>
                   <Icon size={12} /> {label}
                 </Link>
               ))}
@@ -864,21 +864,21 @@ export function CompareScreenPage() {
                     setIsExporting(false);
                   }
                 }}
-                onMouseEnter={e => { if (!e.currentTarget.disabled) { e.currentTarget.style.transform = 'translateY(-1px)'; e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.08)'; } }}
+                onMouseEnter={e => { if (!e.currentTarget.disabled) { e.currentTarget.style.transform = 'translateY(-1px)'; e.currentTarget.style.boxShadow = 'none'; } }}
                 onMouseLeave={e => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = 'none'; }}
-                style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '5px 12px', borderRadius: '6px', border: '1px solid #E6E8EA', color: '#474D57', fontSize: '11px', fontWeight: 600, background: '#fff', cursor: isExporting || !compareRun || queue.length === 0 ? 'not-allowed' : 'pointer', opacity: isExporting || !compareRun || queue.length === 0 ? 0.6 : 1, transition: 'all 150ms' }}>
+                style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '5px 12px', borderRadius: '6px', border: '1px solid #E6E6E6', color: '#3D3D3D', fontSize: '13px', fontWeight: 600, background: '#fff', cursor: isExporting || !compareRun || queue.length === 0 ? 'not-allowed' : 'pointer', opacity: isExporting || !compareRun || queue.length === 0 ? 0.6 : 1, transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease' }}>
                 {isExporting
-                  ? <><div style={{ width: '11.5px', height: '11.5px', borderRadius: '50%', border: '2px solid rgba(71,77,87,0.2)', borderTopColor: '#474D57', animation: 'cwSpin 0.8s linear infinite' }} /> Exporting…</>
+                  ? <><div style={{ width: '11.5px', height: '11.5px', borderRadius: '50%', border: '2px solid rgba(71,77,87,0.2)', borderTopColor: '#D4D4D4', animation: 'cwSpin 0.8s linear infinite' }} /> Exporting…</>
                   : <><Download size={12} /> Export</>}
               </button>
               {canEditContent && (
                 <button type="button" disabled={isRecomparing || !compareRun}
                   onClick={handleRerunCompare}
-                  onMouseEnter={e => { if (!e.currentTarget.disabled) { e.currentTarget.style.transform = 'translateY(-1px)'; e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.08)'; } }}
+                  onMouseEnter={e => { if (!e.currentTarget.disabled) { e.currentTarget.style.transform = 'translateY(-1px)'; e.currentTarget.style.boxShadow = 'none'; } }}
                   onMouseLeave={e => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = 'none'; }}
-                  style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '5px 12px', borderRadius: '6px', border: '1px solid #E6E8EA', color: '#474D57', fontSize: '11px', fontWeight: 600, background: '#fff', cursor: isRecomparing || !compareRun ? 'not-allowed' : 'pointer', opacity: isRecomparing || !compareRun ? 0.6 : 1, transition: 'all 150ms' }}>
+                  style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '5px 12px', borderRadius: '6px', border: '1px solid #E6E6E6', color: '#3D3D3D', fontSize: '13px', fontWeight: 600, background: '#fff', cursor: isRecomparing || !compareRun ? 'not-allowed' : 'pointer', opacity: isRecomparing || !compareRun ? 0.6 : 1, transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease' }}>
                   {isRecomparing ? (
-                    <><div style={{ width: '11.5px', height: '11.5px', borderRadius: '50%', border: '2px solid rgba(71,77,87,0.2)', borderTopColor: '#474D57', animation: 'cwSpin 0.8s linear infinite' }} /> Re-running…</>
+                    <><div style={{ width: '11.5px', height: '11.5px', borderRadius: '50%', border: '2px solid rgba(71,77,87,0.2)', borderTopColor: '#D4D4D4', animation: 'cwSpin 0.8s linear infinite' }} /> Re-running…</>
                   ) : (
                     <><RefreshCw size={12} /> Re-run</>
                   )}
@@ -887,11 +887,11 @@ export function CompareScreenPage() {
               {canReview && (
                 <button type="button" disabled={isGeneratingAiDrafts || !compareRun || queue.length === 0}
                   onClick={handleGenerateAiDrafts}
-                  onMouseEnter={e => { if (!e.currentTarget.disabled) { e.currentTarget.style.transform = 'translateY(-1px)'; e.currentTarget.style.boxShadow = '0 4px 14px rgba(240,185,11,0.4)'; } }}
-                  onMouseLeave={e => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = '0 2px 6px rgba(240,185,11,0.2)'; }}
-                  style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '5px 14px', borderRadius: '6px', background: '#F0B90B', color: '#1E2026', border: 'none', fontSize: '12px', fontWeight: 700, cursor: isGeneratingAiDrafts || !compareRun || queue.length === 0 ? 'not-allowed' : 'pointer', opacity: isGeneratingAiDrafts || !compareRun || queue.length === 0 ? 0.5 : 1, boxShadow: '0 2px 6px rgba(240,185,11,0.2)', transition: 'all 150ms' }}>
+                  onMouseEnter={e => { if (!e.currentTarget.disabled) { e.currentTarget.style.transform = 'translateY(-1px)'; e.currentTarget.style.boxShadow = 'none'; } }}
+                  onMouseLeave={e => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = 'none'; }}
+                  style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '5px 14px', borderRadius: '6px', background: '#141414', color: '#FFFFFF', border: 'none', fontSize: '13px', fontWeight: 600, cursor: isGeneratingAiDrafts || !compareRun || queue.length === 0 ? 'not-allowed' : 'pointer', opacity: isGeneratingAiDrafts || !compareRun || queue.length === 0 ? 0.5 : 1, boxShadow: 'none', transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease' }}>
                   {isGeneratingAiDrafts
-                    ? <><div style={{ width: '11px', height: '11px', borderRadius: '50%', border: '2px solid rgba(30,32,38,0.2)', borderTopColor: '#1E2026', animation: 'cwSpin 0.8s linear infinite' }} /> Generating…</>
+                    ? <><div style={{ width: '11px', height: '11px', borderRadius: '50%', border: '2px solid rgba(30,32,38,0.2)', borderTopColor: '#0A0A0A', animation: 'cwSpin 0.8s linear infinite' }} /> Generating…</>
                     : <><Sparkles size={13} /> Generate AI</>}
                 </button>
               )}
@@ -900,7 +900,7 @@ export function CompareScreenPage() {
           {!canEditContent && (
             <p
               role="note"
-              style={{ flexShrink: 0, margin: 0, padding: '8px 20px', fontSize: '12px', color: '#474D57', background: '#F5F5F5', borderBottom: '1px solid #E6E8EA' }}
+              style={{ flexShrink: 0, margin: 0, padding: '8px 20px', fontSize: '13px', color: '#3D3D3D', background: '#F8F8F8', borderBottom: '1px solid #E6E6E6' }}
             >
               {!canReview ? (
                 <>You have <strong>{projectRole || "viewer"}</strong> access to this project. Viewers have read-only access and cannot re-run comparisons or generate AI review drafts.</>
@@ -914,8 +914,8 @@ export function CompareScreenPage() {
           <div style={{ flex: 1, overflowY: 'auto', padding: '28px 32px' }}>
             {isDetailLoading ? (
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px', justifyContent: 'center', paddingTop: '60px' }}>
-                <div style={{ width: '18px', height: '18px', borderRadius: '50%', border: '3px solid rgba(240,185,11,0.3)', borderTopColor: '#F0B90B', animation: 'cwSpin 0.8s linear infinite' }} />
-                <span style={{ fontSize: '13px', color: '#848E9C' }}>Loading diff…</span>
+                <div style={{ width: '18px', height: '18px', borderRadius: '50%', border: '3px solid #E6E6E6', borderTopColor: '#0A0A0A', animation: 'cwSpin 0.8s linear infinite' }} />
+                <span style={{ fontSize: '14px', color: '#6B6B6B' }}>Loading diff…</span>
               </div>
             ) : selectedChange ? (
               <div key={selectedChange.id} className="cw-diff-area" style={{ maxWidth: '800px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -923,47 +923,47 @@ export function CompareScreenPage() {
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
                     {selectedChange.section_title ? null : (
-                      <span style={{ fontSize: '10px', fontWeight: 700, color: '#848E9C', textTransform: 'uppercase', letterSpacing: '.06em' }}>
+                      <span style={{ fontSize: '13px', fontWeight: 600, color: '#6B6B6B', }}>
                         Clause #{selectedChange.id}
                       </span>
                     )}
                     {(() => {
                       const ct = selectedChange.change_type || 'modified';
-                      const cfg = { added: ['#EBF9F4', '#16714E'], removed: ['#FFF1F0', '#C03050'], modified: ['#FFF8E6', '#B07D0A'] };
+                      const cfg = { added: ['#EAF1FB', '#1D5FBF'], removed: ['#FFEDEA', '#C4242A'], modified: ['#EEEEEE', '#3D3D3D'] };
                       const [bg, col] = cfg[ct] || cfg.modified;
-                      return <span style={{ fontSize: '9px', fontWeight: 800, padding: '2px 7px', borderRadius: '4px', background: bg, color: col, textTransform: 'uppercase', letterSpacing: '.04em' }}>{ct}</span>;
+                      return <span style={{ fontSize: '13px', fontWeight: 600, padding: '2px 7px', borderRadius: '4px', background: bg, color: col, }}>{ct}</span>;
                     })()}
                   </div>
-                  <h2 aria-label="Compare Workspace" style={{ fontSize: '20px', fontWeight: 700, color: '#1E2026', lineHeight: 1.3, margin: 0 }}>
+                  <h1 aria-label="Compare Workspace" style={{ fontSize: '22px', fontWeight: 600, color: '#0A0A0A', lineHeight: 1.3, margin: 0 }}>
                     {buildChangeHeadline(selectedChange)}
-                  </h2>
+                  </h1>
                 </div>
                 {/* InlineDiff */}
-                <div style={{ borderRadius: '12px', border: '1px solid #E6E8EA', background: '#fff', overflow: 'hidden', boxShadow: '0 1px 4px rgba(0,0,0,0.05)' }}>
+                <div style={{ borderRadius: '12px', border: '1px solid #E6E6E6', background: '#fff', overflow: 'hidden', boxShadow: 'none' }}>
                   <InlineDiff oldText={selectedChange.old_content} newText={selectedChange.new_content} />
                 </div>
                 {/* Structured diff */}
                 {structuredDiffItems.length > 0 && (
-                  <div style={{ padding: '16px', borderRadius: '10px', border: '1px solid #E6E8EA', background: '#fff' }}>
+                  <div style={{ padding: '16px', borderRadius: '10px', border: '1px solid #E6E6E6', background: '#fff' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '10px' }}>
-                      <FileDiff size={13} style={{ color: '#848E9C' }} />
-                      <span style={{ fontSize: '10px', fontWeight: 700, color: '#848E9C', textTransform: 'uppercase', letterSpacing: '.06em' }}>Row-level diff</span>
+                      <FileDiff size={13} style={{ color: '#6B6B6B' }} />
+                      <span style={{ fontSize: '13px', fontWeight: 600, color: '#6B6B6B', }}>Row-level diff</span>
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
                       {structuredDiffItems.map((itm, i) => (
-                        <div key={i} style={{ padding: '6px 10px', borderRadius: '6px', background: '#F4F5F7', fontSize: '12px', color: '#474D57', fontFamily: 'JetBrains Mono, monospace' }}>· {itm}</div>
+                        <div key={i} style={{ padding: '6px 10px', borderRadius: '6px', background: '#F8F8F8', fontSize: '13px', color: '#3D3D3D', fontFamily: 'inherit' }}>· {itm}</div>
                       ))}
                     </div>
                   </div>
                 )}
                 {/* Context */}
                 {changeContext && (
-                  <div style={{ padding: '14px 16px', borderRadius: '10px', border: '1px solid #E6E8EA', background: '#FAFAFA' }}>
-                    <p style={{ fontSize: '10px', fontWeight: 700, color: '#848E9C', textTransform: 'uppercase', letterSpacing: '.06em', marginBottom: '5px' }}>Context</p>
-                    <p style={{ fontSize: '12px', color: '#474D57' }}>
-                      Block type: <strong style={{ color: '#1E2026' }}>{changeContext.block_type || 'Unknown'}</strong>
-                      {selectedChange.table_key && <> · Table: <strong style={{ color: '#1E2026' }}>{selectedChange.table_key}</strong></>}
-                      {selectedChange.row_key && <> · Row: <strong style={{ color: '#1E2026' }}>{selectedChange.row_key}</strong></>}
+                  <div style={{ padding: '14px 16px', borderRadius: '10px', border: '1px solid #E6E6E6', background: '#F8F8F8' }}>
+                    <p style={{ fontSize: '13px', fontWeight: 600, color: '#6B6B6B', marginBottom: '5px' }}>Context</p>
+                    <p style={{ fontSize: '13px', color: '#3D3D3D' }}>
+                      Block type: <strong style={{ color: '#0A0A0A' }}>{changeContext.block_type || 'Unknown'}</strong>
+                      {selectedChange.table_key && <> · Table: <strong style={{ color: '#0A0A0A' }}>{selectedChange.table_key}</strong></>}
+                      {selectedChange.row_key && <> · Row: <strong style={{ color: '#0A0A0A' }}>{selectedChange.row_key}</strong></>}
                     </p>
                   </div>
                 )}
@@ -971,14 +971,14 @@ export function CompareScreenPage() {
             ) : (
               /* Empty state */
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', paddingTop: '80px', gap: '12px' }}>
-                <div style={{ width: '54px', height: '54px', borderRadius: '14px', background: '#fff', border: '1px solid #E6E8EA', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 2px 8px rgba(0,0,0,0.06)' }}>
-                  <GitMerge size={24} style={{ color: '#C0C6CF' }} />
+                <div style={{ width: '54px', height: '54px', borderRadius: '14px', background: '#fff', border: '1px solid #E6E6E6', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: 'none' }}>
+                  <GitMerge size={24} style={{ color: '#6B6B6B' }} />
                 </div>
-                <p style={{ fontSize: '15px', fontWeight: 600, color: '#1E2026' }}>Select a change to review</p>
-                <p style={{ fontSize: '13px', color: '#848E9C' }}>Choose an item from the queue to see the clause diff.</p>
+                <p style={{ fontSize: '15px', fontWeight: 600, color: '#0A0A0A' }}>Select a change to review</p>
+                <p style={{ fontSize: '14px', color: '#6B6B6B' }}>Choose an item from the queue to see the clause diff.</p>
                 {filteredQueue.length > 0 && (
                   <button type="button" onClick={() => updateQueueParams({ change: String(filteredQueue[0].id) })}
-                    style={{ marginTop: '6px', padding: '8px 20px', borderRadius: '8px', background: '#F0B90B', color: '#1E2026', border: 'none', fontSize: '13px', fontWeight: 700, cursor: 'pointer', boxShadow: '0 2px 8px rgba(240,185,11,0.25)' }}>
+                    style={{ marginTop: '6px', padding: '8px 20px', borderRadius: '8px', background: '#141414', color: '#FFFFFF', border: 'none', fontSize: '14px', fontWeight: 600, cursor: 'pointer', boxShadow: 'none' }}>
                     View first change →
                   </button>
                 )}
@@ -987,43 +987,43 @@ export function CompareScreenPage() {
           </div>
         </section>
         {/* ═══ RIGHT: AI Command Center 300px ═══════════════════════ */}
-        <aside style={{ width: '300px', flexShrink: 0, display: 'flex', flexDirection: 'column', height: '100%', background: '#fff', borderLeft: '1px solid #E6E8EA', overflowY: 'auto' }}>
+        <aside className="ws-pane" style={{ width: '300px', flexShrink: 0, display: 'flex', flexDirection: 'column', height: '100%', background: '#fff', borderLeft: '1px solid #E6E6E6', overflowY: 'auto' }}>
           {/* Header */}
-          <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: '8px', padding: '0 16px', height: '52px', borderBottom: '1px solid #E6E8EA' }}>
-            <div style={{ width: '24px', height: '24px', borderRadius: '6px', background: '#FFF8E6', border: '1px solid #F0B90B44', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <Sparkles size={13} style={{ color: '#B07D0A' }} />
+          <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: '8px', padding: '0 16px', height: '52px', borderBottom: '1px solid #E6E6E6' }}>
+            <div style={{ width: '24px', height: '24px', borderRadius: '6px', background: '#EEEEEE', border: '1px solid #E6E6E6', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <Sparkles size={13} style={{ color: '#3D3D3D' }} />
             </div>
-            <h3 style={{ fontSize: '11px', fontWeight: 700, color: '#848E9C', textTransform: 'uppercase', letterSpacing: '.06em', margin: 0 }}>AI Review</h3>
+            <h3 style={{ fontSize: '13px', fontWeight: 600, color: '#6B6B6B', margin: 0 }}>AI Review</h3>
           </div>
           {/* AI Draft */}
-          <div style={{ padding: '14px', borderBottom: '1px solid #E6E8EA' }}>
+          <div style={{ padding: '16px', borderBottom: '1px solid #E6E6E6' }}>
             {selectedChange?.ai_review_draft ? (() => {
               const risk = (selectedChange.ai_review_draft.risk_level || '').toLowerCase();
-              const cfg = { high: ['#FFF1F0', '#F6465D33', '#C03050'], medium: ['#FFF8E6', '#F0B90B33', '#B07D0A'], low: ['#EBF9F4', '#2EBD8533', '#16714E'] };
+              const cfg = { high: ['#FFEDEA', '#FFEDEA', '#C4242A'], medium: ['#EEEEEE', '#EEEEEE', '#3D3D3D'], low: ['#DCFAE5', '#DCFAE5', '#2E7D32'] };
               const [bg, bdr, col] = cfg[risk] || cfg.medium;
               return (
                 <div style={{ borderRadius: '10px', border: `1px solid ${bdr}`, background: bg, overflow: 'hidden' }}>
                   <div style={{ padding: '10px 14px', borderBottom: `1px solid ${bdr}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <span style={{ fontSize: '11px', fontWeight: 800, color: col, textTransform: 'uppercase', letterSpacing: '.05em' }}>
+                    <span style={{ fontSize: '13px', fontWeight: 600, color: col, }}>
                       {selectedChange.ai_review_draft.risk_level ? `${selectedChange.ai_review_draft.risk_level} Risk` : 'AI Analysis'}
                     </span>
-                    <span style={{ fontSize: '10px', color: '#848E9C' }}>{selectedChange.surface_key}</span>
+                    <span style={{ fontSize: '13px', color: '#6B6B6B' }}>{selectedChange.surface_key}</span>
                   </div>
                   {selectedChange.ai_review_draft.explanation && (
                     <div style={{ padding: '12px 14px', borderBottom: `1px solid ${bdr}` }}>
-                      <p style={{ fontSize: '12px', color: '#474D57', lineHeight: 1.65 }}>{selectedChange.ai_review_draft.explanation}</p>
+                      <p style={{ fontSize: '13px', color: '#3D3D3D', lineHeight: 1.65 }}>{selectedChange.ai_review_draft.explanation}</p>
                       {selectedChange.ai_review_draft.provider_used && (
-                        <span style={{ marginTop: '6px', display: 'inline-block', fontSize: '10px', fontWeight: 700, padding: '1px 7px', borderRadius: '4px', background: '#EBF9F4', color: '#16714E', border: '1px solid #2EBD8544' }}>
-                          ✦ AI Generated ({selectedChange.ai_review_draft.provider_used})
+                        <span style={{ marginTop: '6px', display: 'inline-block', fontSize: '13px', fontWeight: 600, padding: '1px 7px', borderRadius: '4px', background: '#EEEEEE', color: '#3D3D3D' }}>
+                          AI draft ({selectedChange.ai_review_draft.provider_used})
                         </span>
                       )}
                     </div>
                   )}
                   {selectedChange.ai_review_draft.draft_comment && (
                     <div style={{ padding: '12px 14px' }}>
-                      <p style={{ fontSize: '9px', fontWeight: 700, color: '#2EBD85', textTransform: 'uppercase', letterSpacing: '.06em', marginBottom: '6px' }}>✦ Suggested Redline</p>
-                      <div style={{ padding: '10px', borderRadius: '7px', background: '#fff', border: '1px solid #E6E8EA' }}>
-                        <p style={{ fontSize: '11px', color: '#474D57', fontFamily: 'JetBrains Mono, monospace', lineHeight: 1.7 }}>
+                      <p style={{ fontSize: '13px', fontWeight: 600, color: '#0A0A0A', marginBottom: '6px' }}>Suggested redline</p>
+                      <div style={{ padding: '10px', borderRadius: '7px', background: '#fff', border: '1px solid #E6E6E6' }}>
+                        <p style={{ fontSize: '13px', color: '#3D3D3D', fontFamily: 'inherit', lineHeight: 1.7 }}>
                           {selectedChange.ai_review_draft.draft_comment}
                         </p>
                       </div>
@@ -1031,32 +1031,32 @@ export function CompareScreenPage() {
                   )}
                   {selectedChange.ai_review_draft.error_message && (
                     <div style={{ padding: '10px 14px' }}>
-                      <p style={{ fontSize: '11px', color: '#C03050' }}>Error: {selectedChange.ai_review_draft.error_message}</p>
+                      <p style={{ fontSize: '13px', color: '#C4242A' }}>Error: {selectedChange.ai_review_draft.error_message}</p>
                     </div>
                   )}
                 </div>
               );
             })() : (
-              <div style={{ borderRadius: '10px', border: `1px dashed ${isGeneratingAiDrafts && selectedChange ? '#F0B90B66' : '#E6E8EA'}`, padding: '24px 16px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', textAlign: 'center', background: isGeneratingAiDrafts && selectedChange ? '#FFFDF5' : 'transparent', transition: 'all 300ms ease' }}>
+              <div style={{ borderRadius: '10px', border: `1px dashed ${isGeneratingAiDrafts && selectedChange ? '#E6E6E6' : '#E6E6E6'}`, padding: '24px 16px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', textAlign: 'center', background: isGeneratingAiDrafts && selectedChange ? '#F8F8F8' : 'transparent', transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease' }}>
                 {isGeneratingAiDrafts && selectedChange ? (
                   <>
-                    <div style={{ width: '36px', height: '36px', borderRadius: '10px', background: '#FFF8E6', border: '1px solid #F0B90B44', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <div style={{ width: '16px', height: '16px', borderRadius: '50%', border: '2.5px solid rgba(240,185,11,0.25)', borderTopColor: '#F0B90B', animation: 'cwSpin 0.8s linear infinite' }} />
+                    <div style={{ width: '36px', height: '36px', borderRadius: '10px', background: '#EEEEEE', border: '1px solid #E6E6E6', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                      <div style={{ width: '16px', height: '16px', borderRadius: '50%', border: '2.5px solid #E6E6E6', borderTopColor: '#0A0A0A', animation: 'cwSpin 0.8s linear infinite' }} />
                     </div>
-                    <p style={{ fontSize: '12px', color: '#B07D0A', fontWeight: 600 }}>Analyzing this change…</p>
-                    <p style={{ fontSize: '10px', color: '#848E9C' }}>AI draft will appear here when ready</p>
+                    <p style={{ fontSize: '13px', color: '#3D3D3D', fontWeight: 600 }}>Analyzing this change…</p>
+                    <p style={{ fontSize: '13px', color: '#6B6B6B' }}>AI draft will appear here when ready</p>
                   </>
                 ) : (
                   <>
-                    <div style={{ width: '36px', height: '36px', borderRadius: '10px', background: '#F4F5F7', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <Sparkles size={16} style={{ color: '#C0C6CF' }} />
+                    <div style={{ width: '36px', height: '36px', borderRadius: '10px', background: '#F8F8F8', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                      <Sparkles size={16} style={{ color: '#6B6B6B' }} />
                     </div>
-                    <p style={{ fontSize: '12px', color: '#848E9C' }}>
+                    <p style={{ fontSize: '13px', color: '#6B6B6B' }}>
                       {selectedChange ? 'No AI draft for this change yet.' : 'Select a change to see AI analysis.'}
                     </p>
                     {canReview && selectedChange && (
                       <button type="button" disabled={isGeneratingAiDrafts} onClick={handleGenerateAiDrafts}
-                        style={{ padding: '5px 14px', borderRadius: '6px', background: '#F0B90B', color: '#1E2026', border: 'none', fontSize: '11px', fontWeight: 700, cursor: 'pointer', marginTop: '4px' }}>
+                        style={{ padding: '5px 14px', borderRadius: '6px', background: '#141414', color: '#FFFFFF', border: 'none', fontSize: '13px', fontWeight: 600, cursor: 'pointer', marginTop: '4px' }}>
                         Generate AI Draft
                       </button>
                     )}
@@ -1066,56 +1066,56 @@ export function CompareScreenPage() {
             )}
           </div>
           {/* Run Health */}
-          <div style={{ padding: '14px', borderBottom: '1px solid #E6E8EA' }}>
-            <div style={{ padding: '12px 14px', borderRadius: '10px', border: '1px solid #E6E8EA', background: '#FAFAFA', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              <h3 style={{ fontSize: '10px', fontWeight: 700, color: '#848E9C', textTransform: 'uppercase', letterSpacing: '.06em', margin: 0 }}>Run Health</h3>
+          <div style={{ padding: '16px', borderBottom: '1px solid #E6E6E6' }}>
+            <div style={{ padding: '12px 14px', borderRadius: '10px', border: '1px solid #E6E6E6', background: '#F8F8F8', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <h3 style={{ fontSize: '13px', fontWeight: 600, color: '#6B6B6B', margin: 0 }}>Run Health</h3>
               {/* AI progress bar */}
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '5px' }}>
-                  <span style={{ fontSize: '11px', color: '#474D57', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '5px' }}>
+                  <span style={{ fontSize: '13px', color: '#3D3D3D', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '5px' }}>
                     AI Generation
                     {isGeneratingAiDrafts && (
-                      <span style={{ width: '10px', height: '10px', borderRadius: '50%', border: '2px solid rgba(240,185,11,0.25)', borderTopColor: '#F0B90B', animation: 'cwSpin 0.8s linear infinite', display: 'inline-block' }} />
+                      <span style={{ width: '10px', height: '10px', borderRadius: '50%', border: '2px solid #E6E6E6', borderTopColor: '#0A0A0A', animation: 'cwSpin 0.8s linear infinite', display: 'inline-block' }} />
                     )}
                   </span>
-                  <span style={{ fontSize: '11px', color: '#848E9C' }}>{aiGenerationSummary.generated}/{aiGenerationSummary.total}</span>
+                  <span style={{ fontSize: '13px', color: '#6B6B6B' }}>{aiGenerationSummary.generated}/{aiGenerationSummary.total}</span>
                 </div>
-                <div style={{ height: '6px', borderRadius: '99px', background: '#E6E8EA', overflow: 'hidden' }}>
-                  <div style={{ height: '100%', borderRadius: '99px', background: '#F0B90B', width: `${aiGenerationSummary.total > 0 ? (aiGenerationSummary.generated / aiGenerationSummary.total) * 100 : 0}%`, transition: 'width 600ms ease' }} />
+                <div style={{ height: '6px', borderRadius: '99px', background: '#F3F3F3', overflow: 'hidden' }}>
+                  <div style={{ height: '100%', borderRadius: '99px', background: '#141414', width: `${aiGenerationSummary.total > 0 ? (aiGenerationSummary.generated / aiGenerationSummary.total) * 100 : 0}%`, transition: 'width 600ms ease' }} />
                 </div>
-                {aiBatchProgress && <p style={{ fontSize: '10px', color: '#848E9C', marginTop: '4px' }}>{aiBatchProgress}</p>}
+                {aiBatchProgress && <p style={{ fontSize: '13px', color: '#6B6B6B', marginTop: '4px' }}>{aiBatchProgress}</p>}
                 {aiBatchScopeNotice && (
-                  <p style={{ fontSize: '10px', color: '#B07D0A', marginTop: '4px', lineHeight: 1.45 }}>
+                  <p style={{ fontSize: '13px', color: '#3D3D3D', marginTop: '4px', lineHeight: 1.45 }}>
                     {aiBatchScopeNotice}
                   </p>
                 )}
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
                 {[{ l: 'Status', v: compareStatusSummary.split(' with')[0] }, { l: 'AI State', v: aiBatchState }].map(({ l, v }) => (
-                  <div key={l} style={{ padding: '8px 10px', borderRadius: '7px', background: '#fff', border: '1px solid #E6E8EA' }}>
-                    <span style={{ display: 'block', fontSize: '9px', fontWeight: 700, color: '#848E9C', textTransform: 'uppercase', letterSpacing: '.05em', marginBottom: '2px' }}>{l}</span>
-                    <span style={{ fontSize: '11px', fontWeight: 700, color: '#1E2026' }}>{v}</span>
+                  <div key={l} style={{ padding: '8px 10px', borderRadius: '7px', background: '#fff', border: '1px solid #E6E6E6' }}>
+                    <span style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#6B6B6B', marginBottom: '2px' }}>{l}</span>
+                    <span style={{ fontSize: '13px', fontWeight: 600, color: '#0A0A0A' }}>{v}</span>
                   </div>
                 ))}
               </div>
               {compareWarnings.length > 0 && compareWarnings.map((w, i) => (
-                <div key={i} style={{ padding: '5px 8px', borderRadius: '6px', background: '#FFF8E6', fontSize: '10px', color: '#B07D0A' }}>⚠ {w}</div>
+                <div key={i} style={{ padding: '5px 8px', borderRadius: '6px', background: '#EEEEEE', fontSize: '13px', color: '#3D3D3D' }}>{w}</div>
               ))}
             </div>
           </div>
           {/* Quick Navigate */}
-          <div style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <p style={{ fontSize: '10px', fontWeight: 700, color: '#848E9C', textTransform: 'uppercase', letterSpacing: '.06em' }}>Quick Navigate</p>
+          <div style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <p style={{ fontSize: '13px', fontWeight: 600, color: '#6B6B6B', }}>Quick Navigate</p>
             {selectedChangeId ? [
               { to: reviewPath, icon: Eye, label: 'Review Workspace' },
               { to: impactPath, icon: Flag, label: 'Traceability Map' },
               { to: summaryPath, icon: FileText, label: 'Summary & Export' },
             ].map(({ to, icon: Icon, label }) => (
               <Link key={label} to={to} className="cw-nav-link"
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '9px 12px', borderRadius: '8px', border: '1px solid #E6E8EA', color: '#474D57', fontSize: '12px', fontWeight: 600, background: '#fff', textDecoration: 'none', transition: 'all 150ms' }}>
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '9px 12px', borderRadius: '8px', border: '1px solid #E6E6E6', color: '#3D3D3D', fontSize: '13px', fontWeight: 600, background: '#fff', textDecoration: 'none', transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease' }}>
                 {label} <Icon size={13} />
               </Link>
-            )) : <p style={{ fontSize: '12px', color: '#848E9C' }}>Select a change first.</p>}
+            )) : <p style={{ fontSize: '13px', color: '#6B6B6B' }}>Select a change first.</p>}
           </div>
         </aside>
       </div>
