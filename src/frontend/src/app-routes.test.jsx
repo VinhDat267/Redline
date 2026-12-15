@@ -623,7 +623,7 @@ describe("Redline authenticated routes", () => {
     renderRoutes("/");
 
     expect(screen.getByRole("status")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /get started/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /create an account/i })).not.toBeInTheDocument();
 
     resolveAuthMe(jsonResponse({ data: session.user }));
 

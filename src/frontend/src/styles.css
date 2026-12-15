@@ -91,10 +91,10 @@
   --spacing-sm: 8px;
   --spacing-micro-4: 4px;
 
-  --font-body: "Inter", sans-serif;
-  --font-display: "Inter", sans-serif;
+  --font-body: var(--font-app);
+  --font-display: var(--font-app);
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  --font-inter: "Inter", sans-serif;
+  --font-inter: var(--font-app);
 
   --text-h3: 20px;
   --text-h3--line-height: 1.33;
@@ -196,8 +196,8 @@
   color-scheme: light;
   color: #0A0A0A;
   background: #F8F8F8;
-  font-family: "Inter", sans-serif;
-  font-feature-settings: "cv01", "ss03";
+  font-family: var(--font-app);
+  font-feature-settings: normal;
 }
 
 .material-symbols-outlined {
@@ -365,16 +365,10 @@ h3 {
 }
 
 .app-brand-mark {
-  display: grid;
-  place-items: center;
+  display: block;
+  flex: none;
   width: 24px;
   height: 24px;
-  border-radius: 6px;
-  background: var(--brand-mark);
-  color: #0A0A0A;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1;
 }
 
 .app-scope {

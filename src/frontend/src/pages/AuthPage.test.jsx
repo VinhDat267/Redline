@@ -44,6 +44,27 @@ describe("AuthPage", () => {
     window.sessionStorage.clear();
   });
 
+  test("opens the create-account form when the link asks for it", async () => {
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={["/login?mode=register"]}>
+          <AuthPage />
+        </MemoryRouter>
+      </AuthProvider>
+    );
+
+    expect(await screen.findByRole("heading", { name: /create your account/i })).toBeInTheDocument();
+    expect(screen.getByLabelText("Display name")).toHaveAttribute("autocomplete", "name");
+    expect(screen.getByRole("button", { name: /^create account$/i })).toBeInTheDocument();
+  });
+
+  test("opens the sign-in form by default", async () => {
+    renderAuthPage();
+
+    expect(await screen.findByRole("heading", { name: /sign in to redline/i })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Display name")).not.toBeInTheDocument();
+  });
+
   test("renders readable backend validation feedback when registration fails", async () => {
     fetch.mockResolvedValueOnce(
       jsonResponse(
@@ -69,7 +90,7 @@ describe("AuthPage", () => {
     fireEvent.change(screen.getByLabelText("Email address"), {
       target: { value: "new-user@example.com" }
     });
-    fireEvent.change(screen.getByLabelText("Display Name"), {
+    fireEvent.change(screen.getByLabelText("Display name"), {
       target: { value: "N".repeat(256) }
     });
     fireEvent.change(screen.getByLabelText("Password"), {
@@ -97,7 +118,7 @@ describe("AuthPage", () => {
     fireEvent.change(screen.getByLabelText("Email address"), {
       target: { value: "new-user@example.com" }
     });
-    fireEvent.change(screen.getByLabelText("Display Name"), {
+    fireEvent.change(screen.getByLabelText("Display name"), {
       target: { value: "New User" }
     });
     fireEvent.change(screen.getByLabelText("Password"), {
@@ -243,7 +264,7 @@ describe("AuthPage", () => {
     switchToRegisterMode();
 
     expect(screen.getByLabelText("Email address")).toHaveAttribute("autocomplete", "email");
-    expect(screen.getByLabelText("Display Name")).toHaveAttribute("autocomplete", "name");
+    expect(screen.getByLabelText("Display name")).toHaveAttribute("autocomplete", "name");
     expect(screen.getByLabelText("Password")).toHaveAttribute("autocomplete", "new-password");
   });
 

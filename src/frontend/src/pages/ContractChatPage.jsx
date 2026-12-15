@@ -579,7 +579,7 @@ export function ContractChatPage() {
         .cc-prompt-pill:hover { border-color:#3D3D3D; background:#F8F8F8; color:#3D3D3D; transform:translateY(-1px); }
         .cc-input-box { display:flex; align-items:center; gap:8px; border-radius:14px; border:1px solid #E6E6E6; background:#fff; padding:8px 10px 8px 14px; transition:border-color 150ms; }
         .cc-input-box:focus-within { border-color:#0A0A0A; }
-        .cc-textarea { flex:1; resize:none; border:none; background:transparent; font-size:14px; color:#0A0A0A; line-height:1.5; outline:none; max-height:128px; font-family:Inter,sans-serif; padding:0; margin:0; display:block; }
+        .cc-textarea { flex:1; resize:none; border:none; background:transparent; font-size:14px; color:#0A0A0A; line-height:1.5; outline:none; max-height:128px; font-family:inherit; padding:0; margin:0; display:block; }
         .cc-textarea::placeholder { color:#6B6B6B; }
         .cc-send-btn { width:36px; height:36px; border-radius:10px; border:none; background:#141414; color:#FFFFFF; cursor:pointer; display:flex; align-items:center; justify-content:center; transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease; flex-shrink:0; }
         .cc-send-btn:hover:not(:disabled) { background:#2E2E2E; transform:scale(1.05); }

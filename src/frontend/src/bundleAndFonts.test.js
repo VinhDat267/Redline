@@ -45,11 +45,10 @@ describe("5B.1 bundle splitting and fonts configuration", () => {
 
     const fontLinkMatches = indexHtml.match(/<link[^>]+href="https:\/\/fonts\.googleapis\.com\/css2[^"]+"[^>]*>/g) ?? [];
     expect(fontLinkMatches).toHaveLength(1);
-    expect(fontLinkMatches[0]).toContain("Inter");
-    expect(fontLinkMatches[0]).toContain("Plus+Jakarta+Sans");
-    expect(fontLinkMatches[0]).toContain("JetBrains+Mono");
-    // The app uses Inter at 510 and 590 (font-[510], font-[590]); the old styles.css @import loaded them.
-    expect(fontLinkMatches[0]).toMatch(/Inter:wght@[0-9;]*\b510\b[0-9;]*\b590\b/);
+    // The app, the landing page and the login page all set Geist for words and Geist Mono for ids.
+    expect(fontLinkMatches[0]).toContain("family=Geist:wght@400..700");
+    expect(fontLinkMatches[0]).toContain("Geist+Mono");
+    expect(fontLinkMatches[0]).not.toMatch(/Inter|Plus\+Jakarta\+Sans|JetBrains\+Mono/);
 
     const pagesDir = resolve(srcDir, "pages");
     const jsxPages = readdirSync(pagesDir).filter((name) => name.endsWith(".jsx") && !name.endsWith(".test.jsx"));

@@ -10,6 +10,7 @@ import { useAuth } from "../auth/AuthContext";
 import { useActiveProject } from "../context/ActiveProjectContext";
 import { useProjectEvents } from "../hooks/useProjectEvents";
 import { useVisibilityInterval } from "../hooks/useVisibilityInterval";
+import BrandMark from "./BrandMark";
 
 /* Route patterns mirroring App.jsx for exact active-tab highlighting */
 const NAV_ROUTE_PATTERNS = {
@@ -805,7 +806,7 @@ export function AppNavbar() {
     <header className="app-topbar">
       <div className="app-topbar-inner">
         <Link to="/dashboard" className="app-brand" aria-label="Redline home">
-          <span className="app-brand-mark" aria-hidden="true">R</span>
+          <BrandMark size={24} className="app-brand-mark" />
           <span className="app-brand-name">Redline</span>
         </Link>
 

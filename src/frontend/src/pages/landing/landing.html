@@ -1,0 +1,297 @@
+<!--
+  type: software · site-kind software · temper quiet
+  plan: palette brand (ink #0a0a0a on #ffffff, action #141414; the dealt teal-on-paper set aside for the
+  client's own colours), type geist (the client's typeface; dealt manrope), hero centred wide-view hero--peek,
+  entrance still, headline across, reveals fade on #ask's window, nav nav-centre, close close-word,
+  footer footer-columns, buttons tonal, action colour accent (ink), mark: the client's logo (the one-line R on the yellow tile),
+  grounds one (page), density compact, align left, pictures square
+  story: problem-turn: pain #top, old-way #by-eye, turn #marked, outcome #review and #ask, first-step #reads,
+  objection #questions, close #start
+  own sections: #by-eye draft-pair, #marked blackline (signature), #review review-states, #reads draft-anatomy
+  moments none · scene none · effect none · demo loop in the hero window only
+-->
+<header class="nav nav--centre" data-part="menu-sheet">
+  <div class="wrap nav__bar">
+    <a class="skip-link" href="#top">Skip to content</a>
+    <a class="nav__logo" href="/"><svg class="rl-logo" width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#F0B90B"/><path d="M8.05 24.88V8.97H12.86A4.255 4.255 0 0 1 12.86 17.48H11L16.56 23.03H25.8" fill="none" stroke="#0A0A0A" stroke-width="3.7"/></svg>Redline</a>
+    <nav data-part="nav-highlight" class="nav__links" aria-label="Main">
+      <div class="nav__item"><a class="nav__link" href="#marked">Compare</a></div>
+      <div class="nav__item"><a class="nav__link" href="#review">Review</a></div>
+      <div class="nav__item"><a class="nav__link" href="#ask">Q&amp;A</a></div>
+      <div class="nav__item"><a class="nav__link" href="#reads">Files</a></div>
+      <div class="nav__item"><a class="nav__link" href="#questions">Questions</a></div>
+    </nav>
+    <div class="nav__actions">
+      <a class="nav__link" id="signin" href="/login">Sign in</a>
+      <a class="btn btn--primary" href="/login?mode=register">Create an account</a>
+    </div>
+    <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Menu" data-close-label="Close menu">
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero hero--centred hero--peek" data-view="wide" data-headline="across" data-enter="still" data-family="hero" aria-labelledby="hero-h">
+    <div class="wrap"><div class="hero-text">
+      <div class="hero__c">
+        <h1 id="hero-h">Every clause change between two drafts</h1>
+        <p class="hero__lead">Redline compares two versions of a contract clause by clause, drafts a review note for each change and leaves every decision to a reviewer.</p>
+        <div class="btn-row"><a class="btn btn--primary" id="create-account" href="/login?mode=register">Create an account</a></div>
+        <p class="terms">DOCX and PDF, scanned pages read in English and Vietnamese.</p>
+      </div>
+
+      <div class="hero__window rl-window" data-part="demo-loop">
+        <div class="part-frame rl-app" data-ui aria-label="Example: the compare workspace for two drafts of a Master Services Agreement, with clause 7.2 open">
+          <button class="pause loop-pause" type="button" hidden aria-label="Pause playback">
+            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 2v8M8.5 2v8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          </button>
+          <div class="rl-top">
+            <span class="rl-top__brand"><svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#F0B90B"/><path d="M8.05 24.88V8.97H12.86A4.255 4.255 0 0 1 12.86 17.48H11L16.56 23.03H25.8" fill="none" stroke="#0A0A0A" stroke-width="3.7"/></svg>Redline</span>
+            <span class="rl-top__scope">Vendor agreements</span>
+            <span class="rl-top__nav" aria-hidden="true"><span>Projects</span><span>Contracts</span><span>Parser</span><b>Compare</b><span>Review</span><span>Q&amp;A</span><span>Analytics</span></span>
+            <span class="rl-example">Example</span>
+          </div>
+          <div class="rl-bar">
+            <span class="rl-crumb">Master Services Agreement <span>/</span> <b>v1.0 → v2.0</b></span>
+            <span class="rl-counts"><b>12</b> changes <i class="rl-dot rl-dot--ins"></i>4 added <i class="rl-dot rl-dot--del"></i>3 removed <i class="rl-dot rl-dot--mod"></i>5 modified</span>
+            <span class="rl-search">Search clauses<kbd>/</kbd></span>
+          </div>
+          <div class="rl-body">
+            <ol class="rl-queue" aria-label="Changes">
+              <li><code>1.4</code><span>Services</span><em data-t="mod">Modified</em></li>
+              <li><code>2.1</code><span>Confidential information</span><em data-t="mod">Modified</em></li>
+              <li><code>3.3</code><span>Service levels</span><em data-t="ins">Added</em></li>
+              <li><code>4.2</code><span>Payment terms</span><em data-t="mod">Modified</em></li>
+              <li><code>4.5</code><span>Late payment interest</span><em data-t="del">Removed</em></li>
+              <li><code>5.2</code><span>Data security</span><em data-t="ins">Added</em></li>
+              <li><code>6.1</code><span>Subcontractors</span><em data-t="ins">Added</em></li>
+              <li data-sel><code>7.2</code><span>Limitation of liability</span><em data-t="mod">Modified</em></li>
+              <li><code>8.3</code><span>Insurance</span><em data-t="del">Removed</em></li>
+              <li><code>9.4</code><span>Termination for convenience</span><em data-t="del">Removed</em></li>
+              <li><code>11.2</code><span>Notices</span><em data-t="ins">Added</em></li>
+              <li><code>12.1</code><span>Governing law</span><em data-t="mod">Modified</em></li>
+            </ol>
+            <div class="rl-detail">
+              <div class="rl-detail__head">
+                <p class="rl-detail__title"><code>7.2</code> Limitation of liability</p>
+                <span class="rl-pill">Modified</span>
+                <span class="rl-detail__pos">8 of 12 <kbd>J</kbd><kbd>K</kbd></span>
+              </div>
+              <p class="rl-blackline">Each party’s total liability under this Agreement is limited to the fees paid in the <del>twelve (12)</del> <ins>six (6)</ins> months before the claim. This limit does not apply to breach of confidentiality<del>, gross negligence</del> or wilful misconduct. Neither party is liable for <ins>indirect or </ins>consequential loss.</p>
+              <div class="rl-note">
+                <p class="rl-note__head"><span>AI draft note</span><span class="rl-risk">Risk: high</span></p>
+                <p>The cap falls from 12 to 6 months of fees, and gross negligence is no longer outside it. Ask to restore both.</p>
+                <p class="rl-note__src">Sources: §7.2 v1.0, §7.2 v2.0</p>
+              </div>
+              <div class="rl-decide">
+                <div class="rl-field"><span class="rl-field__label">Status</span><span class="rl-status" data-status data-start="Open">Resolved</span></div>
+                <div class="rl-field rl-field--comment" data-row><span class="rl-field__label">Comment</span><span class="rl-comment" data-text>Send back: keep the 12-month cap and the carve-out.</span></div>
+              </div>
+              <p class="rl-toast" data-toast>Decision saved</p>
+            </div>
+            <dl class="rl-insp">
+              <div><dt>Change</dt><dd>Modified, 3 edits</dd></div>
+              <div><dt>Risk</dt><dd><span class="rl-risk">High</span></dd></div>
+              <div><dt>Suggested owner</dt><dd>Legal review</dd></div>
+              <div><dt>Version 1.0</dt><dd>Page 7, §7.2</dd></div>
+              <div><dt>Version 2.0</dt><dd>Page 7, §7.2</dd></div>
+              <div><dt>Reviewer</dt><dd><span class="rl-avatar" aria-hidden="true">LN</span>Assigned</dd></div>
+              <div><dt>Open in</dt><dd>Review, Q&amp;A</dd></div>
+            </dl>
+          </div>
+          <i class="rl-pointer" data-pointer aria-hidden="true"><svg width="16" height="20" viewBox="0 0 16 20"><path d="M1.5 1.5v15l4-3.6 2.6 5.6 2.6-1.2-2.6-5.5h5.4z" fill="#0a0a0a" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/></svg></i>
+          <template data-cycle="11600"><i data-at="0" data-action="wait"></i><i data-at="1200" data-action="move" data-target="[data-row]"></i><i data-at="1800" data-action="row"></i><i data-at="2200" data-action="type">Send back: keep the 12-month cap and the carve-out.</i><i data-at="6400" data-action="move" data-target="[data-status]"></i><i data-at="7200" data-action="press" data-target="[data-status]"></i><i data-at="7400" data-action="status">Resolved</i><i data-at="8200" data-action="toast"></i><i data-at="10400" data-action="wait"></i></template>
+        </div>
+      </div>
+    </div></div>
+  </section>
+
+  <section class="section own" id="by-eye" data-family="paired-cases" data-own="draft-pair" aria-labelledby="by-eye-h">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="by-eye-h">Clause 7.2, version 1.0 beside version 2.0</h2>
+        <p>The same clause from two rounds of negotiation, as plain text. Three things changed. Find them before you scroll.</p>
+      </div>
+      <div class="draft-pair" data-ui aria-label="Example: clause 7.2 in version 1.0 and version 2.0, unmarked">
+        <article class="draft-sheet" aria-label="Clause 7.2 in version 1.0">
+          <p class="draft-sheet__run"><span>Master Services Agreement · version 1.0</span><span class="rl-example">Example</span></p>
+          <p class="draft-sheet__no">7.2 Limitation of liability</p>
+          <p>Each party’s total liability under this Agreement is limited to the fees paid in the twelve (12) months before the claim. This limit does not apply to breach of confidentiality, gross negligence or wilful misconduct. Neither party is liable for consequential loss.</p>
+        </article>
+        <article class="draft-sheet" aria-label="Clause 7.2 in version 2.0">
+          <p class="draft-sheet__run"><span>Master Services Agreement · version 2.0</span><span class="rl-example">Example</span></p>
+          <p class="draft-sheet__no">7.2 Limitation of liability</p>
+          <p>Each party’s total liability under this Agreement is limited to the fees paid in the six (6) months before the claim. This limit does not apply to breach of confidentiality or wilful misconduct. Neither party is liable for indirect or consequential loss.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section own" id="marked" data-family="editorial-statement" data-own="blackline" data-signature aria-labelledby="marked-h">
+    <div class="wrap grid marked-grid">
+      <div class="section-head span-4">
+        <h2 id="marked-h">The same clause, marked in one pass</h2>
+        <p>Struck through in red is what version 2.0 deleted. Underlined in blue is what it added. The same two drafts always give the same marks.</p>
+      </div>
+      <div class="span-8 start-5 marked-body">
+      <p class="blackline">Each party’s total liability under this Agreement is limited to the fees paid in the <del>twelve (12)</del> <ins>six (6)</ins> months before the claim. This limit does not apply to breach of confidentiality<del>, gross negligence</del> or wilful misconduct. Neither party is liable for <ins>indirect or </ins>consequential loss.</p>
+      <ul class="mark-notes">
+        <li><p class="mark-notes__mark"><del>twelve (12)</del> <ins>six (6)</ins></p><p>The cap now covers six months of fees, half of what version 1.0 allowed.</p></li>
+        <li><p class="mark-notes__mark"><del>gross negligence</del></p><p>A claim for gross negligence now falls under the cap.</p></li>
+        <li><p class="mark-notes__mark"><ins>indirect or</ins></p><p>Indirect loss joins consequential loss as excluded.</p></li>
+      </ul>
+      <p class="mark-count">In this example, clause 7.2 is one of 12 changed clauses: 4 added, 3 removed and 5 modified.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section own" id="review" data-family="tabs-and-frame" data-own="review-states" aria-labelledby="review-h">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="review-h">A note on each change, a decision from you</h2>
+        <p>Redline drafts a risk level and a note from the contract’s own text. You set the status and write the comment that counts.</p>
+      </div>
+      <div class="review-frame" data-ui aria-label="Example: clause 7.2 before and after a reviewer decides">
+        <div class="review-frame__bar">
+          <div class="review-tabs" role="tablist" aria-label="Review state">
+            <button type="button" role="tab" id="tab-ai" aria-controls="panel-ai" aria-selected="true">AI draft</button>
+            <button type="button" role="tab" id="tab-decision" aria-controls="panel-decision" aria-selected="false">Reviewer decision</button>
+          </div>
+          <span class="rl-example">Example</span>
+        </div>
+        <div class="review-frame__body">
+          <div class="review-change">
+            <p class="review-change__title"><code>7.2</code> Limitation of liability <span class="rl-pill">Modified</span></p>
+            <p class="review-change__text">…limited to the fees paid in the <del>twelve (12)</del> <ins>six (6)</ins> months before the claim. This limit does not apply to breach of confidentiality<del>, gross negligence</del> or wilful misconduct…</p>
+          </div>
+          <div class="review-panel" role="tabpanel" id="panel-ai" aria-labelledby="tab-ai">
+            <dl class="review-facts">
+              <div><dt>Risk</dt><dd><span class="rl-risk">High</span></dd></div>
+              <div><dt>Status</dt><dd>Open</dd></div>
+              <div><dt>Suggested owner</dt><dd>Legal review</dd></div>
+            </dl>
+            <p class="review-panel__note">The liability cap falls from 12 to 6 months of fees, and gross negligence is no longer outside it. Together these cut what you can recover after a serious failure. Ask the counterparty to restore both.</p>
+            <p class="review-panel__flag">Suggestion only. Nothing here is saved to the review until a reviewer acts.</p>
+          </div>
+          <div class="review-panel" role="tabpanel" id="panel-decision" aria-labelledby="tab-decision">
+            <dl class="review-facts">
+              <div><dt>Risk</dt><dd><span class="rl-risk">High</span></dd></div>
+              <div><dt>Status</dt><dd><span class="rl-status">Resolved</span></dd></div>
+              <div><dt>Decided by</dt><dd><span class="rl-avatar" aria-hidden="true">LN</span>Reviewer</dd></div>
+            </dl>
+            <p class="review-panel__note">Send back: keep the 12-month cap and the gross negligence carve-out. The other two edits are acceptable.</p>
+            <p class="review-panel__flag">Saved to the review. The AI note stays attached as a draft and never changes this record.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="ask" data-family="split" aria-labelledby="ask-h">
+    <div class="wrap">
+      <div class="grid ask-grid">
+        <div class="span-5 ask-copy">
+          <h2 id="ask-h">Ask the contract and read the clause it cites</h2>
+          <p class="t-lead">Ask about one draft or about the changes between two. Every answer links to the clauses it was built from.</p>
+          <dl class="ask-facts">
+            <div><dt>Scope</dt><dd>One draft, or a compare run between two</dd></div>
+            <div><dt>Sources</dt><dd>Parsed clauses and compare changes, numbered in the answer</dd></div>
+            <div><dt>Evidence</dt><dd>The cited text opens beside the answer</dd></div>
+            <div><dt>Control</dt><dd>Answers stream in; stop one or ask again</dd></div>
+          </dl>
+        </div>
+        <div class="span-7 start-6 ask-window" data-ui data-reveal="fade" aria-label="Example: a question about the liability cap, answered with two cited clauses">
+          <div class="ask-window__bar"><span>Q&amp;A · Compare v1.0 → v2.0</span><span class="rl-example">Example</span></div>
+          <div class="ask-window__body">
+            <p class="ask-q">What caps our liability in version 2.0, and what changed?</p>
+            <div class="ask-a">
+              <p>Version 2.0 caps each party’s liability at the fees paid in the six months before the claim<sup><a href="#cite-1">1</a></sup>. Version 1.0 allowed twelve months<sup><a href="#cite-2">2</a></sup>. Gross negligence is no longer outside the cap<sup><a href="#cite-1">1</a></sup>.</p>
+              <ol class="ask-cites">
+                <li id="cite-1"><code>§7.2</code> Limitation of liability · version 2.0</li>
+                <li id="cite-2"><code>§7.2</code> Limitation of liability · version 1.0</li>
+              </ol>
+            </div>
+            <blockquote class="ask-evidence"><p class="ask-evidence__src"><code>§7.2</code> version 2.0</p><p>“…limited to the fees paid in the <mark>six (6) months</mark> before the claim. This limit does not apply to breach of confidentiality or wilful misconduct.”</p></blockquote>
+          </div>
+          <div class="ask-window__input"><span>Ask about this compare</span><kbd>Enter</kbd></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section own" id="reads" data-family="annotated-object" data-own="draft-anatomy" aria-labelledby="reads-h">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="reads-h">Start with two DOCX or PDF files</h2>
+        <p>Redline reads the whole draft, not only the body text. Scanned PDF pages go through OCR in English and Vietnamese.</p>
+      </div>
+      <figure class="anat" data-ui aria-label="Example: a contract page with the parts Redline reads labelled">
+        <div class="anat__row anat__row--first"><div class="anat__page"><p class="anat__header"><span>Master Services Agreement</span><span>Confidential</span></p></div><p class="anat__label">Headers</p></div>
+        <div class="anat__row"><div class="anat__page"><p class="anat__h">7 Liability</p><p class="anat__clause"><b>7.1</b> Nothing in this Agreement limits liability for death or personal injury caused by negligence.</p><p class="anat__clause"><b>7.2</b> Each party’s total liability under this Agreement is limited to the fees paid in the six (6) months before the claim.³</p></div><p class="anat__label">Numbered clauses and headings</p></div>
+        <div class="anat__row"><div class="anat__page"><table class="anat__table"><thead><tr><th>Service</th><th>Monthly fee</th><th>Cap basis</th></tr></thead><tbody><tr><td>Hosting</td><td>€ 4,200</td><td>6 months</td></tr><tr><td>Support</td><td>€ 1,150</td><td>6 months</td></tr></tbody></table></div><p class="anat__label">Tables, cell by cell</p></div>
+        <div class="anat__row"><div class="anat__page"><p class="anat__note">³ Fees are counted net of service credits paid in the same period.</p></div><p class="anat__label">Footnotes and endnotes</p></div>
+        <div class="anat__row anat__row--last"><div class="anat__page"><p class="anat__footer"><span>Version 2.0</span><span>Page 7 of 18</span></p></div><p class="anat__label">Footers</p></div>
+      </figure>
+    </div>
+  </section>
+
+  <section class="section" id="questions" data-family="question-list" aria-labelledby="questions-h">
+    <div class="wrap">
+      <h2 id="questions-h">What reviewers ask before they upload</h2>
+      <div class="faq faq--columns">
+        <div class="faq__item"><h3>Which files can I upload?</h3><p>DOCX and PDF. Redline reads text from a PDF directly and runs OCR on scanned pages, in English and Vietnamese.</p></div>
+        <div class="faq__item"><h3>Will the AI change my contract text?</h3><p>No. Parsed text, compare results and reviewer decisions are stored apart from AI output. A review note stays a suggestion until a reviewer acts on it.</p></div>
+        <div class="faq__item"><h3>Do the same drafts always give the same result?</h3><p>Yes. The compare is deterministic: run it twice on the same two drafts and you get the same list of changes.</p></div>
+        <div class="faq__item"><h3>Who can see a project?</h3><p>Only its members. Each member has one of five roles, from viewer to owner, and invitation links expire after seven days. Anyone else gets a page-not-found answer.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section closing ground-inverse ts-gradient" id="start" data-family="closing-action" data-text-zone="left" aria-labelledby="close-h">
+    <div class="wrap">
+      <div class="closing__cta close--word">
+        <div class="section-head--split">
+          <div><h2 id="close-h">Two drafts in, a reviewed report out</h2><p class="t-lead">Export the change list with every status and comment as DOCX or Markdown.</p><div class="btn-row"><a class="btn btn--primary" href="/login?mode=register">Create an account</a></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer" aria-label="Footer">
+  <div class="wrap">
+    <div class="closing__links">
+      <div class="grid">
+        <div class="span-4 stack-4">
+          <a class="nav__logo footer__mark" href="/"><svg class="rl-logo" width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#F0B90B"/><path d="M8.05 24.88V8.97H12.86A4.255 4.255 0 0 1 12.86 17.48H11L16.56 23.03H25.8" fill="none" stroke="#0A0A0A" stroke-width="3.7"/></svg>Redline</a>
+          <p class="footer__line">Contract review software: compare two drafts, review each change, ask with citations.</p>
+        </div>
+        <nav class="span-8 footer__routes" aria-label="Footer">
+          <div class="footer__group">
+            <h3>Product</h3>
+            <a href="#marked">Compare</a>
+            <a href="#review">Review</a>
+            <a href="#ask">Q&amp;A</a>
+            <a href="#reads">Files</a>
+          </div>
+          <div class="footer__group">
+            <h3>Account</h3>
+            <a href="/login?mode=register">Create an account</a>
+            <a href="/login">Sign in</a>
+            <a href="#questions">Questions</a>
+          </div>
+          <div class="footer__group">
+            <h3>Project</h3>
+            <a href="https://github.com/VinhDat267/Redline">Source on GitHub</a>
+            <a href="https://github.com/VinhDat267/Redline#readme">README</a>
+            <a href="https://github.com/VinhDat267/Redline/issues">Report an issue</a>
+          </div>
+        </nav>
+      </div>
+      <div class="footer__legal">
+        <span>&copy; 2026 Redline</span>
+      </div>
+    </div>
+  </div>
+</footer>

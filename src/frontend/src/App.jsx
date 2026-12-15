@@ -5,7 +5,7 @@ import { useAuth } from "./auth/AuthContext";
 import { AppLayout } from "./components/AppLayout";
 import { AuthPage } from "./pages/AuthPage";
 import { LandingPage } from "./pages/LandingPage";
-import "./pages/landing.css";
+import BrandMark from "./components/BrandMark";
 
 const AccountPage = lazy(() =>
   import("./pages/AccountPage").then((module) => ({ default: module.AccountPage }))
@@ -62,13 +62,7 @@ function WorkspaceLoadingFallback({ message = "Securing your workspace...", full
       className={`${fullScreen ? "min-h-screen" : "min-h-[60vh]"} flex items-center justify-center bg-white`}
     >
       <div className="flex flex-col items-center gap-3">
-        <div
-          className="w-12 h-12 bg-[#F0B90B] flex items-center justify-center text-[#1E2026] font-bold text-xl animate-pulse"
-          style={{ borderRadius: "6px" }}
-          aria-hidden="true"
-        >
-          R
-        </div>
+        <BrandMark size={48} className="animate-pulse" />
         <p className="text-[14px] text-[#848E9C] font-medium">{message}</p>
       </div>
     </div>
