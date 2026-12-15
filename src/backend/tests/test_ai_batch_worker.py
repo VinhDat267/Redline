@@ -778,18 +778,20 @@ def test_batch_job_sanitizes_internal_errors_and_worker_logs_exceptions(
 
 
 def test_ai_batch_worker_uses_sqlite_session_factory_dialect_and_stops_promptly_multi_thread(
-    session_factory,
     monkeypatch,
 ):
     import time
+    from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
     from app.core.config import settings
     from app.services.ai_batch_worker import AIBatchWorker
 
     # Even if global settings point to Postgres, a SQLite-bound session_factory must spawn only 1 task worker.
     monkeypatch.setattr(settings, "database_url", "postgresql+psycopg://u:p@127.0.0.1:5432/redline")
+    sqlite_engine = create_engine("sqlite:///:memory:")
+    sqlite_sf = sessionmaker(autocommit=False, autoflush=False, bind=sqlite_engine)
     sqlite_worker = AIBatchWorker(
-        session_factory,
+        sqlite_sf,
         concurrency=4,
         poll_interval_seconds=60.0,
         process_next_job=lambda _sf, *, concurrency: False,
@@ -800,6 +802,7 @@ def test_ai_batch_worker_uses_sqlite_session_factory_dialect_and_stops_promptly_
         assert len(sqlite_worker._task_threads) == 1
     finally:
         sqlite_worker.stop()
+        sqlite_engine.dispose()
 
     # For non-SQLite (unbound mock sessionmaker with Postgres settings), multiple task threads wake & stop immediately.
     unbound_pg_sf = sessionmaker()
