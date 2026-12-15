@@ -50,6 +50,7 @@ export function sanitizeNextPath(rawPath) {
   }
   const trimmed = rawPath.trim();
   if (
+    // eslint-disable-next-line no-control-regex
     /[\u0000-\u001f\u007f]/.test(trimmed) ||
     !trimmed.startsWith("/") ||
     trimmed.startsWith("//") ||

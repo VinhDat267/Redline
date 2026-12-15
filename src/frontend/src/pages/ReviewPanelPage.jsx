@@ -22,15 +22,7 @@ import {
 } from "../lib/api";
 import {
   buildChangeHeadline,
-  buildCompareRunLabel,
-  buildCompareRunPath,
-  formatAiGenerationStatus,
-  formatChangeType,
-  formatCompareRunCode,
   formatReviewStatus,
-  getAiGenerationTone,
-  getChangeTypeTone,
-  getReviewStatusTone,
   resolveSelectedChangeId
 } from "../lib/compareWorkspace";
 import { formatDateTime } from "../lib/formatters";
@@ -65,10 +57,6 @@ function buildAssigneeOptions(user, changeItem, projectMembers = []) {
   }
 
   return Array.from(options.entries()).map(([value, label]) => ({ value, label }));
-}
-
-function formatItemCount(count) {
-  return `${count} item${count === 1 ? "" : "s"}`;
 }
 
 function formatAiConfidence(value) {
@@ -143,7 +131,7 @@ export function ReviewPanelPage() {
   const [reviewMessage, setReviewMessage] = useState("");
   const [commentMessage, setCommentMessage] = useState("");
   const [aiMessage, setAiMessage] = useState("");
-  const [isLoading, setIsLoading] = useState(true);
+  const [_isLoading, setIsLoading] = useState(true);
   const [isSavingReview, setIsSavingReview] = useState(false);
   const [isSubmittingComment, setIsSubmittingComment] = useState(false);
   const [isRegeneratingAiDraft, setIsRegeneratingAiDraft] = useState(false);
@@ -519,12 +507,6 @@ export function ReviewPanelPage() {
   }
 
   const assigneeOptions = buildAssigneeOptions(user, changeItem, projectMembers);
-  const comparePath = buildCompareRunPath(compareRunId, "", changeItem?.id ?? selectedChangeId);
-  const impactPath = buildCompareRunPath(compareRunId, "/impact", changeItem?.id ?? selectedChangeId);
-  const aiDraftStatus = changeItem?.ai_review_draft?.generation_status ?? "not_requested";
-  const aiDraftLabel = changeItem?.ai_review_draft
-    ? formatAiGenerationStatus(aiDraftStatus)
-    : "No AI Draft";
   const aiConfidenceLabel = formatAiConfidence(changeItem?.ai_review_draft?.confidence);
   const currentChangeIndex = filteredQueue.findIndex(i => i.id === selectedChangeId);
   const prevChange = currentChangeIndex > 0 ? filteredQueue[currentChangeIndex - 1] : null;

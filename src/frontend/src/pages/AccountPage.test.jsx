@@ -421,7 +421,7 @@ describe("AccountPage", () => {
   });
 
   test("shows error for oversized avatar file", async () => {
-    fetch.mockImplementation((input, init = {}) => {
+    fetch.mockImplementation((input) => {
       const url = String(input);
       if (url.includes("/invitations") || url.includes("/my-invitations")) {
         return Promise.resolve(jsonResponse([]));
@@ -448,7 +448,7 @@ describe("AccountPage", () => {
   });
 
   test("shows error for unsupported avatar file type", async () => {
-    fetch.mockImplementation((input, init = {}) => {
+    fetch.mockImplementation((input) => {
       const url = String(input);
       if (url.includes("/invitations") || url.includes("/my-invitations")) {
         return Promise.resolve(jsonResponse([]));

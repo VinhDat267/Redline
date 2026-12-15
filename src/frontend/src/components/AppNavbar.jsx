@@ -314,7 +314,7 @@ function NotificationBell({ invitations: pendingInvitations, onAccept, onDecline
   const [isOpen, setIsOpen] = useState(false);
   const [processing, setProcessing] = useState(null); // { id, action }
   const [notifications, setNotifications] = useState([]);
-  const [unreadCount, setUnreadCount] = useState(0);
+  const [_unreadCount, setUnreadCount] = useState(0);
   const [hasMoreNotifications, setHasMoreNotifications] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [activeToast, setActiveToast] = useState(null); // { id, message, type }

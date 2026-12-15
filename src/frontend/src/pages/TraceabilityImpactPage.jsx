@@ -38,7 +38,6 @@ import {
 } from "../lib/api";
 import {
   buildChangeHeadline,
-  buildCompareRunLabel,
   buildCompareRunPath,
   formatCompareRunCode,
   formatReviewStatus,

@@ -1220,7 +1220,6 @@ export function ParserWorkspacePage() {
   const selectedVersion =
     workspace?.versions?.find((version) => version.id === selectedVersionId) ?? workspace?.selected_version ?? null;
   const selectedGroupEntries = workspace?.surface_groups?.[activeSurfaceGroup] ?? [];
-  const snapshot = parseSnapshot(selectedVersion?.parsed_snapshot);
   const compareTarget = getCompareTarget(workspace?.versions ?? [], compareSetupHref);
   const diagnostics = buildDiagnostics(workspace, selectedVersion);
   const errorCount = diagnostics.filter((diagnostic) =>

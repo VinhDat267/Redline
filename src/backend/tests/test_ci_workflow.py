@@ -15,6 +15,7 @@ def test_ci_workflow_runs_backend_frontend_and_pgvector_migration_smoke():
     assert "python -m alembic current" in workflow
     assert "python -m ruff check app tests" in workflow
     assert "python -m pytest tests -q" in workflow
+    assert "npm run lint" in workflow
     assert "npm run test -- --run" in workflow
     assert "npm run build" in workflow
 

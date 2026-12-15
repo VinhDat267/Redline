@@ -45,7 +45,7 @@ function getInitials(name) {
 }
 
 /* ─── Project Card: filled card, 8px radius, no resting shadow ─── */
-function ProjectCard({ project, index, onEdit, onDelete }) {
+function ProjectCard({ project, onEdit, onDelete }) {
   const [showMenu, setShowMenu] = useState(false);
 
   return (

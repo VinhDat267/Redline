@@ -1037,7 +1037,6 @@ export function ProjectDetailPage() {
     }
   }
 
-  const selectedDocument = documents[0] ?? null;
   const filteredRequirements = requirements.filter((requirement) => {
     const query = requirementSearch.trim().toLowerCase();
     if (!query) {
