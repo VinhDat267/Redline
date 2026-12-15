@@ -28,8 +28,9 @@ from app.services.text_normalization import nfc
 
 
 _TOKEN_RE = re.compile(r"\w+", re.UNICODE)
-_NUMBERED_HEADING_RE = re.compile(r"^(?P<number>\d+(?:\.\d+){0,5})\.?\s+\S")
-_LIST_ITEM_RE = re.compile(r"^(?:\([A-Za-z0-9]+\)|[A-Za-z0-9]+[.)]|[-*+])\s+\S")
+_NUMBERED_HEADING_RE = re.compile(r"^(?P<number>\d+(?:\.\d+){0,5})(?P<dot>\.)?\s+(?P<rest>\S.*)$")
+_THOUSAND_GROUP_NUMBER_RE = re.compile(r"^\d{1,3}(?:\.\d{3})+(?:\s|$)")
+_LIST_ITEM_RE = re.compile(r"^(?:\([A-Za-zĐđ0-9]+\)|[A-Za-zĐđ0-9]+[.)]|[-*+])\s+\S")
 _PAGE_NUMBER_LINE_RE = re.compile(
     r"^(?:(?:page|trang)\s+\d+(?:\s*(?:of|/|trên)\s*\d+)?|-\s*\d+\s*-|\d{1,4})$",
     re.IGNORECASE,
@@ -37,6 +38,11 @@ _PAGE_NUMBER_LINE_RE = re.compile(
 _SENTENCE_END_RE = re.compile(r"""[.!?:;…]["')\]]*$""")
 _HYPHEN_WORD_END_RE = re.compile(r"\w-$")
 _WORD_START_RE = re.compile(r"^\w")
+_LEGAL_HEADING_SEPARATOR_RE = re.compile(
+    r"^(?:article|section|clause|điều|khoản|mục|chương|phụ\s+lục)\s+\S+\s*[:.—–-]",
+    re.IGNORECASE,
+)
+_METADATA_LABEL_RE = re.compile(r"^[^:.]{2,35}:\s+\S")
 _LEGAL_HEADING_RE = re.compile(
     r"^(?:"
     r"(?:article|section|clause)\s+\d+"
@@ -704,10 +710,33 @@ def _looks_like_page_number_line(normalized_text: str) -> bool:
     return bool(_PAGE_NUMBER_LINE_RE.match(normalized_text.strip()))
 
 
+def _looks_like_all_caps_title(normalized_text: str) -> bool:
+    stripped = normalized_text.strip()
+    if not stripped or len(stripped) > 80 or _SENTENCE_END_RE.search(stripped):
+        return False
+    if _HYPHEN_WORD_END_RE.search(stripped):
+        return False
+    letters = [ch for ch in stripped if ch.isalpha()]
+    return len(letters) >= 2 and all(ch.isupper() for ch in letters)
+
+
+def _looks_like_standalone_title_or_metadata(normalized_text: str) -> bool:
+    stripped = normalized_text.strip()
+    if _looks_like_all_caps_title(stripped):
+        return True
+    if len(stripped) <= 90 and _METADATA_LABEL_RE.match(stripped) and not stripped.endswith((",", "-")):
+        return True
+    return False
+
+
 def _should_stitch_cross_page(previous_block: ParsedBlockDraft, next_normalized: str, next_block_type: str) -> bool:
-    if previous_block.block_type != "paragraph" or next_block_type != "paragraph":
+    if previous_block.block_type not in {"paragraph", "list_item"} or next_block_type != "paragraph":
         return False
     if _looks_like_page_number_line(previous_block.normalized_content) or _looks_like_page_number_line(next_normalized):
+        return False
+    if _looks_like_standalone_title_or_metadata(previous_block.normalized_content):
+        return False
+    if _looks_like_all_caps_title(next_normalized):
         return False
     prev_text = previous_block.normalized_content.rstrip()
     if not prev_text:
@@ -735,17 +764,16 @@ def _build_page_surfaces(pages: list[_PageText]) -> tuple[list[ParsedSurfaceDraf
     for page in pages:
         blocks: list[ParsedBlockDraft] = []
         raw_blocks = _split_text_blocks(page.text)
-        stitched_first_block = False
+        seen_content_block_on_page = False
 
-        for block_index, raw_block in enumerate(raw_blocks):
+        for raw_block in raw_blocks:
             normalized = normalize_content(raw_block)
-            if not normalized:
+            if not normalized or _looks_like_page_number_line(normalized):
                 continue
 
             block_type, heading_level = _classify_pdf_block(normalized)
             if (
-                not stitched_first_block
-                and block_index == 0
+                not seen_content_block_on_page
                 and last_page_block is not None
                 and _should_stitch_cross_page(last_page_block, normalized, block_type)
             ):
@@ -762,9 +790,10 @@ def _build_page_surfaces(pages: list[_PageText]) -> tuple[list[ParsedSurfaceDraf
                 )
                 if canonical_parts:
                     canonical_parts[-1] = merged_normalized
-                stitched_first_block = True
+                seen_content_block_on_page = True
                 continue
 
+            seen_content_block_on_page = True
             section_title = current_section_title
             if block_type == "heading":
                 section_title = normalized[:_SECTION_TITLE_MAX_LENGTH]
@@ -814,7 +843,7 @@ def _split_text_blocks(text: str) -> list[str]:
                 paragraph_lines = []
             continue
 
-        is_heading = _NUMBERED_HEADING_RE.match(normalized_line) or _LEGAL_HEADING_RE.match(normalized_line)
+        is_heading = _extract_heading_level(normalized_line) is not None or _looks_like_all_caps_title(normalized_line)
         is_list = _LIST_ITEM_RE.match(normalized_line)
         is_page_number = _looks_like_page_number_line(normalized_line)
 
@@ -843,11 +872,24 @@ def _classify_pdf_block(normalized_content: str) -> tuple[str, int | None]:
 def _extract_heading_level(normalized_content: str) -> int | None:
     if len(normalized_content) > 120:
         return None
+    if _THOUSAND_GROUP_NUMBER_RE.match(normalized_content):
+        return None
     match = _NUMBERED_HEADING_RE.match(normalized_content)
     if match is not None:
-        segments = [segment for segment in match.group("number").split(".") if segment]
+        number = match.group("number")
+        has_dot = match.group("dot") is not None
+        rest = match.group("rest")
+        segments = [segment for segment in number.split(".") if segment]
+        if len(segments) == 1 and not has_dot:
+            if _SENTENCE_END_RE.search(normalized_content) or not rest[0].isupper():
+                return None
         return min(max(len(segments), 1), 6)
     if _LEGAL_HEADING_RE.match(normalized_content):
+        if (
+            normalized_content.rstrip().endswith(".")
+            and not _LEGAL_HEADING_SEPARATOR_RE.match(normalized_content)
+        ):
+            return None
         return 1
     return None
 

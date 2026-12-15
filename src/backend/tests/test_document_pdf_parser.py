@@ -845,3 +845,117 @@ def test_cross_page_completed_sentence_and_page_number_are_not_stitched(tmp_path
     assert "Either party may renew this Agreement by written notice." in page2_texts
 
 
+def test_cross_page_stitching_ignores_header_and_footer_page_numbers(tmp_path: Path):
+    file_path = tmp_path / "cross-page-with-page-numbers.pdf"
+    _write_text_pdf(
+        file_path,
+        [
+            "\n".join(
+                [
+                    "1. Payment Terms",
+                    "The Customer shall pay all undisputed invoices within",
+                    "Page 1 of 2",
+                ]
+            ),
+            "\n".join(
+                [
+                    "Trang 2 / 2",
+                    "30 days of invoice receipt.",
+                    "",
+                    "2. Liability",
+                    "Section 4 of this Agreement governs indirect damages.",
+                ]
+            ),
+        ],
+    )
+
+    draft = document_pdf_parser.build_pdf_document_draft(file_path)
+
+    assert draft.quality_report.policy_result == "pass"
+    page1_blocks = draft.surfaces[0].blocks
+    page2_blocks = draft.surfaces[1].blocks
+    assert [b.normalized_content for b in page1_blocks] == [
+        "1. Payment Terms",
+        "The Customer shall pay all undisputed invoices within 30 days of invoice receipt.",
+    ]
+    assert [b.normalized_content for b in page2_blocks] == [
+        "2. Liability",
+        "Section 4 of this Agreement governs indirect damages.",
+    ]
+    assert page2_blocks[1].block_type == "paragraph"
+    assert page2_blocks[1].section_title == "2. Liability"
+
+
+def test_cross_page_list_item_vietnamese_marker_and_unnumbered_titles():
+    pages = [
+        document_pdf_parser._PageText(
+            page_number=1,
+            text="\n".join(
+                [
+                    "1. Obligations",
+                    "(a) Vendor shall maintain audit records for",
+                    "Effective Date: January 15, 2026",
+                ]
+            ),
+            extraction_mode="text_layer",
+        ),
+        document_pdf_parser._PageText(
+            page_number=2,
+            text="\n".join(
+                [
+                    "2. Additional Terms",
+                    "(b) Bên B phải bảo mật dữ liệu khách hàng trong",
+                    "Page 2 of 3",
+                ]
+            ),
+            extraction_mode="text_layer",
+        ),
+        document_pdf_parser._PageText(
+            page_number=3,
+            text="\n".join(
+                [
+                    "Trang 3 / 3",
+                    "30 ngày kể từ ngày chấm dứt hợp đồng.",
+                    "đ) Bên B không được tiết lộ cho bên thứ ba.",
+                    "Điều 5 của Hợp đồng này có hiệu lực từ ngày ký.",
+                    "CONFIDENTIALITY",
+                ]
+            ),
+            extraction_mode="text_layer",
+        ),
+        document_pdf_parser._PageText(
+            page_number=4,
+            text="\n".join(
+                [
+                    "Each party shall treat pricing terms as strictly confidential.",
+                    "",
+                    "500.000 VND per transaction applies to late settlement.",
+                ]
+            ),
+            extraction_mode="text_layer",
+        ),
+    ]
+
+    surfaces, _ = document_pdf_parser._build_page_surfaces(pages)
+    all_blocks = [block for surface in surfaces for block in surface.blocks]
+    by_text = {block.normalized_content: block for block in all_blocks}
+
+    # Effective Date metadata line on page 1 must NOT stitch with page 2.
+    assert "Effective Date: January 15, 2026" in by_text
+    # List item (b) on page 2 stitches across footer/header page numbers with numeric continuation on page 3.
+    stitched_item = "(b) Bên B phải bảo mật dữ liệu khách hàng trong 30 ngày kể từ ngày chấm dứt hợp đồng."
+    assert stitched_item in by_text
+    assert by_text[stitched_item].block_type == "list_item"
+    # Vietnamese đ) list marker is classified as list_item.
+    assert "đ) Bên B không được tiết lộ cho bên thứ ba." in by_text
+    assert by_text["đ) Bên B không được tiết lộ cho bên thứ ba."].block_type == "list_item"
+    # Cross-reference sentence ending with period is paragraph, not heading.
+    assert by_text["Điều 5 của Hợp đồng này có hiệu lực từ ngày ký."].block_type == "paragraph"
+    # Standalone ALL-CAPS title is kept separate and not stitched onto next paragraph.
+    assert "CONFIDENTIALITY" in by_text
+    assert "Each party shall treat pricing terms as strictly confidential." in by_text
+    # Thousand-grouped currency line is paragraph, not heading.
+    assert by_text["500.000 VND per transaction applies to late settlement."].block_type == "paragraph"
+
+
+
