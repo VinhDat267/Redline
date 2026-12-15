@@ -46,6 +46,9 @@ const SummaryExportPage = lazy(() =>
 const TraceabilityImpactPage = lazy(() =>
   import("./pages/TraceabilityImpactPage").then((module) => ({ default: module.TraceabilityImpactPage }))
 );
+const VerifyEmailPage = lazy(() =>
+  import("./pages/VerifyEmailPage").then((module) => ({ default: module.VerifyEmailPage }))
+);
 const WorkspaceGatewayPage = lazy(() =>
   import("./pages/WorkspaceGatewayPage").then((module) => ({ default: module.WorkspaceGatewayPage }))
 );
@@ -140,6 +143,7 @@ export function AppRoutes() {
       <Routes>
         {/* Public routes — no navbar */}
         <Route path="/login" element={<AuthPage />} />
+        <Route path="/verify-email" element={<VerifyEmailPage />} />
         <Route path="/" element={<LandingOrDashboard />} />
 
         {/* Authenticated routes — shared AppLayout with navbar */}

@@ -26,6 +26,16 @@ class AccessTokenClaims:
     csrf_token: str | None = None
 
 
+@dataclass(frozen=True)
+class EmailVerificationClaims:
+    user_id: int
+    email: str
+    token_version: int
+
+
+EMAIL_VERIFICATION_PURPOSE = "email_verify"
+
+
 def _urlsafe_b64encode(raw_value: bytes) -> str:
     return base64.urlsafe_b64encode(raw_value).rstrip(b"=").decode("ascii")
 
@@ -125,6 +135,9 @@ def verify_access_token(token: str) -> AccessTokenClaims:
     except (binascii.Error, ValueError, json.JSONDecodeError) as exc:
         raise ValueError("Invalid access token") from exc
 
+    if payload.get("purpose") is not None:
+        raise ValueError("Invalid access token")
+
     exp = payload.get("exp")
     sub = payload.get("sub")
     token_version = payload.get("ver", 0)
@@ -143,6 +156,89 @@ def verify_access_token(token: str) -> AccessTokenClaims:
         raise ValueError("Invalid access token") from exc
 
     return AccessTokenClaims(user_id=user_id, token_version=token_version, csrf_token=csrf_token)
+
+
+def create_email_verification_token(
+    user_id: int,
+    email: str,
+    *,
+    token_version: int = 0,
+    expires_at: datetime | None = None,
+) -> str:
+    effective_expires_at = expires_at or (
+        datetime.now(UTC) + timedelta(hours=settings.email_verification_ttl_hours)
+    )
+    payload = {
+        "purpose": EMAIL_VERIFICATION_PURPOSE,
+        "sub": str(user_id),
+        "email": email.strip().lower(),
+        "ver": token_version,
+        "exp": int(effective_expires_at.timestamp()),
+    }
+    encoded_payload = _urlsafe_b64encode(
+        json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    )
+    signature = hmac.new(
+        settings.auth_secret.encode("utf-8"),
+        encoded_payload.encode("utf-8"),
+        hashlib.sha256,
+    ).digest()
+    return f"{encoded_payload}.{_urlsafe_b64encode(signature)}"
+
+
+def verify_email_verification_token(token: str) -> EmailVerificationClaims:
+    try:
+        encoded_payload, encoded_signature = token.strip().split(".", 1)
+    except ValueError as exc:
+        raise ValueError("Invalid verification token") from exc
+
+    expected_signature = hmac.new(
+        settings.auth_secret.encode("utf-8"),
+        encoded_payload.encode("utf-8"),
+        hashlib.sha256,
+    ).digest()
+    try:
+        actual_signature = _urlsafe_b64decode(encoded_signature)
+    except (binascii.Error, ValueError) as exc:
+        raise ValueError("Invalid verification token") from exc
+
+    if not hmac.compare_digest(actual_signature, expected_signature):
+        raise ValueError("Invalid verification token")
+
+    try:
+        payload = json.loads(_urlsafe_b64decode(encoded_payload))
+    except (binascii.Error, ValueError, json.JSONDecodeError) as exc:
+        raise ValueError("Invalid verification token") from exc
+
+    if payload.get("purpose") != EMAIL_VERIFICATION_PURPOSE:
+        raise ValueError("Invalid verification token")
+
+    exp = payload.get("exp")
+    sub = payload.get("sub")
+    email = payload.get("email")
+    token_version = payload.get("ver", 0)
+    if (
+        not isinstance(exp, int)
+        or not isinstance(sub, str)
+        or not isinstance(email, str)
+        or not email.strip()
+        or not isinstance(token_version, int)
+    ):
+        raise ValueError("Invalid verification token")
+
+    if datetime.now(UTC).timestamp() >= exp:
+        raise ValueError("Verification token has expired")
+
+    try:
+        user_id = int(sub)
+    except ValueError as exc:
+        raise ValueError("Invalid verification token") from exc
+
+    return EmailVerificationClaims(
+        user_id=user_id,
+        email=email.strip().lower(),
+        token_version=token_version,
+    )
 
 
 def set_auth_session_cookie(response: Response, token: str) -> None:

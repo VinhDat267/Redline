@@ -85,6 +85,7 @@ class UserRead(ReadModel):
     display_name: str
     has_password: bool
     google_linked: bool
+    email_verified: bool = False
     is_active: bool
     avatar_url: str | None = None
     created_at: datetime
@@ -113,3 +114,18 @@ class ProjectInvitationAcceptRequest(BaseModel):
 class UserPasswordChangeRead(BaseModel):
     user: UserRead
     csrf_token: str
+
+
+class AuthVerifyEmailRequest(BaseModel):
+    token: str = Field(min_length=10, max_length=2048)
+
+
+class AuthEmailVerificationRead(BaseModel):
+    user: UserRead
+    verified: bool = True
+
+
+class AuthResendVerificationRead(BaseModel):
+    email_sent: bool
+    already_verified: bool = False
+    provider: str

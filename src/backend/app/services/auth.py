@@ -11,8 +11,10 @@ from app.core.config import settings
 from app.core.security import (
     PBKDF2_ITERATIONS,
     create_access_token,
+    create_email_verification_token,
     generate_csrf_token,
     hash_password,
+    verify_email_verification_token,
     verify_password,
 )
 from app.models import ProjectInvitation, User
@@ -24,6 +26,7 @@ from app.schemas.auth import (
     UserPasswordSetRequest,
     UserProfileUpdateRequest,
 )
+from app.services import email as email_service
 from app.services import project_invitations as project_invitation_service
 
 
@@ -74,6 +77,49 @@ def register_user(session: Session, payload: AuthRegisterRequest) -> User:
     session.add(user)
     session.commit()
     session.refresh(user)
+    dispatch_verification_email(user)
+    return user
+
+
+def dispatch_verification_email(user: User) -> email_service.EmailDeliveryResult:
+    if user.email_verified:
+        return email_service.EmailDeliveryResult(delivered=False, provider=settings.email_provider)
+    verification_token = create_email_verification_token(
+        user.id,
+        user.email,
+        token_version=user.token_version,
+    )
+    return email_service.send_verification_email(
+        to_email=user.email,
+        display_name=user.display_name,
+        verification_token=verification_token,
+    )
+
+
+def verify_user_email(session: Session, token: str) -> User:
+    try:
+        claims = verify_email_verification_token(token)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    user = session.get(User, claims.user_id)
+    if (
+        user is None
+        or not user.is_active
+        or normalize_email(user.email) != claims.email
+        or user.token_version != claims.token_version
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid verification token",
+        )
+
+    if not user.email_verified:
+        user.email_verified = True
+        session.add(user)
+        session.commit()
+        session.refresh(user)
+        logger.info("Auth event: email_verified user_id=%s", user.id)
     return user
 
 

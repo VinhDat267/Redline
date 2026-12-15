@@ -100,6 +100,29 @@ def enforce_avatar_upload_rate_limit(session: Session, client_ip: str, user_id: 
     _raise_if_limited(retry_after)
 
 
+def enforce_email_verification_rate_limit(session: Session, client_ip: str, user_id: int) -> None:
+    retry_after = hit_rate_limit_buckets(
+        session,
+        (
+            f"auth:email-verify-send:user:{user_id}",
+            f"auth:email-verify-send:user-ip:{user_id}:{client_ip}",
+        ),
+        max_attempts=settings.auth_email_verification_rate_limit_max_attempts,
+        window_seconds=settings.auth_rate_limit_window_seconds,
+    )
+    _raise_if_limited(retry_after)
+
+
+def enforce_email_verify_token_rate_limit(session: Session, client_ip: str) -> None:
+    retry_after = hit_rate_limit_buckets(
+        session,
+        (f"auth:email-verify-confirm:ip:{client_ip}",),
+        max_attempts=max(10, settings.auth_email_verification_rate_limit_max_attempts * 2),
+        window_seconds=settings.auth_rate_limit_window_seconds,
+    )
+    _raise_if_limited(retry_after)
+
+
 def _normalize_email(email: str) -> str:
     return email.strip().lower()
 

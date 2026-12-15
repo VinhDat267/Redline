@@ -50,6 +50,8 @@ const FRIENDLY_ERRORS = {
   "CSRF token is required": "Your session has expired. Please sign in again.",
   "Invalid CSRF token": "Your session has expired. Please sign in again.",
   "Access token has been revoked": "Your session has expired. Please sign in again.",
+  "Invalid verification token": "This verification link is invalid or has already been replaced.",
+  "Verification token has expired": "This verification link has expired. Request a new one from your account settings.",
   "Internal Server Error": "A server error occurred while processing your request. Please try again later.",
 
   // Not found - resources
@@ -288,6 +290,20 @@ export function registerUser(payload) {
   return apiRequest("/api/v1/auth/register", {
     method: "POST",
     body: payload
+  });
+}
+
+export function verifyEmail(verificationToken) {
+  return apiRequest("/api/v1/auth/verify-email", {
+    method: "POST",
+    body: { token: verificationToken }
+  });
+}
+
+export function resendVerificationEmail(token) {
+  return apiRequest("/api/v1/auth/resend-verification", {
+    method: "POST",
+    token
   });
 }
 

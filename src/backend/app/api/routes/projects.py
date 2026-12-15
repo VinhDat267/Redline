@@ -16,6 +16,7 @@ from app.schemas.project_member import (
 from app.services import activity_logs as activity_log_service
 from app.services import analytics as analytics_service
 from app.services import auth as auth_service
+from app.services import email as email_service
 from app.services import project_access as project_access_service
 from app.services import project_invitations as project_invitation_service
 from app.services import projects as project_service
@@ -157,8 +158,23 @@ def create_project_member(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    project_access_service.ensure_project_admin_or_403(database, project_id, current_user.id)
+    project = project_access_service.ensure_project_admin_or_403(database, project_id, current_user.id)
     result = project_service.create_project_member(database, project_id, payload, current_user.id)
+    email_sent = False
+    if result.get("result_type") == "invitation_created":
+        invitation = result.get("invitation")
+        invite_token = result.get("invite_token")
+        if invitation is not None and invite_token:
+            delivery = email_service.send_project_invitation_email(
+                to_email=invitation.email,
+                project_name=project.name,
+                inviter_name=current_user.display_name,
+                role=project_access_service.normalize_project_role(invitation.role or payload.role),
+                invitation_id=invitation.id,
+                invite_token=str(invite_token),
+            )
+            email_sent = delivery.delivered
+    result = {**result, "email_sent": email_sent}
     response_data = ProjectMemberCreateResultRead.model_validate(result).model_dump(mode="json")
     if result.get("result_type") == "member_added":
         member = result.get("member")

@@ -13,9 +13,11 @@ import {
   loginWithGoogleCredential,
   logoutUser,
   registerUser,
+  resendVerificationEmail as resendVerificationEmailApi,
   setCurrentUserPassword,
   updateCurrentUserProfile,
-  uploadAvatar as uploadAvatarApi
+  uploadAvatar as uploadAvatarApi,
+  verifyEmail as verifyEmailApi
 } from "../lib/api";
 import { ACTIVE_PROJECT_CLEAR_EVENT, ACTIVE_PROJECT_STORAGE_KEY } from "../context/ActiveProjectContext";
 
@@ -453,6 +455,22 @@ export function AuthProvider({ children, initialSession = null }) {
     setPasswordRemovedNotice(false);
   }, []);
 
+  const resendVerificationEmail = useCallback(async () => {
+    const csrfToken = sessionCsrfRef.current;
+    if (!csrfToken) {
+      throw new Error("Authentication required");
+    }
+    return resendVerificationEmailApi(csrfToken);
+  }, []);
+
+  const verifyEmail = useCallback(async (verificationToken) => {
+    const result = await verifyEmailApi(verificationToken);
+    if (result?.user && sessionUserIdRef.current === result.user.id) {
+      commitUser(result.user);
+    }
+    return result;
+  }, [commitUser]);
+
   const mutatePendingInvitations = useCallback(async (apiRequestFn, invitationId, inviteToken) => {
     const csrfToken = sessionCsrfRef.current;
     if (!csrfToken) {
@@ -572,6 +590,8 @@ export function AuthProvider({ children, initialSession = null }) {
       removeAvatar,
       changePassword,
       setPassword,
+      resendVerificationEmail,
+      verifyEmail,
       acceptPendingProjectInvitation,
       declinePendingProjectInvitation,
       logout
@@ -590,10 +610,12 @@ export function AuthProvider({ children, initialSession = null }) {
       pendingProjectInvitations,
       register,
       removeAvatar,
+      resendVerificationEmail,
       session,
       setPassword,
       updateProfile,
-      uploadAvatar
+      uploadAvatar,
+      verifyEmail
     ]
   );
 

@@ -41,4 +41,5 @@ class ProjectMemberCreateResultRead(BaseModel):
     member: ProjectMemberRead | None = None
     invitation: ProjectInvitationRead | None = None
     invite_token: str | None = None
+    email_sent: bool = False
     message: str | None = None

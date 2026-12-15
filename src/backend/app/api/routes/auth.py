@@ -9,10 +9,13 @@ from app.core.config import settings
 from app.core.security import clear_auth_session_cookie, set_auth_session_cookie
 from app.models import User
 from app.schemas.auth import (
+    AuthEmailVerificationRead,
     AuthGoogleRequest,
     AuthLoginRequest,
     AuthRegisterRequest,
+    AuthResendVerificationRead,
     AuthSessionRead,
+    AuthVerifyEmailRequest,
     GoogleAuthSessionRead,
     PendingProjectInvitationAcceptanceRead,
     ProjectInvitationAcceptRequest,
@@ -166,6 +169,55 @@ def logout_user(
     clear_auth_session_cookie(response)
     logger.info("Auth event: logout user_id=%s", current_user.id)
     return None
+
+
+@router.post("/auth/verify-email", dependencies=[Depends(enforce_auth_entry_csrf_guard)])
+def verify_email(
+    payload: AuthVerifyEmailRequest,
+    request: Request,
+    database: Session = Depends(get_db_session),
+):
+    auth_rate_limit.enforce_email_verify_token_rate_limit(
+        database,
+        auth_rate_limit.get_client_ip(request),
+    )
+    user = auth_service.verify_user_email(database, payload.token)
+    return {
+        "data": AuthEmailVerificationRead(
+            user=UserRead.model_validate(user),
+            verified=True,
+        ).model_dump(mode="json")
+    }
+
+
+@router.post("/auth/resend-verification")
+def resend_verification_email(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    database: Session = Depends(get_db_session),
+):
+    if current_user.email_verified:
+        return {
+            "data": AuthResendVerificationRead(
+                email_sent=False,
+                already_verified=True,
+                provider=settings.email_provider,
+            ).model_dump(mode="json")
+        }
+
+    auth_rate_limit.enforce_email_verification_rate_limit(
+        database,
+        auth_rate_limit.get_client_ip(request),
+        current_user.id,
+    )
+    delivery = auth_service.dispatch_verification_email(current_user)
+    return {
+        "data": AuthResendVerificationRead(
+            email_sent=delivery.delivered,
+            already_verified=False,
+            provider=delivery.provider,
+        ).model_dump(mode="json")
+    }
 
 
 @router.get("/auth/me")

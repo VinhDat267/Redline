@@ -122,6 +122,33 @@ describe("Redline authenticated routes", () => {
     expect(screen.getByRole("button", { name: /no account\? create one/i })).toBeInTheDocument();
   });
 
+  test("verifies email token on public /verify-email route", async () => {
+    fetch.mockImplementation((input, init = {}) => {
+      if (String(input).endsWith("/api/v1/auth/verify-email") && init.method === "POST") {
+        return Promise.resolve(
+          jsonResponse({
+            data: {
+              verified: true,
+              user: { ...session.user, email_verified: true }
+            }
+          })
+        );
+      }
+      return Promise.resolve(jsonResponse({ data: [] }));
+    });
+
+    renderRoutes("/verify-email#token=signed-verify-token");
+
+    expect(await screen.findByRole("heading", { name: /email verified/i })).toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringContaining("/api/v1/auth/verify-email"),
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ token: "signed-verify-token" })
+      })
+    );
+  });
+
   test("loads the live project list for an authenticated session", async () => {
     fetch.mockImplementation((input) => {
       const url = String(input);
