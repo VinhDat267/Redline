@@ -229,7 +229,7 @@ These routes remain supported because the internal model names are still
 
 | Variable | Default | Role |
 | --- | --- | --- |
-| `REDLINE_DATABASE_URL` | PostgreSQL local URL | Runtime database |
+| `REDLINE_DATABASE_URL` | `DATABASE_URL` if set, else local PostgreSQL URL | Runtime database; falls back to `DATABASE_URL` when unset and normalises `postgres://` / `postgresql://` to `postgresql+psycopg://` (required outside local dev) |
 | `REDLINE_UPLOADS_DIR` | `src/backend/uploads` | Local upload directory |
 | `REDLINE_UPLOAD_STORAGE_BACKEND` | `local` | `local`, `persistent-local`, `ephemeral-demo`, or `object` |
 | `REDLINE_OBJECT_STORAGE_*` | empty | S3-compatible storage settings for deployments |

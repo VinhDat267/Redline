@@ -238,7 +238,7 @@ with `REDLINE_`. The full list, with comments, is in
 
 | Variable | When it is needed | Notes |
 | --- | --- | --- |
-| `REDLINE_DATABASE_URL` | Always | PostgreSQL URL. Docker Compose sets it for the containers. |
+| `REDLINE_DATABASE_URL` | Unless `DATABASE_URL` is set | PostgreSQL URL; Docker Compose sets it for the containers. When unset, the backend falls back to `DATABASE_URL` (such as Heroku Postgres) and normalises `postgres://` or `postgresql://` to `postgresql+psycopg://`. |
 | `REDLINE_ENVIRONMENT` | Always | `local` for development. `production` or `staging` when deployed. Local values are rejected on hosting platforms, for example when Heroku sets `DYNO`. |
 | `REDLINE_AUTH_SECRET` | Outside local development | A random value of 32 or more characters. |
 | `REDLINE_CORS_ORIGINS` | Always | The exact browser origins that may call the API with cookies. |
