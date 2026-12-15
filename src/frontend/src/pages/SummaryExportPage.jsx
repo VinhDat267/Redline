@@ -186,7 +186,7 @@ export function SummaryExportPage() {
         .se-btn-secondary:disabled { opacity:.4; cursor:not-allowed; }
         .se-diff-old mark { background:var(--del-bg); color:var(--del); text-decoration:line-through; text-decoration-thickness:1px; font-weight:inherit; border-radius:2px; padding:0 1px; }
         .se-diff-new mark { background:var(--ins-bg); color:var(--ins); text-decoration:underline; text-decoration-thickness:1px; text-underline-offset:3px; font-weight:inherit; border-radius:2px; padding:0 1px; }
-        .se-textarea { width:100%; background:#F8F8F8; border:1px solid #E6E6E6; border-radius:8px; padding:14px; font-size: 14px; line-height:1.75; color:#0A0A0A; resize:vertical; outline:none; min-height:180px; font-family:Inter,sans-serif; transition:border-color 150ms; box-sizing:border-box; }
+        .se-textarea { width:100%; background:#F8F8F8; border:1px solid #E6E6E6; border-radius:8px; padding:14px; font-size: 14px; line-height:1.75; color:#0A0A0A; resize:vertical; outline:none; min-height:180px; font-family:inherit; transition:border-color 150ms; box-sizing:border-box; }
         .se-textarea:focus { border-color:#0A0A0A; }
         .se-spinner { width:11px; height:11px; border-radius:50%; border:2px solid rgba(30,32,38,.2); border-top-color:#0A0A0A; animation:seSpin .8s linear infinite; }
       `}</style>

@@ -269,7 +269,6 @@ function ParsedTablePreview({ table, selectedInspector, onSelectRow, onSelectTab
         <div className="flex items-center gap-3">
           <span className="font-mono-body text-[12px] text-text-quaternary ">#{table.table_key}</span>
           <span className="px-2 py-0.5 rounded text-[12px] bg-black/3 dark:bg-white/5 text-text-secondary border border-white/10 flex items-center gap-1">
-            <span className="material-symbols-outlined text-[12px]">table_chart</span>
             Table
           </span>
           {table.section_title && (
