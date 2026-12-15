@@ -2,11 +2,18 @@ import json
 import math
 import os
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 from urllib.parse import urlparse
 
 from pydantic import field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict, NoDecode
+from pydantic.fields import FieldInfo
+from pydantic_settings import (
+    BaseSettings,
+    EnvSettingsSource,
+    NoDecode,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
 from sqlalchemy.engine import make_url
 
 from app.core.vector_config import EMBEDDING_DIMENSIONS
@@ -33,6 +40,50 @@ LOCAL_ENVIRONMENTS = {"local", "dev", "development", "test"}
 HOSTED_PLATFORM_ENV_VARS = ("DYNO", "RENDER", "FLY_APP_NAME", "RAILWAY_ENVIRONMENT_NAME", "K_SERVICE")
 LOCAL_CORS_HOSTS = {"127.0.0.1", "localhost", "::1"}
 UPLOAD_STORAGE_BACKENDS = {"local", "persistent-local", "ephemeral-demo", "object"}
+
+
+class _DatabaseUrlInput:
+    """Carries a raw database URL and the variable name it came from without exposing the value in repr."""
+
+    __slots__ = ("value", "source_name")
+
+    def __init__(self, value: str, source_name: str) -> None:
+        self.value = value
+        self.source_name = source_name
+
+    def __repr__(self) -> str:
+        return f"<_DatabaseUrlInput source={self.source_name!r}>"
+
+
+class _DatabaseUrlFallbackSource(PydanticBaseSettingsSource):
+    """Wraps an env or dotenv source so DATABASE_URL serves as fallback for REDLINE_DATABASE_URL."""
+
+    def __init__(
+        self,
+        settings_cls: type[BaseSettings],
+        wrapped_source: EnvSettingsSource,
+    ) -> None:
+        super().__init__(settings_cls)
+        self._wrapped_source = wrapped_source
+        self.__name__ = type(wrapped_source).__name__
+
+    def get_field_value(self, field: FieldInfo, field_name: str) -> tuple[Any, str, bool]:
+        return self._wrapped_source.get_field_value(field, field_name)
+
+    def __call__(self) -> dict[str, Any]:
+        self._wrapped_source._set_current_state(self.current_state)
+        self._wrapped_source._set_settings_sources_data(self.settings_sources_data)
+        data = self._wrapped_source()
+        if "database_url" in data:
+            if isinstance(data["database_url"], str):
+                data["database_url"] = _DatabaseUrlInput(data["database_url"], "REDLINE_DATABASE_URL")
+            return data
+
+        fallback_key = "DATABASE_URL" if self._wrapped_source.case_sensitive else "database_url"
+        fallback_value = self._wrapped_source.env_vars.get(fallback_key)
+        if fallback_value is not None:
+            data["database_url"] = _DatabaseUrlInput(fallback_value, "DATABASE_URL")
+        return data
 
 
 class Settings(BaseSettings):
@@ -124,7 +175,41 @@ class Settings(BaseSettings):
         env_file=BACKEND_ENV_FILE,
         env_prefix="REDLINE_",
         extra="ignore",
+        hide_input_in_errors=True,
     )
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        wrapped_env = (
+            _DatabaseUrlFallbackSource(settings_cls, env_settings)
+            if isinstance(env_settings, EnvSettingsSource)
+            else env_settings
+        )
+        wrapped_dotenv = (
+            _DatabaseUrlFallbackSource(settings_cls, dotenv_settings)
+            if isinstance(dotenv_settings, EnvSettingsSource)
+            else dotenv_settings
+        )
+        return (init_settings, wrapped_env, wrapped_dotenv, file_secret_settings)
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def normalize_database_url(cls, value: object) -> str | object:
+        source_name = "REDLINE_DATABASE_URL"
+        raw_value = value
+        if isinstance(value, _DatabaseUrlInput):
+            source_name = value.source_name
+            raw_value = value.value
+        if isinstance(raw_value, str):
+            return _normalize_database_url(raw_value, source_name=source_name)
+        return raw_value
 
     @field_validator("cors_origins", mode="before")
     @classmethod
@@ -251,6 +336,11 @@ class Settings(BaseSettings):
                     "may be lost on dyno restart."
                 )
 
+            if self.database_url == DEFAULT_DATABASE_URL:
+                raise ValueError(
+                    "DATABASE_URL or REDLINE_DATABASE_URL must be set outside local development"
+                )
+
         if auth_cookie_samesite not in {"lax", "strict", "none"}:
             raise ValueError("REDLINE_AUTH_COOKIE_SAMESITE must be one of: lax, strict, none")
         if auth_cookie_samesite == "none" and not self.auth_cookie_secure_enabled:
@@ -273,6 +363,16 @@ class Settings(BaseSettings):
         if self.demo_seed_enabled is not None:
             return self.demo_seed_enabled
         return self.environment in LOCAL_ENVIRONMENTS
+
+
+def _normalize_database_url(value: str, *, source_name: str = "REDLINE_DATABASE_URL") -> str:
+    normalized = value.strip()
+    if not normalized:
+        raise ValueError(f"{source_name} must not be blank")
+    scheme, separator, remainder = normalized.partition("://")
+    if separator and scheme.lower() in {"postgres", "postgresql"}:
+        return f"postgresql+psycopg://{remainder}"
+    return normalized
 
 
 def _normalize_cors_origin(origin: str) -> str:

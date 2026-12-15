@@ -24,11 +24,13 @@ def test_mismatched_rag_embedding_dimensions_raises_validation_error():
 
 
 def test_demo_seed_is_enabled_defaults_to_local_environments_only():
+    fake_prod_db_url = "postgresql+psycopg://fake_user:fake-pass@db.example.test:5432/redline"
     local_settings = Settings(_env_file=None, environment="local")
     test_settings = Settings(_env_file=None, environment="test")
     prod_settings = Settings(
         _env_file=None,
         environment="production",
+        database_url=fake_prod_db_url,
         auth_secret="prod-secret-32-bytes-minimum-value",
         cors_origins=("https://redline-production.vercel.app",),
         upload_storage_backend="persistent-local",
@@ -36,6 +38,7 @@ def test_demo_seed_is_enabled_defaults_to_local_environments_only():
     prod_override = Settings(
         _env_file=None,
         environment="production",
+        database_url=fake_prod_db_url,
         auth_secret="prod-secret-32-bytes-minimum-value",
         cors_origins=("https://redline-production.vercel.app",),
         upload_storage_backend="persistent-local",
