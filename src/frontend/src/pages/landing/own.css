@@ -325,11 +325,33 @@
 #start.ts-gradient .btn--primary { background: var(--gradient-action); color: var(--gradient-action-ink); }
 #start .section-head--split > div > .btn-row { margin-top: var(--s-3); }
 
-/* #film: the launch film, played only when the visitor presses play (data-playback="manual"). */
-#film .film-frame { margin: 0; }
+/* #film: the launch film on its own ground, so the picture runs into the section with no frame.
+   It plays once, muted, when it comes into view (the kit's video-inview part); /landing/film.js owns the
+   play, pause and replay button and the sound toggle. */
+#film { background: #f3f5f7; } /* the film's ground as the browser decodes it */
+#film .film-frame { position: relative; margin: 0; }
 #film video {
-  display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: var(--r-lg);
-  background: var(--p-surface);
-  box-shadow: 0 0 0 1px var(--rl-ring), 0 2px 6px rgb(10 10 10 / .05), 0 30px 60px -30px rgb(10 10 10 / .25);
+  display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: transparent;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent), linear-gradient(180deg, transparent, #000 8%, #000 92%, transparent);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent), linear-gradient(180deg, transparent, #000 8%, #000 92%, transparent);
+  mask-composite: intersect;
 }
+#film .loop-pause[hidden] { display: none; }
+#film .film-sound { right: 56px; }
+/* below 1024px the film's 8% margin is narrower than a button, so the buttons sit under the picture */
+@media (max-width: 1023px) {
+  #film .film-frame { padding-bottom: 44px; }
+  #film .film-play { right: 0; bottom: 0; }
+  #film .film-sound { right: 44px; bottom: 0; }
+}
+#film .film-icon { display: none; }
+#film .film-play[data-state="play"] .film-icon--play,
+#film .film-play[data-state="pause"] .film-icon--pause,
+#film .film-play[data-state="replay"] .film-icon--replay,
+#film .film-sound[aria-pressed="false"] .film-icon--off,
+#film .film-sound[aria-pressed="true"] .film-icon--on { display: block; }
+/* the kit hides loop buttons under reduced motion; here the film does not start by itself, so the
+   button is how it starts */
+@media (prefers-reduced-motion: reduce) { #film .loop-pause:not([hidden]) { display: grid; } }
 [data-part="video-inview"] [hidden] { display: none !important; }

@@ -6,7 +6,7 @@
   footer footer-columns, buttons tonal, action colour accent (ink), mark: the client's logo (the one-line R on the yellow tile),
   grounds one (page), density compact, align left, pictures square
   story: problem-turn: pain #top, old-way #by-eye, turn #marked, outcome #review and #ask, first-step #reads,
-  objection #questions, close #start; #film plays the launch film (client film, manual playback) between #ask and #reads
+  objection #questions, close #start; #film plays the launch film once, muted, when it comes into view (client film) between #ask and #reads
   own sections: #by-eye draft-pair, #marked blackline (signature), #review review-states, #reads draft-anatomy
   moments none · scene none · effect none · demo loop in the hero window only
 -->
@@ -221,16 +221,25 @@
     </div>
   </section>
 
-  <section class="section" id="film" data-family="wide-product-view" data-part="video-inview" data-playback="manual" aria-labelledby="film-h">
+  <section class="section" id="film" data-family="wide-product-view" data-part="video-inview" data-film aria-labelledby="film-h">
     <div class="wrap">
       <div class="section-head">
         <h2 id="film-h">The whole review of clause 7.2, in 36 seconds</h2>
-        <p>Two drafts compared, the cap change sent back, the liability question answered from its sources and the report exported. Sound on.</p>
+        <p>Two drafts compared, the cap change sent back, the liability question answered from its sources and the report exported.</p>
       </div>
       <figure class="film-frame">
-        <video controls playsinline preload="none" poster="/film/redline-poster.jpg" width="1920" height="1080" aria-label="Redline film, 36 seconds: clause 7.2 compared, reviewed, asked about and exported">
+        <video muted playsinline preload="none" disablepictureinpicture poster="/film/redline-poster.jpg" width="1920" height="1080" aria-label="Redline film, 36 seconds: clause 7.2 compared, reviewed, asked about and exported">
           <source src="/film/redline.mp4" type="video/mp4">
         </video>
+        <button class="loop-pause film-sound" type="button" data-film-sound hidden aria-label="Turn sound on" aria-pressed="false">
+          <svg class="film-icon film-icon--off" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6h2.5L8 3v10L4.5 10H2z"/><path d="M10.5 6l4 4m0-4l-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          <svg class="film-icon film-icon--on" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6h2.5L8 3v10L4.5 10H2z"/><path d="M10.5 5.5a3.5 3.5 0 0 1 0 5M12.5 3.5a6.3 6.3 0 0 1 0 9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        </button>
+        <button class="loop-pause film-play" type="button" data-film-play data-state="play" hidden aria-label="Play the film">
+          <svg class="film-icon film-icon--play" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.2v9.6L12.8 8z"/></svg>
+          <svg class="film-icon film-icon--pause" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 3h2.4v10H4.5zM9.1 3h2.4v10H9.1z"/></svg>
+          <svg class="film-icon film-icon--replay" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.4 8a4.6 4.6 0 1 0 1.5-3.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M3.2 2.2v3.4h3.4z"/></svg>
+        </button>
       </figure>
     </div>
   </section>

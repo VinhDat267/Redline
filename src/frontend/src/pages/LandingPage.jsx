@@ -19,7 +19,11 @@ const KIT_STYLES = [
   "/landing/field.css",
 ];
 const KIT_MODULES = ["/assets/system.js", "/assets/motion/motion.js", "/assets/layout/layout.js"];
-const KIT_SCRIPTS = ["/assets/motion/parts/demo-loop/part.js", "/assets/motion/parts/video-inview/part.js"];
+const KIT_SCRIPTS = [
+  "/assets/motion/parts/demo-loop/part.js",
+  "/assets/motion/parts/video-inview/part.js",
+  "/landing/film.js",
+];
 const GROUND_SCRIPT = "/assets/backgrounds/backgrounds.js";
 
 /* The client's own palette and typeface, as start.mjs brand prints them (Geist, ink on white). */
