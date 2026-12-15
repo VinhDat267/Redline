@@ -22,6 +22,7 @@ from app.models import (
 from app.models.mixins import utcnow
 from app.schemas.compare import CompareDocumentRead, CompareVersionRead
 from app.services import ai_batch_jobs as ai_batch_job_service
+from app.services.text_normalization import nfc
 
 
 _PARSED_STATUSES = {"parsed", "parsed_with_warnings"}
@@ -892,7 +893,7 @@ def _compare_text_window(
     ):
         change_items: list[ChangeItem] = []
         for source_block, target_block in zip(source_window, target_window, strict=True):
-            if source_block.normalized_content == target_block.normalized_content:
+            if nfc(source_block.normalized_content) == nfc(target_block.normalized_content):
                 continue
             change_items.append(_build_change_item(compare_run, "modified", source_block, target_block))
         return change_items
@@ -947,12 +948,12 @@ def _build_text_signature(block: DocumentBlock) -> tuple[str, str, str]:
     return (
         block.block_type,
         _section_signature(block.section_title),
-        block.normalized_content,
+        nfc(block.normalized_content),
     )
 
 
 def _section_signature(section_title: str | None) -> str:
-    normalized = " ".join((section_title or "").split())
+    normalized = " ".join(nfc(section_title).split())
     return normalized or _ROOT_SECTION
 
 
@@ -1119,7 +1120,9 @@ def _compare_table_pair(
     for source_row, target_row in paired_rows:
         source_block = source_row.document_block
         target_block = target_row.document_block
-        if source_block.normalized_content == target_block.normalized_content:
+        if _table_row_compare_signature(source_block.normalized_content) == _table_row_compare_signature(
+            target_block.normalized_content
+        ):
             continue
         change_items.append(
             _build_change_item(
@@ -1150,7 +1153,9 @@ def _compare_header_rows(
     for index in range(paired_count):
         source_block = source_rows[index].document_block
         target_block = target_rows[index].document_block
-        if source_block.normalized_content == target_block.normalized_content:
+        if _table_row_compare_signature(source_block.normalized_content) == _table_row_compare_signature(
+            target_block.normalized_content
+        ):
             continue
         change_items.append(
             _build_change_item(
@@ -1470,7 +1475,35 @@ def _build_sort_key(change_item: ChangeItem) -> str:
 
 
 def _normalize_optional_text(value: str | None) -> str:
-    return " ".join((value or "").split()).strip().lower()
+    return " ".join(nfc(value).split()).strip().lower()
+
+
+def _normalize_json_strings_nfc(value: object) -> object:
+    if isinstance(value, str):
+        return nfc(value)
+    if isinstance(value, list):
+        return [_normalize_json_strings_nfc(item) for item in value]
+    if isinstance(value, dict):
+        return {
+            nfc(key) if isinstance(key, str) else key: _normalize_json_strings_nfc(item)
+            for key, item in value.items()
+        }
+    return value
+
+
+def _table_row_compare_signature(content: str | None) -> str:
+    normalized = nfc(content)
+    if not normalized:
+        return ""
+    try:
+        payload = json.loads(normalized)
+    except ValueError:
+        return normalized
+    return json.dumps(
+        _normalize_json_strings_nfc(payload),
+        separators=(",", ":"),
+        ensure_ascii=True,
+    )
 
 
 def _escape_like_pattern(value: str) -> str:
@@ -1512,7 +1545,7 @@ def _non_empty_row_values(rows: list[DocumentTableRow], column_key: str) -> list
 def _cell_compare_value(cell: dict[str, object] | None) -> str:
     if cell is None:
         return ""
-    normalized_value = str(cell.get("normalized_value") or "")
+    normalized_value = nfc(str(cell.get("normalized_value") or ""))
     if normalized_value == "__EMPTY__":
         return ""
     return normalized_value

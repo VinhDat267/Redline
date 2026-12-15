@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useMemo } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ArrowRight, MessageSquare, Save, Sparkles, Flag, FileCode, Database, GitCommit, UserCircle, CheckCircle2, Clock, CircleDashed, RefreshCw, FileDiff, Download } from "lucide-react";
 import { decodeId, encodeId } from "../lib/idCodec";
-import { diffWords } from "diff";
+import { computeWordDiff } from "../lib/textDiff";
 import { Toast } from "../components/Toast";
 
 import { useAuth } from "../auth/AuthContext";
@@ -532,10 +532,7 @@ export function ReviewPanelPage() {
 
   /* ── Word-level diff for full-screen render ──────────────── */
   const diffParts = useMemo(() => {
-    const old = changeItem?.old_content ?? '';
-    const nw = changeItem?.new_content ?? '';
-    if (!old && !nw) return [];
-    return diffWords(old, nw);
+    return computeWordDiff(changeItem?.old_content, changeItem?.new_content);
   }, [changeItem?.id, changeItem?.old_content, changeItem?.new_content]);
 
   const oldTokens = diffParts.filter(p => !p.added);

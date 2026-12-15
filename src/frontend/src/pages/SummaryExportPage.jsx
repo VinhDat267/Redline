@@ -6,7 +6,7 @@ import {
   Sparkles, ChevronRight, GitCompare,
 } from "lucide-react";
 import { decodeId } from "../lib/idCodec";
-import { diffWords } from "diff";
+import { computeWordDiff } from "../lib/textDiff";
 
 import { useAuth } from "../auth/AuthContext";
 import { useOptionalActiveProject } from "../context/ActiveProjectContext";
@@ -154,10 +154,7 @@ export function SummaryExportPage() {
 
   /* word-level diff for focus panel */
   const diffParts = useMemo(() => {
-    const old = highlightedItem?.old_content ?? "";
-    const nw = highlightedItem?.new_content ?? "";
-    if (!old && !nw) return [];
-    return diffWords(old, nw);
+    return computeWordDiff(highlightedItem?.old_content, highlightedItem?.new_content);
   }, [highlightedItem?.id, highlightedItem?.old_content, highlightedItem?.new_content]);
 
   return (

@@ -101,4 +101,32 @@ describe("InlineDiff", () => {
     expect(container.querySelectorAll(".diff-token-added").length).toBe(0);
     expect(container.querySelectorAll(".diff-token-removed").length).toBe(0);
   });
+
+  test("shows no diff tokens when comparing NFC and NFD forms of the same Vietnamese sentence", () => {
+    const sentenceNfc = "Điều khoản phạt chậm thanh toán mười ngày.";
+    const sentenceNfd = sentenceNfc.normalize("NFD");
+    const { container } = render(
+      <InlineDiff oldText={sentenceNfc} newText={sentenceNfd} />
+    );
+    expect(container.querySelectorAll(".diff-token-added").length).toBe(0);
+    expect(container.querySelectorAll(".diff-token-removed").length).toBe(0);
+  });
+
+  test("reports whole Vietnamese word changes cleanly", () => {
+    const { container } = render(
+      <InlineDiff
+        oldText="Thời hạn thanh toán là mười ngày."
+        newText="Thời hạn thanh toán là ba mươi ngày."
+        defaultMode={VIEW_MODES.UNIFIED}
+      />
+    );
+    const removed = Array.from(container.querySelectorAll(".diff-token-removed")).map(
+      (node) => node.textContent
+    );
+    const added = Array.from(container.querySelectorAll(".diff-token-added")).map(
+      (node) => node.textContent
+    );
+    expect(removed).toEqual(["mười"]);
+    expect(added).toEqual(["ba mươi"]);
+  });
 });

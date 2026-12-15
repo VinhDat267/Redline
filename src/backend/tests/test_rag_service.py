@@ -1017,3 +1017,62 @@ def test_document_parser_omits_embedding_vector_json_on_postgres(
     assert all(block.embedding_provider == "local-hash" for block in blocks)
     assert all(block.embedding_vector is not None for block in blocks)
     assert all(block.embedding_vector_json is None for block in blocks)
+
+
+def _legacy_embed_text(text: str) -> list[float]:
+    import hashlib
+    import math
+    import re
+    from collections import Counter
+
+    legacy_re = re.compile(r"[A-Za-z0-9$]+")
+    tokens = [token.lower() for token in legacy_re.findall(text)]
+    if not tokens:
+        return [0.0] * EMBEDDING_DIMENSIONS
+
+    counts = Counter(tokens)
+    vector = [0.0] * EMBEDDING_DIMENSIONS
+    for token, count in counts.items():
+        digest = hashlib.sha1(token.encode("utf-8")).digest()
+        index = int.from_bytes(digest[:2], byteorder="big") % EMBEDDING_DIMENSIONS
+        sign = 1.0 if digest[2] % 2 == 0 else -1.0
+        vector[index] += sign * float(count)
+
+    magnitude = math.sqrt(sum(value * value for value in vector))
+    if magnitude == 0:
+        return [0.0] * EMBEDDING_DIMENSIONS
+    return [round(value / magnitude, 6) for value in vector]
+
+
+@pytest.mark.parametrize(
+    "sample",
+    [
+        "The liability cap is limited to $500,000.",
+        "Payment of $5,000 is due within 30 days under foo_bar_clause.",
+        "Section 2.1: Confidential Information and IP Ownership (2026).",
+        "$$$ 100% SLA",
+        "",
+    ],
+)
+def test_embed_text_english_parity_with_legacy_algorithm(sample: str):
+    assert rag_service.embed_text(sample) == _legacy_embed_text(sample)
+
+
+def test_embed_text_vietnamese_vectors_are_meaningful_and_accent_insensitive():
+    import unicodedata
+
+    accented = "Điều 5: Phạt chậm thanh toán 5% giá trị hợp đồng"
+    unaccented = "Dieu 5: Phat cham thanh toan 5% gia tri hop dong"
+    nfd_accented = unicodedata.normalize("NFD", accented)
+
+    accented_vec = rag_service.embed_text(accented)
+    unaccented_vec = rag_service.embed_text(unaccented)
+    nfd_vec = rag_service.embed_text(nfd_accented)
+    unrelated_vec = rag_service.embed_text("Bảo mật thông tin khách hàng")
+
+    assert any(value != 0.0 for value in accented_vec)
+    assert accented_vec == unaccented_vec
+    assert accented_vec == nfd_vec
+    assert rag_service.cosine_similarity(accented_vec, unaccented_vec) == pytest.approx(1.0)
+    assert rag_service.cosine_similarity(accented_vec, unrelated_vec) < 0.5
+

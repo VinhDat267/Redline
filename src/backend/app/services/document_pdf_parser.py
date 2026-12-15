@@ -24,12 +24,20 @@ from app.services.document_parser import (
     normalize_content,
 )
 from app.services.review_export import sanitize_xml_text
+from app.services.text_normalization import nfc
 
 
 _TOKEN_RE = re.compile(r"\w+", re.UNICODE)
 _NUMBERED_HEADING_RE = re.compile(r"^(?P<number>\d+(?:\.\d+){0,5})\.?\s+\S")
 _LIST_ITEM_RE = re.compile(r"^(?:\([A-Za-z0-9]+\)|[A-Za-z0-9]+[.)]|[-*+])\s+\S")
-_LEGAL_HEADING_RE = re.compile(r"^(?:article|section|clause)\s+\d+", re.IGNORECASE)
+_LEGAL_HEADING_RE = re.compile(
+    r"^(?:"
+    r"(?:article|section|clause)\s+\d+"
+    r"|(?:điều|khoản|mục|chương)\s+(?:\d+(?:\.\d+){0,5}|[ivxlcdm]+)\b[.:)]?(?:\s+\S|$)"
+    r"|phụ\s+lục\s+(?:\d+(?:\.\d+){0,5}|[ivxlcdm]+|[a-z])\b[.:)]?(?:\s+\S|$)"
+    r")",
+    re.IGNORECASE,
+)
 _MATERIAL_TABLE_KEYWORDS = {
     "amount",
     "credit",
@@ -61,7 +69,7 @@ _LIGATURES_MAP = {
 def _clean_pdf_text(text: str) -> str:
     if not text:
         return text
-    text = sanitize_xml_text(text)
+    text = nfc(sanitize_xml_text(text))
     for lig, rep in _LIGATURES_MAP.items():
         text = text.replace(lig, rep)
     # Ghép từ gạch nối xuống dòng (ví dụ: "represen-\ntative" -> "representative")

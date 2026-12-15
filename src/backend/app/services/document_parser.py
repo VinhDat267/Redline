@@ -1,10 +1,10 @@
 import hashlib
 import json
+import posixpath
 import re
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from pathlib import PurePosixPath
 from typing import Iterator
 
 from docx import Document as DocxDocument
@@ -44,6 +44,7 @@ from app.services.document_parser_quality import (
 _DEFAULT_VALIDATE_DOCX_ARCHIVE = _validate_docx_archive
 _DEFAULT_ANALYZE_DOCX_PARSER_QUALITY = analyze_docx_parser_quality
 from app.services.review_export import sanitize_xml_text
+from app.services.text_normalization import fold, nfc
 from app.services.upload_storage import open_stored_upload_as_path, resolve_stored_upload_path
 
 
@@ -56,7 +57,11 @@ _NUMBERED_HEADING_RE = re.compile(r"^(?P<number>\d+(?:\.\d+){0,5})\.?\s+\S")
 _NUMBERED_LIST_RE = re.compile(r"^(?:\d+[.)]|[A-Za-z][.)])\s+\S")
 _PARENTHETICAL_LIST_RE = re.compile(r"^\((?:\d+|[A-Za-z]|[ivxlcdm]+)\)\s+\S", re.IGNORECASE)
 _LEGAL_ARTICLE_HEADING_RE = re.compile(
-    r"^(?:article|section|clause)\s+(?:\d+(?:\.\d+){0,5}|[ivxlcdm]+)\b\s+\S",
+    r"^(?:"
+    r"(?:article|section|clause)\s+(?:\d+(?:\.\d+){0,5}|[ivxlcdm]+)\b\s+\S"
+    r"|(?:điều|khoản|mục|chương)\s+(?:\d+(?:\.\d+){0,5}|[ivxlcdm]+)\b[.:)]?\s+\S"
+    r"|phụ\s+lục\s+(?:\d+(?:\.\d+){0,5}|[ivxlcdm]+|[a-z])\b[.:)]?\s+\S"
+    r")",
     re.IGNORECASE,
 )
 _CODE_LIKE_ROW_RE = re.compile(r"^(?:[A-Z]{2,}[-_ ]?\d+|\d)")
@@ -622,7 +627,7 @@ def _build_document_draft_with_snapshot(
 def normalize_content(raw_content: str) -> str:
     if not raw_content:
         return ""
-    content = sanitize_xml_text(raw_content)
+    content = nfc(sanitize_xml_text(raw_content))
     for lig, rep in {
         "ﬁ": "fi",
         "ﬂ": "fl",
@@ -671,12 +676,14 @@ def build_block_key(order_index: int, block_type: str, normalized_content: str) 
 
 
 def _collect_canonical_texts(parsed_document: ParsedDocumentDraft) -> list[str]:
-    return [
-        block.normalized_content or block.raw_content
-        for surface in parsed_document.surfaces
-        for block in surface.blocks
-        if block.normalized_content or block.raw_content
-    ]
+    canonical_texts: list[str] = []
+    for surface in parsed_document.surfaces:
+        for block in surface.blocks:
+            if block.block_type == "table_row" and block.raw_content:
+                canonical_texts.append(normalize_content(block.raw_content))
+            elif block.normalized_content or block.raw_content:
+                canonical_texts.append(block.normalized_content or block.raw_content)
+    return canonical_texts
 
 
 def _deduplicate_warnings(warnings: list[str]) -> list[str]:
@@ -1017,7 +1024,7 @@ def _build_column_key(
     *,
     seen_column_keys: set[str] | None = None,
 ) -> str:
-    normalized_header = normalize_content(header_text).lower()
+    normalized_header = fold(normalize_content(header_text))
     slug = _NON_ALNUM_RE.sub("_", normalized_header).strip("_")
     candidate = (slug or f"col_{column_index + 1}")[:_COLUMN_KEY_MAX_LENGTH]
     if seen_column_keys is None:
@@ -1290,6 +1297,12 @@ def _iter_note_containers(
             yield surface_type, note_id, _OOXMLStoryContainer(note_element, document.part)
 
 
+def _resolve_ooxml_relationship_target(target: str, *, base_dir: str = "word") -> str:
+    if target.startswith("/"):
+        return posixpath.normpath(target).lstrip("/")
+    return posixpath.normpath(posixpath.join(base_dir, target)).lstrip("/")
+
+
 def _read_related_story_part_xml_from_snapshot(
     snapshot: DocxArchiveSnapshot,
     relationship_type: str,
@@ -1305,7 +1318,7 @@ def _read_related_story_part_xml_from_snapshot(
     if not target:
         return None
 
-    part_path = str(PurePosixPath("word") / PurePosixPath(target[0]))
+    part_path = _resolve_ooxml_relationship_target(target[0])
     part_xml = snapshot.xml_bytes_by_part.get(part_path)
     if part_xml is None:
         raise DocumentParseError(f"Missing related parser part: {part_path}")
@@ -1593,6 +1606,7 @@ def _extract_heading_level_from_numbered_heading(normalized_content: str) -> int
 
 
 def _extract_heading_level_from_legal_heading(normalized_content: str) -> int | None:
+    normalized_content = nfc(normalized_content)
     if len(normalized_content) > 160:
         return None
     if _LEGAL_ARTICLE_HEADING_RE.match(normalized_content) is None:

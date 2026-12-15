@@ -8,6 +8,7 @@ from zipfile import BadZipFile, LargeZipFile, ZipFile
 from lxml import etree
 
 from app.core.config import settings
+from app.services.text_normalization import nfc
 
 
 _TOKEN_RE = re.compile(r"\w+", re.UNICODE)
@@ -710,7 +711,7 @@ def _collect_text(element) -> str:
 
 
 def _normalize_text(text: str) -> str:
-    return _WHITESPACE_RE.sub(" ", text).strip()
+    return _WHITESPACE_RE.sub(" ", nfc(text)).strip()
 
 
 def _tokens(text: str) -> list[str]:

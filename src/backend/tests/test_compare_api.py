@@ -875,3 +875,129 @@ def test_compare_change_items_search_escapes_like_wildcards(client, auth_headers
     assert backslash_resp.status_code == 200
     assert [item["section_title"] for item in backslash_resp.json()["data"]["items"]] == ["5. Path"]
 
+
+def test_compare_treats_nfd_and_nfc_same_vietnamese_text_as_unchanged_but_reports_accent_change(
+    client,
+    auth_headers,
+    session_factory,
+):
+    import unicodedata
+    from app.models import DocumentBlock, DocumentTable, DocumentTableColumn, DocumentTableRow, DocumentVersion
+
+    document_id = _create_project_and_document(
+        client,
+        auth_headers,
+        project_name="Vietnamese Compare NFC Project",
+        document_title="Hợp đồng mua bán",
+    )
+
+    source_payload = _build_compare_docx(
+        body_paragraphs=[
+            ("Điều 1. Thanh toán", "Heading 1"),
+            ("Phạt chậm thanh toán được áp dụng sau 10 ngày.", None),
+            ("Bên bán chịu trách nhiệm giao hàng đúng hạn.", None),
+        ],
+        body_tables=[
+            [
+                ["Mã", "Nội dung", "Số tiền"],
+                ["M01", "Thanh toán đợt một", "10.000.000"],
+            ]
+        ],
+    )
+    target_payload = _build_compare_docx(
+        body_paragraphs=[
+            ("Điều 1. Thanh toán", "Heading 1"),
+            ("Phạt chậm thanh toán được áp dụng sau 10 ngày.", None),
+            ("Bên bàn chịu trách nhiệm giao hàng đúng hạn.", None),
+        ],
+        body_tables=[
+            [
+                ["Mã", "Nội dung", "Số tiền"],
+                ["M01", "Thanh toán đợt một", "10.000.000"],
+            ]
+        ],
+    )
+
+    v1_id = _upload_version(
+        client,
+        auth_headers,
+        document_id=document_id,
+        version_label="v1.0",
+        file_name="vn-v1.docx",
+        payload=source_payload,
+    )
+    v2_id = _upload_version(
+        client,
+        auth_headers,
+        document_id=document_id,
+        version_label="v2.0",
+        file_name="vn-v2.docx",
+        payload=target_payload,
+    )
+    _parse_version(client, auth_headers, v1_id)
+    _parse_version(client, auth_headers, v2_id)
+
+    # Simulate a legacy pre-NFC draft in v1 by storing NFD text in v1 blocks, columns, and rows
+    with session_factory() as session:
+        v1 = session.get(DocumentVersion, v1_id)
+        assert v1 is not None and v1.active_parse_run_id is not None
+        v1_blocks = list(
+            session.scalars(
+                select(DocumentBlock).where(DocumentBlock.parse_run_id == v1.active_parse_run_id)
+            )
+        )
+        for block in v1_blocks:
+            if block.section_title:
+                block.section_title = unicodedata.normalize("NFD", block.section_title)
+            if block.block_type == "table_row":
+                cells = json.loads(block.normalized_content)
+                for cell in cells:
+                    for key in ("normalized_header_text", "normalized_value"):
+                        if isinstance(cell.get(key), str):
+                            cell[key] = unicodedata.normalize("NFD", cell[key])
+                block.normalized_content = json.dumps(cells, separators=(",", ":"), ensure_ascii=True)
+            else:
+                block.normalized_content = unicodedata.normalize("NFD", block.normalized_content)
+
+        v1_tables = list(
+            session.scalars(
+                select(DocumentTable).where(DocumentTable.parse_run_id == v1.active_parse_run_id)
+            )
+        )
+        for table in v1_tables:
+            if table.section_title:
+                table.section_title = unicodedata.normalize("NFD", table.section_title)
+            for col in session.scalars(select(DocumentTableColumn).where(DocumentTableColumn.table_id == table.id)):
+                col.normalized_header_text = unicodedata.normalize("NFD", col.normalized_header_text)
+            for row in session.scalars(select(DocumentTableRow).where(DocumentTableRow.table_id == table.id)):
+                payload = json.loads(row.structured_row_json)
+                for cell in payload.get("cells", []):
+                    for key in ("normalized_header_text", "normalized_value"):
+                        if isinstance(cell.get(key), str):
+                            cell[key] = unicodedata.normalize("NFD", cell[key])
+                row.structured_row_json = json.dumps(payload, separators=(",", ":"), ensure_ascii=True)
+        session.commit()
+
+    compare_resp = client.post(
+        f"/api/v1/documents/{document_id}/compare-runs",
+        json={"source_version_id": v1_id, "target_version_id": v2_id},
+        headers=auth_headers,
+    )
+    assert compare_resp.status_code == 201
+    compare_run_id = compare_resp.json()["data"]["id"]
+
+    items_resp = client.get(
+        f"/api/v1/compare-runs/{compare_run_id}/change-items",
+        headers=auth_headers,
+    )
+    assert items_resp.status_code == 200
+    items = items_resp.json()["data"]
+
+    # Only the genuine diacritic change ("bán" -> "bàn") should be reported; NFD vs NFC identical
+    # heading, paragraph, and table rows must not produce spurious change items.
+    assert len(items) == 1
+    assert items[0]["change_type"] == "modified"
+    assert "bán" in items[0]["old_content"]
+    assert "bàn" in items[0]["new_content"]
+
+
