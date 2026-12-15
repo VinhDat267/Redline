@@ -330,33 +330,39 @@ def test_database_url_assignment_keeps_working(monkeypatch):
 def test_database_url_dotenv_precedence_and_env_override(monkeypatch, tmp_path: Path):
     _clear_database_url_env(monkeypatch)
     env_file = tmp_path / ".env"
+    env_file.write_text(
+        "REDLINE_DATABASE_URL=postgresql://fake_user:fake-pass@dotenv-redline.example.test:5432/app\n",
+        encoding="utf-8",
+    )
 
+    from_dotenv = Settings(_env_file=env_file)
+    assert from_dotenv.database_url == "postgresql+psycopg://fake_user:fake-pass@dotenv-redline.example.test:5432/app"
+
+    monkeypatch.setenv(
+        "REDLINE_DATABASE_URL",
+        "postgres://fake_user:fake-pass@proc-redline.example.test:5432/app",
+    )
+    env_over_dotenv = Settings(_env_file=env_file)
+    assert env_over_dotenv.database_url == "postgresql+psycopg://fake_user:fake-pass@proc-redline.example.test:5432/app"
+
+
+def test_database_url_in_dotenv_is_ignored(monkeypatch, tmp_path: Path):
+    _clear_database_url_env(monkeypatch)
+    env_file = tmp_path / ".env"
     env_file.write_text(
         "DATABASE_URL=postgres://fake_user:fake-pass@dotenv-heroku.example.test:5432/app?sslmode=require\n",
         encoding="utf-8",
     )
-    only_fallback = Settings(_env_file=env_file)
-    assert only_fallback.database_url == (
-        "postgresql+psycopg://fake_user:fake-pass@dotenv-heroku.example.test:5432/app?sslmode=require"
-    )
 
-    env_file.write_text(
-        "REDLINE_DATABASE_URL=postgresql://fake_user:fake-pass@dotenv-redline.example.test:5432/app\n"
-        "DATABASE_URL=postgres://fake_user:fake-pass@dotenv-heroku.example.test:5432/app\n",
-        encoding="utf-8",
-    )
-    both_dotenv = Settings(_env_file=env_file)
-    assert both_dotenv.database_url == "postgresql+psycopg://fake_user:fake-pass@dotenv-redline.example.test:5432/app"
+    settings = Settings(_env_file=env_file)
 
-    monkeypatch.setenv("DATABASE_URL", "postgres://fake_user:fake-pass@proc-heroku.example.test:5432/app")
-    env_over_dotenv = Settings(_env_file=env_file)
-    assert env_over_dotenv.database_url == "postgresql+psycopg://fake_user:fake-pass@proc-heroku.example.test:5432/app"
+    assert settings.database_url == DEFAULT_DATABASE_URL
 
 
 @pytest.mark.parametrize("raw_scheme", ["postgres://", "postgresql://"])
-@pytest.mark.parametrize("source", ["REDLINE_DATABASE_URL", "DATABASE_URL", "kwarg", "dotenv"])
+@pytest.mark.parametrize("source", ["REDLINE_DATABASE_URL", "DATABASE_URL", "kwarg"])
 def test_database_url_normalizes_postgres_schemes_from_every_source(
-    monkeypatch, tmp_path: Path, raw_scheme: str, source: str
+    monkeypatch, raw_scheme: str, source: str
 ):
     _clear_database_url_env(monkeypatch)
     suffix = "fake_user:p%40ss%25word@db.example.test:5432/redline?sslmode=require"
@@ -366,12 +372,8 @@ def test_database_url_normalizes_postgres_schemes_from_every_source(
     if source in {"REDLINE_DATABASE_URL", "DATABASE_URL"}:
         monkeypatch.setenv(source, raw_url)
         settings = Settings(_env_file=None)
-    elif source == "kwarg":
-        settings = Settings(_env_file=None, database_url=raw_url)
     else:
-        env_file = tmp_path / ".env"
-        env_file.write_text(f'DATABASE_URL="{raw_scheme}{suffix}  "\n', encoding="utf-8")
-        settings = Settings(_env_file=env_file)
+        settings = Settings(_env_file=None, database_url=raw_url)
 
     assert settings.database_url == expected_url
     parsed = make_url(settings.database_url)
@@ -424,22 +426,16 @@ def test_blank_database_url_raises_and_does_not_fall_back(monkeypatch, blank_val
     assert "REDLINE_DATABASE_URL" not in str(exc_info.value)
 
 
-def test_blank_database_url_in_dotenv_raises_and_names_variable(monkeypatch, tmp_path: Path):
+def test_blank_redline_database_url_in_dotenv_raises_and_does_not_fall_back(monkeypatch, tmp_path: Path):
     _clear_database_url_env(monkeypatch)
     env_file = tmp_path / ".env"
+    env_file.write_text('REDLINE_DATABASE_URL="   "\n', encoding="utf-8")
+    monkeypatch.setenv("DATABASE_URL", "postgres://fake_user:fake-secret-888@db.example.test:5432/redline")
 
-    env_file.write_text("DATABASE_URL=\n", encoding="utf-8")
-    with pytest.raises(ValidationError, match="DATABASE_URL") as exc_info:
-        Settings(_env_file=env_file)
-    assert "REDLINE_DATABASE_URL" not in str(exc_info.value)
-
-    env_file.write_text(
-        'REDLINE_DATABASE_URL="   "\n'
-        "DATABASE_URL=postgres://fake_user:fake-secret-888@db.example.test:5432/redline\n",
-        encoding="utf-8",
-    )
     with pytest.raises(ValidationError, match="REDLINE_DATABASE_URL") as exc_info:
         Settings(_env_file=env_file)
+
+    assert isinstance(exc_info.value, ValueError)
     assert "fake-secret-888" not in str(exc_info.value)
 
 
