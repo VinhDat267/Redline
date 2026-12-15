@@ -22,4 +22,5 @@ class ActivityLog(TimestampMixin, Base):
     __table_args__ = (
         Index("ix_activity_logs_project_id", "project_id"),
         Index("ix_activity_logs_created_at", "created_at"),
+        Index("ix_activity_logs_project_created", "project_id", "created_at"),
     )

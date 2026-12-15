@@ -670,3 +670,90 @@ def test_sqlite_set_null_and_creator_fk_restrictions(session_factory):
             session.execute(text("DELETE FROM users WHERE id = :uid"), {"uid": ids2["user_id"]})
             session.commit()
         session.rollback()
+
+
+def test_all_model_datetime_columns_are_timezone_aware(session_factory):
+    from datetime import UTC
+    from sqlalchemy import DateTime
+    from sqlalchemy.types import TypeDecorator
+    from app.models import Base
+
+    pg_dialect = postgresql.dialect()
+    naive_columns: list[str] = []
+    checked_count = 0
+
+    for table in sorted(Base.metadata.tables.values(), key=lambda t: t.name):
+        for column in table.columns:
+            pg_type = (
+                column.type.load_dialect_impl(pg_dialect)
+                if isinstance(column.type, TypeDecorator)
+                else column.type.dialect_impl(pg_dialect)
+            )
+            if isinstance(pg_type, DateTime):
+                checked_count += 1
+                if not pg_type.timezone:
+                    naive_columns.append(f"{table.name}.{column.name}")
+
+    assert checked_count >= 52
+    assert naive_columns == []
+
+    # Round-trip a model through the test session to verify aware UTC datetimes on read.
+    with session_factory() as session:
+        project = Project(name="TZ Aware Check")
+        session.add(project)
+        session.commit()
+        session.refresh(project)
+        assert project.created_at.tzinfo == UTC
+        assert project.updated_at.tzinfo == UTC
+
+
+def test_composite_indexes_exist_for_project_and_status_filters(session_factory):
+    expected_indexes = {
+        "documents": {
+            "ix_documents_project_id_document_type",
+            "ix_documents_project_id_updated_at",
+        },
+        "document_versions": {
+            "ix_document_versions_document_id_parse_status",
+        },
+        "compare_runs": {
+            "ix_compare_runs_source_target",
+            "ix_compare_runs_target_status",
+        },
+        "change_items": {
+            "ix_change_items_compare_run_review_status",
+            "ix_change_items_compare_run_change_type",
+            "ix_change_items_compare_run_assignee",
+        },
+        "ai_batch_jobs": {
+            "ix_ai_batch_jobs_compare_run_status",
+        },
+        "ai_requirement_candidates": {
+            "ix_ai_req_candidates_version_status",
+        },
+        "project_invitations": {
+            "ix_project_invitations_project_status",
+            "ix_project_invitations_email_status",
+        },
+        "user_notifications": {
+            "ix_user_notifications_user_read_created",
+            "ix_user_notifications_project_id",
+        },
+        "activity_logs": {
+            "ix_activity_logs_project_created",
+        },
+        "requirements": {
+            "ix_requirements_document_status",
+        },
+        "test_cases": {
+            "ix_test_cases_project_status",
+        },
+    }
+
+    with session_factory() as session:
+        inspector = inspect(session.bind)
+        for table_name, required_names in expected_indexes.items():
+            actual_names = {idx["name"] for idx in inspector.get_indexes(table_name)}
+            missing = required_names - actual_names
+            assert not missing, f"Missing composite indexes on {table_name}: {missing}"
+

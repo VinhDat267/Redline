@@ -1,11 +1,12 @@
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, UniqueConstraint
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.config import settings
 from app.models.base import Base
 from app.models.mixins import TimestampMixin, utcnow
+from app.models.types import UTCDateTime
 
 
 def _default_invitation_expires_at() -> datetime:
@@ -20,6 +21,8 @@ class ProjectInvitation(TimestampMixin, Base):
             "role IN ('owner', 'admin', 'editor', 'reviewer', 'viewer')",
             name="ck_project_invitations_role",
         ),
+        Index("ix_project_invitations_project_status", "project_id", "status"),
+        Index("ix_project_invitations_email_status", "email", "status"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -33,9 +36,9 @@ class ProjectInvitation(TimestampMixin, Base):
         nullable=True,
         index=True,
     )
-    accepted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    accepted_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     expires_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
+        UTCDateTime(),
         default=_default_invitation_expires_at,
         nullable=False,
     )

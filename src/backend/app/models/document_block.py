@@ -1,12 +1,12 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy import ForeignKey, Index, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.vector_config import EMBEDDING_DIMENSIONS
 from app.models.base import Base
 from app.models.mixins import utcnow
-from app.models.types import EmbeddingVectorType
+from app.models.types import EmbeddingVectorType, UTCDateTime
 
 
 class DocumentBlock(Base):
@@ -51,7 +51,7 @@ class DocumentBlock(Base):
         nullable=True,
     )
     embedding_vector_json: Mapped[str | None] = mapped_column(Text, nullable=True)
-    embedding_generated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=utcnow)
+    embedding_generated_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True, default=utcnow)
 
     document_version = relationship("DocumentVersion", back_populates="blocks")
     parse_run = relationship("DocumentParseRun", back_populates="blocks")

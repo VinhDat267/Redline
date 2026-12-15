@@ -32,20 +32,20 @@ def expire_stale_active_attempts(
 ) -> int:
     if session.new or session.dirty:
         session.flush()
-    now_naive = _as_utc_naive(utcnow())
-    cutoff_naive = now_naive - timedelta(seconds=max(0, ttl_seconds))
+    now = utcnow()
+    cutoff = now - timedelta(seconds=max(0, ttl_seconds))
     result = session.execute(
         update(ChatAttempt)
         .where(
             ChatAttempt.session_id == chat_session_id,
             ChatAttempt.status.in_(ACTIVE_ATTEMPT_STATUSES),
-            ChatAttempt.updated_at <= cutoff_naive,
+            ChatAttempt.updated_at <= cutoff,
         )
         .values(
             status="error",
             error_code="attempt_expired",
             error_detail="Chat attempt expired before completion.",
-            updated_at=now_naive,
+            updated_at=now,
         )
         .execution_options(synchronize_session=False)
     )
@@ -174,7 +174,7 @@ def ensure_attempt_can_stream(attempt: ChatAttempt) -> None:
 
 
 def claim_attempt_for_streaming(session: Session, *, attempt_id: int) -> ChatAttempt:
-    now_naive = _as_utc_naive(utcnow())
+    now = utcnow()
     result = session.execute(
         update(ChatAttempt)
         .where(
@@ -183,7 +183,7 @@ def claim_attempt_for_streaming(session: Session, *, attempt_id: int) -> ChatAtt
         )
         .values(
             status="grounding",
-            updated_at=now_naive,
+            updated_at=now,
         )
         .execution_options(synchronize_session=False)
     )

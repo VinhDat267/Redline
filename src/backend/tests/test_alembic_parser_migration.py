@@ -637,3 +637,77 @@ def test_project_invitation_expires_at_migration_backfills_and_enforces_not_null
         assert "ALTER TABLE project_invitations ALTER COLUMN expires_at SET NOT NULL" in upgrade_sql
     finally:
         settings.database_url = original_database_url
+
+
+def test_composite_indexes_and_tz_aware_datetimes_migration_sqlite_and_offline_postgres(tmp_path: Path):
+    database_file = tmp_path / "alembic-composite-tz.db"
+    database_url = f"sqlite:///{database_file.as_posix()}"
+    alembic_config = Config(str(BACKEND_ROOT / "alembic.ini"))
+    original_database_url = settings.database_url
+
+    try:
+        settings.database_url = database_url
+        command.upgrade(alembic_config, "n8o9p0q1r2s3")
+
+        engine = create_engine(database_url, connect_args={"check_same_thread": False})
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO projects (id, name, created_at, updated_at) "
+                    "VALUES (1, 'Composite Index Project', '2026-01-01 00:00:00', '2026-01-01 00:00:00')"
+                )
+            )
+
+        command.upgrade(alembic_config, "o9p0q1r2s3t4")
+
+        inspector = inspect(engine)
+        assert "ix_documents_project_id_document_type" in {
+            idx["name"] for idx in inspector.get_indexes("documents")
+        }
+        assert "ix_change_items_compare_run_review_status" in {
+            idx["name"] for idx in inspector.get_indexes("change_items")
+        }
+        assert "ix_user_notifications_user_read_created" in {
+            idx["name"] for idx in inspector.get_indexes("user_notifications")
+        }
+        assert "ix_activity_logs_project_created" in {
+            idx["name"] for idx in inspector.get_indexes("activity_logs")
+        }
+        assert "ix_test_cases_project_status" in {
+            idx["name"] for idx in inspector.get_indexes("test_cases")
+        }
+
+        command.downgrade(alembic_config, "n8o9p0q1r2s3")
+        inspector = inspect(engine)
+        assert "ix_documents_project_id_document_type" not in {
+            idx["name"] for idx in inspector.get_indexes("documents")
+        }
+        assert "ix_change_items_compare_run_review_status" not in {
+            idx["name"] for idx in inspector.get_indexes("change_items")
+        }
+
+        command.upgrade(alembic_config, "head")
+        engine.dispose()
+
+        pg_up_sql = StringIO()
+        pg_up_cfg = Config(str(BACKEND_ROOT / "alembic.ini"))
+        pg_up_cfg.output_buffer = pg_up_sql
+        settings.database_url = "postgresql+psycopg://redline:secret@127.0.0.1:5432/redline"
+        command.upgrade(pg_up_cfg, "n8o9p0q1r2s3:o9p0q1r2s3t4", sql=True)
+        up_sql = pg_up_sql.getvalue()
+        assert "TIMESTAMP WITH TIME ZONE" in up_sql
+        assert "AT TIME ZONE 'UTC'" in up_sql
+        assert "ix_documents_project_id_document_type" in up_sql
+        assert "ix_change_items_compare_run_review_status" in up_sql
+        assert "ix_user_notifications_user_read_created" in up_sql
+
+        pg_down_sql = StringIO()
+        pg_down_cfg = Config(str(BACKEND_ROOT / "alembic.ini"))
+        pg_down_cfg.output_buffer = pg_down_sql
+        command.downgrade(pg_down_cfg, "o9p0q1r2s3t4:n8o9p0q1r2s3", sql=True)
+        down_sql = pg_down_sql.getvalue()
+        assert "TIMESTAMP WITHOUT TIME ZONE" in down_sql
+        assert "DROP INDEX" in down_sql
+    finally:
+        settings.database_url = original_database_url
+

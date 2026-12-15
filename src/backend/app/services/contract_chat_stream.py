@@ -75,7 +75,7 @@ def _mark_attempt_cancelled_by_id(session_factory: sessionmaker, attempt_id: int
 def _cleanup_incomplete_attempt(session_factory: sessionmaker, attempt_id: int) -> None:
     try:
         with session_factory() as cleanup_db:
-            now_naive = contract_chat_attempts._as_utc_naive(utcnow())
+            now = utcnow()
             cleanup_db.execute(
                 update(ChatAttempt)
                 .where(
@@ -84,7 +84,7 @@ def _cleanup_incomplete_attempt(session_factory: sessionmaker, attempt_id: int) 
                 )
                 .values(
                     status="cancelled",
-                    updated_at=now_naive,
+                    updated_at=now,
                 )
                 .execution_options(synchronize_session=False)
             )

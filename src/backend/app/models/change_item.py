@@ -1,4 +1,4 @@
-from sqlalchemy import CheckConstraint, ForeignKey, String, Text
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
@@ -12,6 +12,9 @@ class ChangeItem(TimestampMixin, Base):
             "review_status IN ('open','in_review','resolved')",
             name="ck_change_items_review_status",
         ),
+        Index("ix_change_items_compare_run_review_status", "compare_run_id", "review_status"),
+        Index("ix_change_items_compare_run_change_type", "compare_run_id", "change_type"),
+        Index("ix_change_items_compare_run_assignee", "compare_run_id", "assignee_user_id"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)

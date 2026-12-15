@@ -1,4 +1,4 @@
-from sqlalchemy import ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import ForeignKey, Index, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
@@ -7,7 +7,10 @@ from app.models.mixins import TimestampMixin
 
 class TestCase(TimestampMixin, Base):
     __tablename__ = "test_cases"
-    __table_args__ = (UniqueConstraint("project_id", "test_case_code", name="uq_test_case_code"),)
+    __table_args__ = (
+        UniqueConstraint("project_id", "test_case_code", name="uq_test_case_code"),
+        Index("ix_test_cases_project_status", "project_id", "status"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
