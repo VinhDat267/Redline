@@ -69,6 +69,7 @@ const FRIENDLY_ERRORS = {
   "Invitation has expired": "This invitation has expired. Ask a project admin to send a new invite link.",
   "Mapping not found": "This mapping could not be found. It may have already been removed.",
   "AI batch job not found": "The requested AI job could not be found.",
+  "AI job not found": "The requested AI job could not be found.",
   "Assignee user not found": "The specified assignee could not be found.",
   "Comment author not found": "The comment author could not be found.",
   "Superseded attempt not found": "The referenced message could not be found.",
@@ -195,12 +196,13 @@ export function buildQueryString(params = {}) {
   return encoded ? `?${encoded}` : "";
 }
 
-async function apiRequestRaw(path, { method = "GET", token = null, body, headers = {} } = {}) {
+async function apiRequestWithStatus(path, { method = "GET", token = null, body, headers = {}, signal } = {}) {
   const requestHeaders = buildHeaders(token, headers, method);
   const requestInit = {
     method,
     headers: requestHeaders,
-    credentials: "include"
+    credentials: "include",
+    ...(signal ? { signal } : {})
   };
 
   if (body !== undefined) {
@@ -212,6 +214,9 @@ async function apiRequestRaw(path, { method = "GET", token = null, body, headers
   try {
     response = await fetch(`${API_BASE_URL}${path}`, requestInit);
   } catch (err) {
+    if (err?.name === "AbortError") {
+      throw err;
+    }
     throw new ApiError("Unable to connect to the server. Please check your network connection and try again.", 0, err);
   }
   const payload = response.status === 204 ? null : await response.json().catch(() => ({}));
@@ -221,6 +226,11 @@ async function apiRequestRaw(path, { method = "GET", token = null, body, headers
     throw new ApiError(message, response.status, payload);
   }
 
+  return { status: response.status, payload };
+}
+
+async function apiRequestRaw(path, options = {}) {
+  const { payload } = await apiRequestWithStatus(path, options);
   return payload;
 }
 
@@ -656,12 +666,17 @@ export function listRequirementCandidates(token, versionId) {
   return apiRequest(`/api/v1/document-versions/${versionId}/requirement-candidates`, { token });
 }
 
-export function generateRequirementCandidates(token, versionId, payload = { force_regenerate: false }) {
-  return apiRequest(`/api/v1/document-versions/${versionId}/requirement-candidates/generate`, {
-    method: "POST",
+export function generateRequirementCandidates(
+  token,
+  versionId,
+  payload = { force_regenerate: false },
+  options = {}
+) {
+  return runAiTaskRequest(
     token,
-    body: payload
-  });
+    `/api/v1/document-versions/${versionId}/requirement-candidates/generate`,
+    { method: "POST", body: payload, ...options }
+  );
 }
 
 export function acceptRequirementCandidate(token, candidateId) {
@@ -785,6 +800,104 @@ export function getAiBatchJob(token, jobId) {
   return apiRequest(`/api/v1/ai-batch-jobs/${jobId}`, { token });
 }
 
+export function getAiTaskJob(token, jobId, { signal } = {}) {
+  return apiRequest(`/api/v1/ai-jobs/${jobId}`, { token, signal });
+}
+
+export function listProjectAiTaskJobs(token, projectId, { status, taskType, limit, offset } = {}) {
+  const query = buildQueryString({ status, task_type: taskType, limit, offset });
+  return apiRequestWithMeta(`/api/v1/projects/${projectId}/ai-jobs${query}`, { token });
+}
+
+function waitForPollDelay(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason || new DOMException("Aborted", "AbortError"));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    function onAbort() {
+      clearTimeout(timer);
+      reject(signal.reason || new DOMException("Aborted", "AbortError"));
+    }
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+export async function pollAiTaskJob(
+  token,
+  jobId,
+  { intervalMs = 1000, timeoutMs = 120000, signal, onUpdate } = {}
+) {
+  const deadline = Date.now() + timeoutMs;
+  while (true) {
+    const job = await getAiTaskJob(token, jobId, { signal });
+    if (typeof onUpdate === "function") {
+      onUpdate(job);
+    }
+    if (job?.status === "completed") {
+      return job.result;
+    }
+    if (job?.status === "failed") {
+      throw new ApiError(
+        job.error_message || "AI background task failed. Please try again.",
+        500,
+        job
+      );
+    }
+    if (Date.now() >= deadline) {
+      throw new ApiError("AI background task timed out. Please check again shortly.", 504, job);
+    }
+    await waitForPollDelay(intervalMs, signal);
+  }
+}
+
+async function runAiTaskRequest(
+  token,
+  path,
+  {
+    method = "POST",
+    body,
+    asyncMode = true,
+    pollIntervalMs = 1000,
+    timeoutMs = 120000,
+    signal,
+    onUpdate
+  } = {}
+) {
+  const headers = asyncMode ? { Prefer: "respond-async" } : {};
+  const { status, payload } = await apiRequestWithStatus(path, {
+    method,
+    token,
+    body,
+    headers,
+    signal
+  });
+  const data = payload?.data ?? payload;
+  if (status === 202 && data && typeof data === "object" && data.job_id) {
+    if (data.status === "completed") {
+      return data.result;
+    }
+    if (data.status === "failed") {
+      throw new ApiError(
+        data.error_message || "AI background task failed. Please try again.",
+        500,
+        data
+      );
+    }
+    return pollAiTaskJob(token, data.job_id, {
+      intervalMs: pollIntervalMs,
+      timeoutMs,
+      signal,
+      onUpdate
+    });
+  }
+  return data;
+}
+
 export function getChangeItem(token, changeItemId) {
   return apiRequest(`/api/v1/change-items/${changeItemId}`, { token });
 }
@@ -808,20 +921,22 @@ export function createChangeItemComment(token, changeItemId, payload) {
 export function regenerateChangeItemAiDraft(
   token,
   changeItemId,
-  payload = { force_regenerate: true }
+  payload = { force_regenerate: true },
+  options = {}
 ) {
-  return apiRequest(`/api/v1/change-items/${changeItemId}/ai-review-draft/generate`, {
-    method: "POST",
+  return runAiTaskRequest(
     token,
-    body: payload
-  });
+    `/api/v1/change-items/${changeItemId}/ai-review-draft/generate`,
+    { method: "POST", body: payload, ...options }
+  );
 }
 
-export function generateCompareRunAiSummaryDraft(token, compareRunId) {
-  return apiRequest(`/api/v1/compare-runs/${compareRunId}/ai-summary-drafts/generate`, {
-    method: "POST",
-    token
-  });
+export function generateCompareRunAiSummaryDraft(token, compareRunId, options = {}) {
+  return runAiTaskRequest(
+    token,
+    `/api/v1/compare-runs/${compareRunId}/ai-summary-drafts/generate`,
+    { method: "POST", ...options }
+  );
 }
 
 export async function exportCompareRunDocx(token, compareRunId, summaryText = null) {
@@ -892,11 +1007,12 @@ export function acceptTraceabilitySuggestion(token, changeItemId, requirementId,
   });
 }
 
-export function suggestTraceabilityLinks(token, changeItemId) {
-  return apiRequest(`/api/v1/change-items/${changeItemId}/suggest-links`, {
-    method: "POST",
-    token
-  });
+export function suggestTraceabilityLinks(token, changeItemId, options = {}) {
+  return runAiTaskRequest(
+    token,
+    `/api/v1/change-items/${changeItemId}/suggest-links`,
+    { method: "POST", ...options }
+  );
 }
 
 export function deleteRequirementLink(token, changeItemId, requirementId) {

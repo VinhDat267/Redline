@@ -46,6 +46,7 @@ EVENT_TEST_CASE_UPDATED = "test_case_updated"
 EVENT_TEST_CASE_DELETED = "test_case_deleted"
 EVENT_CHANGE_ITEM_REVIEWED = "change_item_reviewed"
 EVENT_CHANGE_ITEM_COMMENTED = "change_item_commented"
+EVENT_AI_TASK_JOB_UPDATED = "ai_task_job_updated"
 
 
 @dataclass

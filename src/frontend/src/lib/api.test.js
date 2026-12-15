@@ -1,5 +1,13 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { humanizeError, ApiError, buildQueryString, listNotifications, listProjectsPage } from "./api";
+import {
+    humanizeError,
+    ApiError,
+    buildQueryString,
+    listNotifications,
+    listProjectsPage,
+    generateCompareRunAiSummaryDraft,
+    suggestTraceabilityLinks,
+} from "./api";
 
 describe("humanizeError business-friendly mapping", () => {
     // --- Auth & Session errors ---
@@ -189,5 +197,99 @@ describe("pagination helpers", () => {
             expect.objectContaining({ method: "GET" })
         );
         expect(result.meta).toEqual({ total: 0, limit: 25, offset: 50, has_more: false });
+    });
+});
+
+describe("async AI task job polling", () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it("sends Prefer: respond-async and polls 202 jobs until completion", async () => {
+        const fetchSpy = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce({
+                ok: true,
+                status: 202,
+                json: async () => ({
+                    data: { job_id: 77, task_type: "ai_summary", status: "queued", active: true },
+                }),
+            })
+            .mockResolvedValueOnce({
+                ok: true,
+                status: 200,
+                json: async () => ({
+                    data: { job_id: 77, task_type: "ai_summary", status: "running", active: true },
+                }),
+            })
+            .mockResolvedValueOnce({
+                ok: true,
+                status: 200,
+                json: async () => ({
+                    data: {
+                        job_id: 77,
+                        task_type: "ai_summary",
+                        status: "completed",
+                        active: false,
+                        result: {
+                            summary_text: "Queued summary completed",
+                            provider_used: "gemini",
+                            fallback_used: false,
+                            error_message: null,
+                        },
+                    },
+                }),
+            });
+
+        const result = await generateCompareRunAiSummaryDraft("csrf-tok", 42, {
+            pollIntervalMs: 1,
+            timeoutMs: 5000,
+        });
+
+        expect(fetchSpy).toHaveBeenNthCalledWith(
+            1,
+            expect.stringMatching(/\/api\/v1\/compare-runs\/42\/ai-summary-drafts\/generate$/),
+            expect.objectContaining({
+                method: "POST",
+                headers: expect.objectContaining({ Prefer: "respond-async" }),
+            })
+        );
+        expect(fetchSpy).toHaveBeenNthCalledWith(
+            2,
+            expect.stringMatching(/\/api\/v1\/ai-jobs\/77$/),
+            expect.objectContaining({ method: "GET" })
+        );
+        expect(result.summary_text).toBe("Queued summary completed");
+    });
+
+    it("throws ApiError when a queued AI task job fails", async () => {
+        vi.spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce({
+                ok: true,
+                status: 202,
+                json: async () => ({
+                    data: { job_id: 88, task_type: "ai_traceability_suggest", status: "queued", active: true },
+                }),
+            })
+            .mockResolvedValueOnce({
+                ok: true,
+                status: 200,
+                json: async () => ({
+                    data: {
+                        job_id: 88,
+                        task_type: "ai_traceability_suggest",
+                        status: "failed",
+                        active: false,
+                        error_message: "Provider temporarily unavailable",
+                    },
+                }),
+            });
+
+        await expect(
+            suggestTraceabilityLinks("csrf-tok", 99, { pollIntervalMs: 1, timeoutMs: 5000 })
+        ).rejects.toMatchObject({
+            name: "ApiError",
+            message: "Provider temporarily unavailable",
+        });
     });
 });

@@ -711,3 +711,45 @@ def test_composite_indexes_and_tz_aware_datetimes_migration_sqlite_and_offline_p
     finally:
         settings.database_url = original_database_url
 
+
+def test_ai_task_jobs_migration_sqlite_and_offline_postgres(tmp_path: Path):
+    database_file = tmp_path / "alembic-ai-task-jobs.db"
+    database_url = f"sqlite:///{database_file.as_posix()}"
+    alembic_config = Config(str(BACKEND_ROOT / "alembic.ini"))
+    original_database_url = settings.database_url
+
+    try:
+        settings.database_url = database_url
+        command.upgrade(alembic_config, "o9p0q1r2s3t4")
+        engine = create_engine(database_url, connect_args={"check_same_thread": False})
+        assert "ai_task_jobs" not in set(inspect(engine).get_table_names())
+
+        command.upgrade(alembic_config, "p0q1r2s3t4u5")
+        inspector = inspect(engine)
+        assert "ai_task_jobs" in set(inspector.get_table_names())
+        index_names = {idx["name"] for idx in inspector.get_indexes("ai_task_jobs")}
+        assert {
+            "ix_ai_task_jobs_status_created",
+            "ix_ai_task_jobs_project_status",
+            "ix_ai_task_jobs_target_active",
+        } <= index_names
+
+        command.downgrade(alembic_config, "o9p0q1r2s3t4")
+        assert "ai_task_jobs" not in set(inspect(engine).get_table_names())
+
+        command.upgrade(alembic_config, "head")
+        engine.dispose()
+
+        pg_sql = StringIO()
+        pg_cfg = Config(str(BACKEND_ROOT / "alembic.ini"))
+        pg_cfg.output_buffer = pg_sql
+        settings.database_url = "postgresql+psycopg://redline:secret@127.0.0.1:5432/redline"
+        command.upgrade(pg_cfg, "o9p0q1r2s3t4:p0q1r2s3t4u5", sql=True)
+        upgrade_sql = pg_sql.getvalue()
+        assert "CREATE TABLE ai_task_jobs" in upgrade_sql
+        assert "TIMESTAMP WITH TIME ZONE" in upgrade_sql
+        assert "ix_ai_task_jobs_target_active" in upgrade_sql
+    finally:
+        settings.database_url = original_database_url
+
+

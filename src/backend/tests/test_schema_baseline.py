@@ -51,6 +51,7 @@ def test_full_erd_baseline_tables_exist(session_factory):
         "ai_batch_jobs",
         "ai_requirement_candidates",
         "ai_review_drafts",
+        "ai_task_jobs",
         "auth_rate_limit_buckets",
         "chat_attempts",
         "chat_messages",

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
@@ -6,6 +6,7 @@ from app.api.dependencies import get_current_user, get_db_session
 from app.models import User
 from app.services import activity_logs as activity_log_service
 from app.schemas.ai_batch_job import AIBatchJobRead
+from app.schemas.ai_task_job import AITaskJobRead
 from app.schemas.compare import (
     CompareCreate,
     CompareQueueItemRead,
@@ -18,6 +19,7 @@ from app.schemas.compare import (
 from app.services import ai_batch_jobs as ai_batch_job_service
 from app.services import ai_rate_limit
 from app.services import ai_summary as ai_summary_service
+from app.services import ai_task_jobs as ai_task_job_service
 from app.services import compare as compare_service
 from app.services import export_docx as export_docx_service
 from app.services import project_access as project_access_service
@@ -146,17 +148,66 @@ def generate_compare_run_ai_review_drafts(
     return {"data": AIBatchJobRead.model_validate(result).model_dump(mode="json")}
 
 
-@router.post("/compare-runs/{compare_run_id}/ai-summary-drafts/generate", response_model=CompareRunAISummaryResponse)
+@router.post("/compare-runs/{compare_run_id}/ai-summary-drafts/generate")
 def generate_compare_run_ai_summary_draft(
+    request: Request,
+    response: Response,
     compare_run_id: int,
+    async_mode: bool = Query(default=False),
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
     compare_run = project_access_service.ensure_compare_run_access_or_404(database, compare_run_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_REVIEWER)
     compare_service.ensure_compare_run_is_current(database, compare_run)
     ai_rate_limit.enforce_ai_summary_rate_limit(database, current_user.id)
+    if ai_task_job_service.prefers_async_execution(request, async_mode=async_mode):
+        job = ai_task_job_service.enqueue_ai_task_job(
+            database,
+            project_id=compare_run.source_version.document.project_id,
+            task_type=ai_task_job_service.TASK_TYPE_AI_SUMMARY,
+            target_type=ai_task_job_service.TARGET_TYPE_COMPARE_RUN,
+            target_id=compare_run_id,
+            requested_by_user_id=current_user.id,
+        )
+        database.commit()
+        worker = getattr(request.app.state, "ai_batch_worker", None)
+        if worker is not None:
+            worker.wake()
+        response.status_code = status.HTTP_202_ACCEPTED
+        return {"data": AITaskJobRead.model_validate(job).model_dump(mode="json")}
+
     result = ai_summary_service.generate_ai_summary_draft(database, compare_run_id)
-    return result
+    return CompareRunAISummaryResponse.model_validate(result).model_dump(mode="json")
+
+
+@router.post("/compare-runs/{compare_run_id}/ai-summary-drafts/jobs", status_code=status.HTTP_202_ACCEPTED)
+def enqueue_compare_run_ai_summary_job(
+    request: Request,
+    compare_run_id: int,
+    current_user: User = Depends(get_current_user),
+    database: Session = Depends(get_db_session),
+):
+    compare_run = project_access_service.ensure_compare_run_access_or_404(
+        database,
+        compare_run_id,
+        current_user.id,
+        minimum_role=project_access_service.PROJECT_ROLE_REVIEWER,
+    )
+    compare_service.ensure_compare_run_is_current(database, compare_run)
+    ai_rate_limit.enforce_ai_summary_rate_limit(database, current_user.id)
+    job = ai_task_job_service.enqueue_ai_task_job(
+        database,
+        project_id=compare_run.source_version.document.project_id,
+        task_type=ai_task_job_service.TASK_TYPE_AI_SUMMARY,
+        target_type=ai_task_job_service.TARGET_TYPE_COMPARE_RUN,
+        target_id=compare_run_id,
+        requested_by_user_id=current_user.id,
+    )
+    database.commit()
+    worker = getattr(request.app.state, "ai_batch_worker", None)
+    if worker is not None:
+        worker.wake()
+    return {"data": AITaskJobRead.model_validate(job).model_dump(mode="json")}
 
 
 @router.get("/compare-runs/{compare_run_id}/export/docx")

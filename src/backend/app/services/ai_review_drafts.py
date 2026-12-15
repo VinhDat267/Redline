@@ -74,6 +74,7 @@ def generate_change_item_ai_draft(
     actor_user_id: int | None,
     force_regenerate: bool,
     use_rag: bool = True,
+    adapter: LLMAdapter | None = None,
 ) -> dict[str, object]:
     draft, _ = generate_change_item_ai_draft_record(
         session,
@@ -81,7 +82,7 @@ def generate_change_item_ai_draft(
         actor_user_id=actor_user_id,
         force_regenerate=force_regenerate,
         use_rag=use_rag,
-        adapter=get_llm_adapter(),
+        adapter=adapter or get_llm_adapter(),
     )
     session.commit()
     detail = change_item_service.get_change_item_detail(session, change_item_id)
