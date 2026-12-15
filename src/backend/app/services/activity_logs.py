@@ -8,6 +8,12 @@ from sqlalchemy.orm import Session
 from app.models.activity_log import ActivityLog
 
 
+def member_label(display_name: str | None) -> str:
+    """A member's display name for an activity description, never an email address."""
+    cleaned = (display_name or "").strip()
+    return cleaned if cleaned and "@" not in cleaned else "a member"
+
+
 def record(
     session: Session,
     *,

@@ -1670,7 +1670,7 @@ export function ProjectDetailPage() {
                       <div>
                         <p className="font-semibold text-[14px] text-[#0A0A0A]">{entry.description}</p>
                         <div className="flex items-center gap-2 mt-1">
-                          <span className="px-1.5 py-0.5 bg-[#141414]/10 border border-[#0A0A0A]/20 text-white text-[12px] font-semibold " style={{ borderRadius: "4px" }}>{entry.action}</span>
+                          <span className="px-1.5 py-0.5 bg-[#141414]/10 border border-[#0A0A0A]/20 text-[#0A0A0A] text-[12px] font-semibold " style={{ borderRadius: "4px" }}>{String(entry.action || "").replace(/_/g, " ")}</span>
                           <span className="px-1.5 py-0.5 bg-[#F8F8F8] border border-[#E6E6E6] text-[#6B6B6B] text-[12px] " style={{ borderRadius: "4px" }}>{entry.entity_type}</span>
                         </div>
                       </div>

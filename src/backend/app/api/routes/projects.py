@@ -35,11 +35,6 @@ def _current_user_role(database: Session, project_id: int, user_id: int) -> str 
     return project_access_service.get_project_roles_for_user(database, user_id, [project_id]).get(project_id)
 
 
-def _activity_member_label(display_name: str | None) -> str:
-    cleaned = (display_name or "").strip()
-    return cleaned if cleaned and "@" not in cleaned else "a member"
-
-
 @router.get("/projects")
 def list_projects(
     current_user: User = Depends(get_current_user),
@@ -156,7 +151,7 @@ def create_project_member(
     response_data = ProjectMemberCreateResultRead.model_validate(result).model_dump(mode="json")
     if result.get("result_type") == "member_added":
         member = result.get("member")
-        member_name = _activity_member_label(getattr(member, "user_display_name", None))
+        member_name = activity_log_service.member_label(getattr(member, "user_display_name", None))
         member_role = project_access_service.normalize_project_role(
             getattr(member, "role", None) or payload.role
         )
@@ -213,7 +208,7 @@ def update_project_member(
         actor_role=actor_membership.role,
     )
     new_role = project_access_service.normalize_project_role(member.role)
-    member_name = _activity_member_label(member.user_display_name)
+    member_name = activity_log_service.member_label(member.user_display_name)
     response_data = ProjectMemberRead.model_validate(member).model_dump(mode="json")
     if new_role != previous_role:
         activity_log_service.record(
@@ -247,7 +242,7 @@ def delete_project_member(
     member = project_service.get_project_member_or_404(database, project_id, member_id)
     member_user_id = member.user_id
     member_email = getattr(member, "user_email", None)  # capture before delete detaches
-    member_name = _activity_member_label(member.user_display_name)
+    member_name = activity_log_service.member_label(member.user_display_name)
     member_role = project_access_service.normalize_project_role(member.role)
     project_service.delete_project_member(
         database,
@@ -375,7 +370,7 @@ def decline_project_invitation(
         project_id=project_id,
         invite_token=payload.invite_token if payload is not None else None,
     )
-    actor_name = _activity_member_label(current_user.display_name)
+    actor_name = activity_log_service.member_label(current_user.display_name)
     declined_role = project_access_service.normalize_project_role(decline_payload.get("role"))
     activity_log_service.record(
         database,

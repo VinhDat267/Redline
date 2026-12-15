@@ -16,6 +16,8 @@ def nfc(text: str | None) -> str:
 def fold(text: str | None) -> str:
     if not text:
         return ""
+    if text.isascii():
+        return text.lower()
     normalized = unicodedata.normalize("NFC", text).casefold().replace("đ", "d")
     decomposed = unicodedata.normalize("NFD", normalized)
     stripped = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")

@@ -217,11 +217,6 @@ def set_current_user_password(
     return _finalize_password_update(database, response, user)
 
 
-def _activity_member_label(display_name: str | None) -> str:
-    cleaned = (display_name or "").strip()
-    return cleaned if cleaned and "@" not in cleaned else "a member"
-
-
 @router.post("/auth/project-invitations/{invitation_id}/accept")
 def accept_project_invitation(
     invitation_id: int,
@@ -249,7 +244,7 @@ def accept_project_invitation(
         action="accepted",
         entity_type="invitation",
         entity_id=invitation_id,
-        description=f"{_activity_member_label(current_user.display_name)} joined the project as {accepted_role}",
+        description=f"{activity_log_service.member_label(current_user.display_name)} joined the project as {accepted_role}",
     )
     return {"data": response_data}
 
@@ -292,7 +287,7 @@ def decline_project_invitation(
         action="declined",
         entity_type="invitation",
         entity_id=invitation_id,
-        description=f"{_activity_member_label(current_user.display_name)} declined the {declined_role} invitation",
+        description=f"{activity_log_service.member_label(current_user.display_name)} declined the {declined_role} invitation",
     )
     return {"data": response_data}
 
