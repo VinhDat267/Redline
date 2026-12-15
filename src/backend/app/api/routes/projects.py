@@ -159,7 +159,11 @@ def create_project_member(
     database: Session = Depends(get_db_session),
 ):
     project = project_access_service.ensure_project_admin_or_403(database, project_id, current_user.id)
-    result = project_service.create_project_member(database, project_id, payload, current_user.id)
+    project_name = project.name
+    actor_user_id = current_user.id
+    actor_display_name = current_user.display_name
+    result = project_service.create_project_member(database, project_id, payload, actor_user_id)
+    response_model = ProjectMemberCreateResultRead.model_validate({**result, "email_sent": False})
     if result.get("result_type") == "member_added":
         member = result.get("member")
         member_name = activity_log_service.member_label(getattr(member, "user_display_name", None))
@@ -169,7 +173,7 @@ def create_project_member(
         activity_log_service.record(
             database,
             project_id=project_id,
-            user_id=current_user.id,
+            user_id=actor_user_id,
             action="added",
             entity_type="member",
             entity_id=getattr(member, "id", None),
@@ -178,40 +182,41 @@ def create_project_member(
         email_sent = False
     else:
         invitation = result.get("invitation")
+        invitation_id = getattr(invitation, "id", None)
+        invitation_email = getattr(invitation, "email", None)
         invitation_role = project_access_service.normalize_project_role(
             getattr(invitation, "role", None) or payload.role
         )
+        invite_token = result.get("invite_token")
         activity_log_service.record(
             database,
             project_id=project_id,
-            user_id=current_user.id,
+            user_id=actor_user_id,
             action="created",
             entity_type="invitation",
-            entity_id=getattr(invitation, "id", None),
+            entity_id=invitation_id,
             description=f"Invited a new member as {invitation_role}",
         )
-        invite_token = result.get("invite_token")
         email_sent = False
-        if invitation is not None and invite_token:
+        if invitation_id is not None and invitation_email and invite_token:
+            database.rollback()
             delivery = email_service.send_project_invitation_email(
-                to_email=invitation.email,
-                project_name=project.name,
-                inviter_name=current_user.display_name,
+                to_email=invitation_email,
+                project_name=project_name,
+                inviter_name=actor_display_name,
                 role=invitation_role,
-                invitation_id=invitation.id,
+                invitation_id=invitation_id,
                 invite_token=str(invite_token),
             )
             email_sent = delivery.delivered
-    response_data = ProjectMemberCreateResultRead.model_validate(
-        {**result, "email_sent": email_sent}
-    ).model_dump(mode="json")
+    response_data = response_model.model_copy(update={"email_sent": email_sent}).model_dump(mode="json")
     event_type = EVENT_MEMBER_ADDED if result.get("result_type") == "member_added" else EVENT_INVITATION_CREATED
     get_event_broker().publish(ProjectEvent(
         event_type=event_type,
         project_id=project_id,
         data={"email": payload.user_email, "role": payload.role},
-        actor_user_id=current_user.id,
-        actor_display_name=current_user.display_name,
+        actor_user_id=actor_user_id,
+        actor_display_name=actor_display_name,
     ))
     return {"data": response_data}
 
@@ -329,6 +334,9 @@ def regenerate_project_invitation_link(
 ):
     """Issue a new shareable invite-link token; previously shared links stop working."""
     project = project_access_service.ensure_project_admin_or_403(database, project_id, current_user.id)
+    project_name = project.name
+    actor_user_id = current_user.id
+    actor_display_name = current_user.display_name
     invitation = project_invitation_service.get_project_invitation_or_404(
         database,
         project_id,
@@ -336,25 +344,29 @@ def regenerate_project_invitation_link(
     )
     invitation_role = project_access_service.normalize_project_role(invitation.role)
     raw_token = project_invitation_service.rotate_project_invitation_token(database, invitation)
+    invitation_email = invitation.email
+    invitation_id_val = invitation.id
+    serialized_invitation = ProjectInvitationRead.model_validate(invitation)
     activity_log_service.record(
         database,
         project_id=project_id,
-        user_id=current_user.id,
+        user_id=actor_user_id,
         action="link_rotated",
         entity_type="invitation",
         entity_id=invitation_id,
         description=f"Rotated invitation link for a {invitation_role} invitation",
     )
+    database.rollback()
     delivery = email_service.send_project_invitation_email(
-        to_email=invitation.email,
-        project_name=project.name,
-        inviter_name=current_user.display_name,
+        to_email=invitation_email,
+        project_name=project_name,
+        inviter_name=actor_display_name,
         role=invitation_role,
-        invitation_id=invitation.id,
+        invitation_id=invitation_id_val,
         invite_token=raw_token,
     )
     response_data = ProjectInvitationLinkRead(
-        invitation=ProjectInvitationRead.model_validate(invitation),
+        invitation=serialized_invitation,
         invite_token=raw_token,
         email_sent=delivery.delivered,
     ).model_dump(mode="json")

@@ -38,6 +38,8 @@ def _is_safe_header_email(address: str | None) -> bool:
     if "\r" in address or "\n" in address:
         return False
     stripped = address.strip()
+    if "," in stripped or ";" in stripped:
+        return False
     return bool(stripped) and "@" in stripped and not any(ch.isspace() for ch in stripped)
 
 

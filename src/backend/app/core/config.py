@@ -338,7 +338,11 @@ class Settings(BaseSettings):
                     )
             if self.frontend_base_url is not None:
                 parsed_frontend = urlparse(self.frontend_base_url)
-                if parsed_frontend.scheme != "https" or parsed_frontend.hostname in LOCAL_CORS_HOSTS:
+                if (
+                    parsed_frontend.scheme != "https"
+                    or not parsed_frontend.netloc
+                    or parsed_frontend.hostname in LOCAL_CORS_HOSTS
+                ):
                     raise ValueError(
                         "REDLINE_FRONTEND_BASE_URL must be an HTTPS non-localhost URL outside local development"
                     )

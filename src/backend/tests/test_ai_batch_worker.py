@@ -776,3 +776,60 @@ def test_batch_job_sanitizes_internal_errors_and_worker_logs_exceptions(
 
     assert "worker loop boom" in caplog.text
 
+
+def test_ai_batch_worker_uses_sqlite_session_factory_dialect_and_stops_promptly_multi_thread(
+    session_factory,
+    monkeypatch,
+):
+    import time
+    from sqlalchemy.orm import sessionmaker
+    from app.core.config import settings
+    from app.services.ai_batch_worker import AIBatchWorker
+
+    # Even if global settings point to Postgres, a SQLite-bound session_factory must spawn only 1 task worker.
+    monkeypatch.setattr(settings, "database_url", "postgresql+psycopg://u:p@127.0.0.1:5432/redline")
+    sqlite_worker = AIBatchWorker(
+        session_factory,
+        concurrency=4,
+        poll_interval_seconds=60.0,
+        process_next_job=lambda _sf, *, concurrency: False,
+        process_next_task_job=lambda _sf: False,
+    )
+    try:
+        sqlite_worker.start()
+        assert len(sqlite_worker._task_threads) == 1
+    finally:
+        sqlite_worker.stop()
+
+    # For non-SQLite (unbound mock sessionmaker with Postgres settings), multiple task threads wake & stop immediately.
+    unbound_pg_sf = sessionmaker()
+    woke_count = 0
+    woke_event = Event()
+
+    def quick_task(_sf):
+        nonlocal woke_count
+        woke_count += 1
+        woke_event.set()
+        return False
+
+    pg_worker = AIBatchWorker(
+        unbound_pg_sf,
+        concurrency=3,
+        poll_interval_seconds=60.0,
+        process_next_job=lambda _sf, *, concurrency: False,
+        process_next_task_job=quick_task,
+    )
+    started_stop = None
+    try:
+        pg_worker.start()
+        assert len(pg_worker._task_threads) == 3
+        assert woke_event.wait(timeout=2.0)
+        started_stop = time.monotonic()
+        pg_worker.stop()
+        stop_elapsed = time.monotonic() - started_stop
+        assert stop_elapsed < 2.0
+    finally:
+        if started_stop is None:
+            pg_worker.stop()
+
+

@@ -375,7 +375,12 @@ def test_email_header_crlf_sanitization_production_guards_console_body_and_link_
     with pytest.raises(ValueError, match="console"):
         Settings(**prod_base, email_provider="console")
     with pytest.raises(ValueError, match="REDLINE_EMAIL_FROM_ADDRESS"):
-        Settings(**prod_base, email_provider="resend", resend_api_key="re_live_123")
+        Settings(
+            **prod_base,
+            email_provider="resend",
+            resend_api_key="re_live_123",
+            email_from_address="noreply@redline.local",
+        )
     with pytest.raises(ValueError, match="REDLINE_FRONTEND_BASE_URL"):
         Settings(
             **prod_base,
@@ -383,6 +388,14 @@ def test_email_header_crlf_sanitization_production_guards_console_body_and_link_
             resend_api_key="re_live_123",
             email_from_address="noreply@redline.example",
             frontend_base_url="http://localhost:5173",
+        )
+    with pytest.raises(ValueError, match="REDLINE_FRONTEND_BASE_URL"):
+        Settings(
+            **prod_base,
+            email_provider="resend",
+            resend_api_key="re_live_123",
+            email_from_address="noreply@redline.example",
+            frontend_base_url="https://",
         )
 
     # 2. Console mode logs text_body so devs can open verification/invitation links locally.
@@ -428,6 +441,13 @@ def test_email_header_crlf_sanitization_production_guards_console_body_and_link_
     )
     assert bad_addr.delivered is False
 
+    multi_addr = email_service.send_email(
+        to_email="victim@example.com,attacker@evil.com",
+        subject="Hi",
+        text_body="Body",
+    )
+    assert multi_addr.delivered is False
+
     # 4. Rotating an invitation link resends email with the new token and returns email_sent=True.
     sent_emails: list[dict] = []
 
@@ -463,5 +483,72 @@ def test_email_header_crlf_sanitization_production_guards_console_body_and_link_
     assert rot_data["email_sent"] is True
     assert len(sent_emails) == 2
     assert f"#token={rot_data['invite_token']}" in sent_emails[1]["text_body"]
+
+
+def test_invitation_and_resend_email_calls_do_not_hold_open_db_transaction(
+    client,
+    auth_headers,
+    monkeypatch,
+):
+    from sqlalchemy.orm import Session
+    from app.services import email as email_service
+
+    open_tx_states: list[tuple[str, bool]] = []
+    tracked_sessions: list[Session] = []
+    original_init = Session.__init__
+
+    def tracking_init(self, *args, **kwargs):
+        original_init(self, *args, **kwargs)
+        tracked_sessions.append(self)
+
+    monkeypatch.setattr(Session, "__init__", tracking_init)
+
+    def assert_no_open_tx(*, to_email, subject, text_body, html_body=None):
+        any_in_tx = any(sess.in_transaction() for sess in tracked_sessions)
+        open_tx_states.append((subject, any_in_tx))
+        return email_service.EmailDeliveryResult(delivered=True, provider="console", message_id="tx-check")
+
+    monkeypatch.setattr(email_service, "send_email", assert_no_open_tx)
+    monkeypatch.setattr(settings, "email_provider", "console")
+    monkeypatch.setattr(settings, "frontend_base_url", "https://app.redline.test")
+
+    proj = client.post("/api/v1/projects", json={"name": "No Open Tx Project"}, headers=auth_headers)
+    assert proj.status_code == 201
+    project_id = proj.json()["data"]["id"]
+
+    inv = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        json={"user_email": "notx@example.com", "role": "reviewer"},
+        headers=auth_headers,
+    )
+    assert inv.status_code == 201
+    inv_id = inv.json()["data"]["invitation"]["id"]
+
+    rot = client.post(
+        f"/api/v1/projects/{project_id}/invitations/{inv_id}/link",
+        headers=auth_headers,
+    )
+    assert rot.status_code == 200
+
+    # Also check /auth/resend-verification for an unverified user.
+    reg = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "unverified-tx@example.com",
+            "display_name": "NoTx User",
+            "password": "Password123!",
+        },
+    )
+    assert reg.status_code == 201
+    csrf_tok = reg.json()["data"]["csrf_token"]
+    resend = client.post(
+        "/api/v1/auth/resend-verification",
+        headers={"X-CSRF-Token": csrf_tok},
+    )
+    assert resend.status_code == 200
+
+    assert len(open_tx_states) >= 3
+    assert all(in_tx is False for _, in_tx in open_tx_states), f"DB transaction held open during email I/O: {open_tx_states}"
+
 
 
