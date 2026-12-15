@@ -23,9 +23,11 @@ from app.schemas.auth import (
     UserRead,
 )
 from app.schemas.project_invitation import ProjectInvitationRead
+from app.services import activity_logs as activity_log_service
 from app.services import auth as auth_service
 from app.services import auth_rate_limit
 from app.services import avatar as avatar_service
+from app.services import project_access as project_access_service
 from app.services import project_invitations as project_invitation_service
 from app.services.project_events import get_event_broker
 
@@ -228,12 +230,23 @@ def accept_project_invitation(
         current_user,
         invite_token=payload.invite_token if payload is not None else None,
     )
-    return {
-        "data": PendingProjectInvitationAcceptanceRead(
-            member=acceptance_payload["member"],
-            pending_project_invitations=acceptance_payload["pending_project_invitations"],
-        ).model_dump(mode="json")
-    }
+    member = acceptance_payload["member"]
+    accepted_project_id = member.project_id
+    accepted_role = project_access_service.normalize_project_role(member.role)
+    response_data = PendingProjectInvitationAcceptanceRead(
+        member=member,
+        pending_project_invitations=acceptance_payload["pending_project_invitations"],
+    ).model_dump(mode="json")
+    activity_log_service.record(
+        database,
+        project_id=accepted_project_id,
+        user_id=current_user.id,
+        action="accepted",
+        entity_type="invitation",
+        entity_id=invitation_id,
+        description=f"{activity_log_service.member_label(current_user.display_name)} joined the project as {accepted_role}",
+    )
+    return {"data": response_data}
 
 
 @router.get("/auth/my-invitations")
@@ -260,14 +273,23 @@ def decline_project_invitation(
         current_user,
         invite_token=payload.invite_token if payload is not None else None,
     )
-    return {
-        "data": {
-            "pending_project_invitations": [
-                ProjectInvitationRead.model_validate(inv).model_dump(mode="json")
-                for inv in decline_payload["pending_project_invitations"]
-            ]
-        }
+    response_data = {
+        "pending_project_invitations": [
+            ProjectInvitationRead.model_validate(inv).model_dump(mode="json")
+            for inv in decline_payload["pending_project_invitations"]
+        ]
     }
+    declined_role = project_access_service.normalize_project_role(decline_payload.get("role"))
+    activity_log_service.record(
+        database,
+        project_id=int(decline_payload["project_id"]),
+        user_id=current_user.id,
+        action="declined",
+        entity_type="invitation",
+        entity_id=invitation_id,
+        description=f"{activity_log_service.member_label(current_user.display_name)} declined the {declined_role} invitation",
+    )
+    return {"data": response_data}
 
 
 @router.post("/auth/me/avatar")

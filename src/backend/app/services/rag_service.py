@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import re
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from typing import TypeVar
@@ -17,10 +16,10 @@ from app.core.config import settings
 from app.core.vector_config import EMBEDDING_DIMENSIONS
 from app.models import Document, DocumentBlock, DocumentVersion
 from app.models.mixins import utcnow
+from app.services.text_normalization import tokenize as tokenize_text
 
 _T = TypeVar("_T")
 
-_TOKEN_RE = re.compile(r"[A-Za-z0-9$]+")
 DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
 _PARSED_DRAFT_STATUSES = {"parsed", "parsed_with_warnings"}
 
@@ -47,7 +46,7 @@ def build_embedding_text(
 
 
 def embed_text(text: str) -> list[float]:
-    tokens = [token.lower() for token in _TOKEN_RE.findall(text)]
+    tokens = tokenize_text(text, keep_dollar=True)
     if not tokens:
         return [0.0] * EMBEDDING_DIMENSIONS
 

@@ -1,16 +1,13 @@
 import { useState } from "react";
-import { diffWords } from "diff";
 import { Columns2, Rows3, FileText } from "lucide-react";
+
+import { computeWordDiff } from "../lib/textDiff";
 
 const VIEW_MODES = {
   PLAIN: "plain",
   SIDE_BY_SIDE: "side-by-side",
   UNIFIED: "unified",
 };
-
-function computeWordDiff(oldText, newText) {
-  return diffWords(oldText || "", newText || "");
-}
 
 function DiffTokenSpan({ part }) {
   if (part.added) {

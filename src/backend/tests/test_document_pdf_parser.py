@@ -554,3 +554,60 @@ def test_encrypted_pdf_closes_document_even_if_page_count_raises(monkeypatch, tm
         document_pdf_parser.build_pdf_document_draft(file_path)
 
     assert closed is True
+
+
+def test_pdf_parser_recognizes_vietnamese_legal_headings_and_normalizes_nfc(monkeypatch, tmp_path: Path):
+    import unicodedata
+
+    file_path = tmp_path / "vietnamese-legal-headings.pdf"
+    _write_blank_pdf(file_path)
+
+    long_dieu_line = (
+        "Điều 9. "
+        + "Bên bán chịu trách nhiệm bồi thường toàn bộ thiệt hại thực tế phát sinh cho bên mua "
+        + "trong trường hợp vi phạm nghĩa vụ giao hàng."
+    )
+    assert len(long_dieu_line) > 120
+
+    raw_nfc_lines = [
+        "Điều 1. Định nghĩa",
+        "Điều 2: Phạm vi",
+        "ĐIỀU 5 PHẠT VI PHẠM",
+        "Khoản 3.1 Thanh toán",
+        "Phụ lục A Bảng giá",
+        "Chương II Quy định chung",
+        "Mục 2. Nghĩa vụ của các bên",
+        "Điều kiện thanh toán",
+        long_dieu_line,
+    ]
+    nfd_text = "\n\n".join(unicodedata.normalize("NFD", line) for line in raw_nfc_lines)
+
+    def fake_ocr(page, page_index, parser_settings):
+        return document_pdf_parser.OcrPageResult(
+            text=nfd_text,
+            average_confidence=95.0,
+            retained_token_count=40,
+            low_confidence_token_ratio=0.0,
+            languages="eng+vie",
+            dpi=200,
+        )
+
+    monkeypatch.setattr(document_pdf_parser, "run_ocr_for_page", fake_ocr)
+
+    draft = document_pdf_parser.build_pdf_document_draft(file_path)
+
+    assert draft.quality_report.policy_result == "warn"
+    blocks = draft.surfaces[0].blocks
+    assert all(unicodedata.is_normalized("NFC", block.normalized_content) for block in blocks)
+    assert [(block.normalized_content, block.block_type, block.heading_level) for block in blocks] == [
+        ("Điều 1. Định nghĩa", "heading", 1),
+        ("Điều 2: Phạm vi", "heading", 1),
+        ("ĐIỀU 5 PHẠT VI PHẠM", "heading", 1),
+        ("Khoản 3.1 Thanh toán", "heading", 1),
+        ("Phụ lục A Bảng giá", "heading", 1),
+        ("Chương II Quy định chung", "heading", 1),
+        ("Mục 2. Nghĩa vụ của các bên", "heading", 1),
+        ("Điều kiện thanh toán", "paragraph", None),
+        (long_dieu_line, "paragraph", None),
+    ]
+

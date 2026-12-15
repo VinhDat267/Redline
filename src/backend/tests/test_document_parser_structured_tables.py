@@ -440,3 +440,49 @@ def test_parse_document_version_deduplicates_colliding_column_keys(session_facto
     assert parsed_version.parse_status == "parsed"
     assert [column.column_key for column in columns] == ["user_id", "user_id_2", "user_id_3"]
     assert [cell.column_id for cell in cells] == [column.id for column in columns]
+
+
+def test_parse_document_version_builds_folded_vietnamese_and_parity_english_column_keys(
+    session_factory,
+    tmp_path: Path,
+):
+    file_path = tmp_path / "table-vietnamese-headers.docx"
+    _save_docx_with_items(
+        file_path,
+        [
+            {"type": "paragraph", "text": "Phụ lục A Bảng giá", "style": "Heading 1"},
+            {
+                "type": "table",
+                "rows": [
+                    ["Số tiền", "Đơn giá (VNĐ)", "Requirement ID", "Amount ($)"],
+                    ["10.000.000", "2.000.000", "REQ-01", "$500"],
+                ],
+            },
+        ],
+    )
+    version_id = _create_document_version(session_factory, file_path)
+
+    with session_factory() as session:
+        version = session.get(DocumentVersion, version_id)
+        assert version is not None
+        parsed_version = document_parser.parse_document_version(session, version)
+        table = session.scalar(
+            select(DocumentTable).where(DocumentTable.parse_run_id == parsed_version.active_parse_run_id)
+        )
+        assert table is not None
+        columns = list(
+            session.scalars(
+                select(DocumentTableColumn)
+                .where(DocumentTableColumn.table_id == table.id)
+                .order_by(DocumentTableColumn.column_index)
+            )
+        )
+
+    assert parsed_version.parse_status == "parsed"
+    assert [column.column_key for column in columns] == [
+        "so_tien",
+        "don_gia_vnd",
+        "requirement_id",
+        "amount",
+    ]
+

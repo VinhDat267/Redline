@@ -973,3 +973,94 @@ def test_parse_document_version_opens_storage_once_and_releases_transaction_duri
             )
         ) == []
 
+
+def test_vietnamese_legal_heading_classification_and_english_parity(session_factory, tmp_path: Path):
+    long_dieu_paragraph = (
+        "Điều 9. "
+        + "Bên bán phải bồi thường toàn bộ thiệt hại phát sinh do vi phạm nghĩa vụ giao hàng đúng hạn "
+        + "theo quy định của hợp đồng này và pháp luật hiện hành của nước Cộng hòa Xã hội Chủ nghĩa Việt Nam."
+    )
+    assert len(long_dieu_paragraph) > 160
+
+    file_path = tmp_path / "vietnamese-legal-headings.docx"
+    _save_docx(
+        file_path,
+        [
+            ("Điều 1. Định nghĩa", None),
+            ("Điều 2: Phạm vi", None),
+            ("ĐIỀU 5 PHẠT VI PHẠM", None),
+            ("Khoản 3.1 Thanh toán", None),
+            ("Phụ lục A Bảng giá", None),
+            ("PHỤ LỤC I Danh mục tài sản", None),
+            ("Chương II Quy định chung", None),
+            ("Mục 4. Quyền và nghĩa vụ", None),
+            ("Điều kiện thanh toán", None),
+            (long_dieu_paragraph, None),
+            ("Article 1. Definitions", None),
+            ("Article 5 Confidentiality", None),
+        ],
+    )
+    version_id = _create_document_version(session_factory, file_path)
+
+    with session_factory() as session:
+        version = session.get(DocumentVersion, version_id)
+        assert version is not None
+        parsed_version = document_parser.parse_document_version(session, version)
+        blocks = list(
+            session.scalars(
+                select(DocumentBlock)
+                .where(DocumentBlock.parse_run_id == parsed_version.active_parse_run_id)
+                .order_by(DocumentBlock.order_index)
+            )
+        )
+
+    assert parsed_version.parse_status == "parsed"
+    assert [(block.normalized_content, block.block_type, block.heading_level) for block in blocks] == [
+        ("Điều 1. Định nghĩa", "heading", 1),
+        ("Điều 2: Phạm vi", "heading", 1),
+        ("ĐIỀU 5 PHẠT VI PHẠM", "heading", 1),
+        ("Khoản 3.1 Thanh toán", "heading", 1),
+        ("Phụ lục A Bảng giá", "heading", 1),
+        ("PHỤ LỤC I Danh mục tài sản", "heading", 1),
+        ("Chương II Quy định chung", "heading", 1),
+        ("Mục 4. Quyền và nghĩa vụ", "heading", 1),
+        ("Điều kiện thanh toán", "paragraph", None),
+        (long_dieu_paragraph, "paragraph", None),
+        ("Article 1. Definitions", "paragraph", None),
+        ("Article 5 Confidentiality", "heading", 1),
+    ]
+
+
+def test_parse_document_version_normalizes_nfd_vietnamese_docx_to_nfc(session_factory, tmp_path: Path):
+    import unicodedata
+
+    heading_nfc = "Điều 1. Thanh toán"
+    clause_nfc = "Bên mua thanh toán đúng hạn theo đơn giá đã thỏa thuận."
+    file_path = tmp_path / "vietnamese-nfd.docx"
+    _save_docx(
+        file_path,
+        [
+            (unicodedata.normalize("NFD", heading_nfc), None),
+            (unicodedata.normalize("NFD", clause_nfc), None),
+        ],
+    )
+    version_id = _create_document_version(session_factory, file_path)
+
+    with session_factory() as session:
+        version = session.get(DocumentVersion, version_id)
+        assert version is not None
+        parsed_version = document_parser.parse_document_version(session, version)
+        blocks = list(
+            session.scalars(
+                select(DocumentBlock)
+                .where(DocumentBlock.parse_run_id == parsed_version.active_parse_run_id)
+                .order_by(DocumentBlock.order_index)
+            )
+        )
+
+    assert parsed_version.parse_status == "parsed"
+    assert [block.normalized_content for block in blocks] == [heading_nfc, clause_nfc]
+    assert [block.block_type for block in blocks] == ["heading", "paragraph"]
+    assert all(unicodedata.is_normalized("NFC", block.normalized_content) for block in blocks)
+
+

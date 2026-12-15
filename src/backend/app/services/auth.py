@@ -382,6 +382,8 @@ def decline_pending_project_invitation(
         invite_token=invite_token,
     )
     declined_email = invitation.email
+    declined_project_id = invitation.project_id
+    declined_role = invitation.role
     project_invitation_service.decline_project_invitation(session, invitation)
     pending_invitations = (
         project_invitation_service.list_pending_invitations_for_email(session, user.email)
@@ -390,6 +392,8 @@ def decline_pending_project_invitation(
     )
     return {
         "invitation_id": invitation_id,
+        "project_id": declined_project_id,
+        "role": declined_role,
         "email": declined_email,
         "pending_project_invitations": pending_invitations,
     }

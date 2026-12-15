@@ -414,3 +414,79 @@ def test_parse_document_version_persists_table_truth_inside_footnote_surface(ses
     }
     assert parsed_snapshot["table_count"] == 1
     assert parsed_snapshot["row_count"] == 2
+
+
+def test_parse_document_version_resolves_absolute_and_parent_relative_note_targets(
+    session_factory,
+    tmp_path: Path,
+):
+    file_path = tmp_path / "notes-absolute-and-parent-targets.docx"
+    _save_docx_with_notes(
+        file_path,
+        body_paragraphs=[
+            ("Điều 1. Định nghĩa", "Heading 1"),
+            ("Đoạn văn có chú thích chân trang.", None),
+            ("Đoạn văn có chú thích cuối tài liệu.", None),
+        ],
+        footnotes=[
+            {
+                "id": 2,
+                "items": [{"type": "paragraph", "text": "Nội dung footnote từ đường dẫn tuyệt đối."}],
+            }
+        ],
+        endnotes=[
+            {
+                "id": 3,
+                "items": [{"type": "paragraph", "text": "Nội dung endnote từ thư mục customXml."}],
+            }
+        ],
+    )
+
+    with ZipFile(file_path, "r") as archive:
+        entries = {info.filename: archive.read(info.filename) for info in archive.infolist()}
+
+    # Move endnotes to customXml/x.xml and rewrite rel targets to "/word/footnotes.xml" and "../customXml/x.xml"
+    entries["customXml/x.xml"] = entries.pop("word/endnotes.xml")
+    rels_root = etree.fromstring(entries["word/_rels/document.xml.rels"])
+    for rel in rels_root.xpath("./rel:Relationship", namespaces=_NSMAP):
+        if rel.get("Type") == f"{_OFFICE_REL_NS}/footnotes":
+            rel.set("Target", "/word/footnotes.xml")
+        elif rel.get("Type") == f"{_OFFICE_REL_NS}/endnotes":
+            rel.set("Target", "../customXml/x.xml")
+    entries["word/_rels/document.xml.rels"] = etree.tostring(
+        rels_root,
+        xml_declaration=True,
+        encoding="UTF-8",
+        standalone=True,
+    )
+
+    with ZipFile(file_path, "w") as archive:
+        for filename, payload in entries.items():
+            archive.writestr(filename, payload)
+
+    version_id = _create_document_version(session_factory, file_path)
+
+    with session_factory() as session:
+        version = session.get(DocumentVersion, version_id)
+        assert version is not None
+        parsed_version = document_parser.parse_document_version(session, version)
+        surfaces = list(
+            session.scalars(
+                select(DocumentSurface)
+                .where(DocumentSurface.parse_run_id == parsed_version.active_parse_run_id)
+                .order_by(DocumentSurface.logical_order_index)
+            )
+        )
+        blocks = list(
+            session.scalars(
+                select(DocumentBlock)
+                .where(DocumentBlock.parse_run_id == parsed_version.active_parse_run_id)
+                .order_by(DocumentBlock.order_index)
+            )
+        )
+
+    assert parsed_version.parse_status == "parsed"
+    assert [surface.surface_key for surface in surfaces] == ["body-main", "footnote-2", "endnote-3"]
+    assert "Nội dung footnote từ đường dẫn tuyệt đối." in [block.normalized_content for block in blocks]
+    assert "Nội dung endnote từ thư mục customXml." in [block.normalized_content for block in blocks]
+

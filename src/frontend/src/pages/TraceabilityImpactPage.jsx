@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { decodeId } from "../lib/idCodec";
 import { Toast } from "../components/Toast";
-import { diffWords } from "diff";
+import { computeWordDiff } from "../lib/textDiff";
 
 import { useAuth } from "../auth/AuthContext";
 import { useOptionalActiveProject } from "../context/ActiveProjectContext";
@@ -233,10 +233,7 @@ export function TraceabilityImpactPage() {
 
   /* Word-level diff for mini context panel */
   const diffParts = useMemo(() => {
-    const old = changeItem?.old_content ?? "";
-    const nw = changeItem?.new_content ?? "";
-    if (!old && !nw) return [];
-    return diffWords(old, nw);
+    return computeWordDiff(changeItem?.old_content, changeItem?.new_content);
   }, [changeItem?.id, changeItem?.old_content, changeItem?.new_content]);
 
   const CT_CFG = {

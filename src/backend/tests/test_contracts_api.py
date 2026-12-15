@@ -2334,3 +2334,108 @@ def test_contract_schemas_enforce_varchar_max_lengths(client, auth_headers):
             headers=auth_headers,
         )
         assert patch_response.status_code == 422
+
+
+def test_contract_chat_retrieves_vietnamese_clauses_with_and_without_accents(client, auth_headers):
+    project_response = client.post(
+        "/api/v1/projects",
+        json={"name": "Vietnamese Chat Project", "description": "Vietnamese retrieval"},
+        headers=auth_headers,
+    )
+    assert project_response.status_code == 201
+    project_id = project_response.json()["data"]["id"]
+
+    contract_response = client.post(
+        f"/api/v1/projects/{project_id}/contracts",
+        json={
+            "title": "Hợp đồng dịch vụ phần mềm",
+            "contract_type": "MSA",
+            "description": "Vietnamese contract chat retrieval test",
+        },
+        headers=auth_headers,
+    )
+    assert contract_response.status_code == 201
+    contract_id = contract_response.json()["data"]["id"]
+
+    docx_payload = _build_contract_docx(
+        [
+            ("Điều 1. Định nghĩa", None),
+            ("Hợp đồng này quy định việc cung cấp dịch vụ phát triển phần mềm.", None),
+            ("Điều 4. Phương thức thanh toán", None),
+            ("Thanh toán được thực hiện bằng chuyển khoản ngân hàng trong vòng 15 ngày.", None),
+            ("Điều 5. Phạt chậm thanh toán", None),
+            ("Phạt chậm thanh toán được tính bằng 0,05% mỗi ngày trên số tiền quá hạn.", None),
+            ("Điều 6. Bồi thường thiệt hại", None),
+            ("Bên vi phạm phải bồi thường thiệt hại trực tiếp cho bên bị vi phạm.", None),
+        ]
+    )
+    draft_response = client.post(
+        f"/api/v1/contracts/{contract_id}/drafts",
+        files={
+            "file": (
+                "hop-dong.docx",
+                docx_payload,
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+        data={"draft_label": "v1.0"},
+        headers=auth_headers,
+    )
+    assert draft_response.status_code == 201
+    draft_id = draft_response.json()["data"]["id"]
+
+    parse_response = client.post(
+        f"/api/v1/document-versions/{draft_id}/parse",
+        headers=auth_headers,
+    )
+    assert parse_response.status_code == 200
+
+    session_response = client.post(
+        f"/api/v1/contracts/{contract_id}/chat/sessions",
+        json={"draft_id": draft_id, "title": "Vietnamese QA"},
+        headers=auth_headers,
+    )
+    assert session_response.status_code == 201
+    session_id = session_response.json()["data"]["id"]
+
+    for query in ("phạt chậm thanh toán", "phat cham thanh toan"):
+        message_response = client.post(
+            f"/api/v1/contracts/{contract_id}/chat/sessions/{session_id}/messages",
+            json={"query": query},
+            headers=auth_headers,
+        )
+        assert message_response.status_code == 201
+        assistant_message = message_response.json()["data"]["assistant_message"]
+        citations = assistant_message["citations"]
+        assert citations, f"Expected citations for query: {query}"
+        assert "Phạt chậm thanh toán" in citations[0]["content"]
+        assert "0,05%" in assistant_message["content"]
+
+    for query in ("bồi thường thiệt hại", "boi thuong thiet hai"):
+        message_response = client.post(
+            f"/api/v1/contracts/{contract_id}/chat/sessions/{session_id}/messages",
+            json={"query": query},
+            headers=auth_headers,
+        )
+        assert message_response.status_code == 201
+        assistant_message = message_response.json()["data"]["assistant_message"]
+        citations = assistant_message["citations"]
+        assert citations, f"Expected citations for query: {query}"
+        assert "bồi thường thiệt hại" in citations[0]["content"]
+
+
+def test_contract_chat_tokenize_keeps_folded_stop_words_filtered():
+    assert contract_chat._tokenize("Tôi là ai và phạt chậm thanh toán") == [
+        "ai",
+        "va",
+        "phat",
+        "cham",
+        "thanh",
+        "toan",
+    ]
+    assert contract_chat._tokenize("What is the liability cap for this contract?") == [
+        "liability",
+        "cap",
+        "contract",
+    ]
+

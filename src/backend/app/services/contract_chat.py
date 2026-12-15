@@ -20,9 +20,11 @@ from app.services.llm_adapter import (
     ProviderRequestCancelled,
     create_interactive_llm_adapter,
 )
+from app.services.text_normalization import fold as fold_text
+from app.services.text_normalization import nfc as nfc_text
+from app.services.text_normalization import tokenize as tokenize_text
 
 
-_TOKEN_RE = re.compile(r"[A-Za-z0-9]+")
 _CHAT_RETRIEVAL_LIMIT = 16
 _CHAT_CONTEXT_LIMIT = 4
 _CHAT_MEMORY_HISTORY_LIMIT = 12
@@ -57,6 +59,7 @@ _STOP_WORDS = {
     "who",
     "you",
 }
+_FOLDED_STOP_WORDS = frozenset(fold_text(word) for word in _STOP_WORDS)
 logger = logging.getLogger(__name__)
 _NAME_DECLARATION_PATTERNS = (
     re.compile(r"\b(?:my\s+name\s+is|call\s+me)\s+([^.!?\n]+)", re.IGNORECASE),
@@ -716,22 +719,25 @@ def _select_compare_change_items(
     query_tokens = set(_tokenize(_expand_query(query)))
     scored: list[tuple[float, int, ChangeItem]] = []
     for index, change_item in enumerate(change_items):
-        haystack = " ".join(
-            value
-            for value in (
-                change_item.section_title,
-                change_item.change_type,
-                change_item.old_content,
-                change_item.new_content,
-                change_item.summary,
+        haystack = fold_text(
+            " ".join(
+                value
+                for value in (
+                    change_item.section_title,
+                    change_item.change_type,
+                    change_item.old_content,
+                    change_item.new_content,
+                    change_item.summary,
+                )
+                if value
             )
-            if value
-        ).lower()
+        )
+        section_haystack = fold_text(change_item.section_title)
         score = 0.0
         for token in query_tokens:
             if token in haystack:
                 score += 1.0
-        if change_item.section_title and any(token in change_item.section_title.lower() for token in query_tokens):
+        if section_haystack and any(token in section_haystack for token in query_tokens):
             score += 1.0
         if score > 0:
             scored.append((score, index, change_item))
@@ -1123,8 +1129,8 @@ def _expand_query(query: str) -> str:
 def _score_chat_block(expanded_query: str, block: dict[str, object]) -> float:
     section_title = str(block.get("section_title") or "")
     content = str(block.get("content") or "")
-    haystack = f"{section_title} {content}".lower()
-    section_haystack = section_title.lower()
+    haystack = fold_text(f"{section_title} {content}")
+    section_haystack = fold_text(section_title)
     query_tokens = set(_tokenize(expanded_query))
 
     lexical_score = 0.0
@@ -1146,9 +1152,9 @@ def _score_chat_block(expanded_query: str, block: dict[str, object]) -> float:
 
 def _tokenize(value: str) -> list[str]:
     return [
-        token.lower()
-        for token in _TOKEN_RE.findall(value)
-        if token.lower() not in _STOP_WORDS
+        token
+        for token in tokenize_text(value)
+        if token not in _FOLDED_STOP_WORDS
     ]
 
 
@@ -1165,7 +1171,7 @@ def _is_heading_only_block(block: dict[str, object]) -> bool:
 
 
 def _normalize_heading_text(value: str) -> str:
-    normalized = value.strip().lower()
+    normalized = nfc_text(value).strip().lower()
     normalized = re.sub(r"^\d+(\.\d+)*\.?\s+", "", normalized)
     normalized = re.sub(r"\s+", " ", normalized)
     return normalized
