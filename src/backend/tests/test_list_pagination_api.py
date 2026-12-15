@@ -172,3 +172,150 @@ def test_requirements_test_cases_and_members_support_pagination_and_status_filte
     members_page = client.get(f"/api/v1/projects/{project_id}/members?limit=1&offset=0", headers=auth_headers)
     assert members_page.status_code == 200
     assert members_page.json()["meta"] == {"total": 1, "limit": 1, "offset": 0, "has_more": False}
+
+
+def test_secondary_list_endpoints_support_limit_offset_and_meta(
+    client,
+    auth_headers,
+    register_user,
+    session_factory,
+):
+    from io import BytesIO
+    from docx import Document as DocxDocument
+    from app.models import User
+
+    def make_docx(lines: list[str]) -> bytes:
+        doc = DocxDocument()
+        doc.add_paragraph("1. Scope", style="Heading 1")
+        for line in lines:
+            doc.add_paragraph(line)
+        buf = BytesIO()
+        doc.save(buf)
+        return buf.getvalue()
+
+    proj = client.post("/api/v1/projects", json={"name": "Secondary Paging"}, headers=auth_headers).json()["data"]
+    project_id = proj["id"]
+
+    # Verified invitee sees paginated /auth/my-invitations.
+    invitee = register_user(email="myinv-pager@example.com", display_name="Invitee Pager")
+    with session_factory() as session:
+        u = session.get(User, invitee["user"]["id"])
+        u.email_verified = True
+        session.add(u)
+        session.commit()
+    client.post(
+        f"/api/v1/projects/{project_id}/members",
+        json={"user_email": "myinv-pager@example.com", "role": "viewer"},
+        headers=auth_headers,
+    )
+    my_inv = client.get("/api/v1/auth/my-invitations?limit=1&offset=0", headers=invitee["headers"])
+    assert my_inv.status_code == 200
+    assert my_inv.json()["meta"] == {"total": 1, "limit": 1, "offset": 0, "has_more": False}
+
+    # Contract + drafts + compare run + clause changes + chat sessions/messages + mappings + batch items.
+    contract = client.post(
+        f"/api/v1/projects/{project_id}/contracts",
+        json={"title": "Master Agreement", "contract_type": "MSA"},
+        headers=auth_headers,
+    ).json()["data"]
+    contract_id = contract["id"]
+    d1 = client.post(
+        f"/api/v1/contracts/{contract_id}/drafts",
+        data={"draft_label": "v1"},
+        files={"file": ("v1.docx", make_docx(["Clause A.", "Clause B."]), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+        headers=auth_headers,
+    ).json()["data"]
+    d2 = client.post(
+        f"/api/v1/contracts/{contract_id}/drafts",
+        data={"draft_label": "v2"},
+        files={"file": ("v2.docx", make_docx(["Clause A revised.", "Clause B revised.", "Clause C added."]), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+        headers=auth_headers,
+    ).json()["data"]
+    assert client.post(f"/api/v1/contract-drafts/{d1['id']}/parse", headers=auth_headers).status_code == 200
+    assert client.post(f"/api/v1/contract-drafts/{d2['id']}/parse", headers=auth_headers).status_code == 200
+
+    cr1 = client.post(
+        f"/api/v1/contracts/{contract_id}/compare-runs",
+        json={"source_draft_id": d1["id"], "target_draft_id": d2["id"]},
+        headers=auth_headers,
+    ).json()["data"]
+    compare_runs_page = client.get(
+        f"/api/v1/contracts/{contract_id}/compare-runs?limit=1&offset=0",
+        headers=auth_headers,
+    )
+    assert compare_runs_page.status_code == 200
+    assert compare_runs_page.json()["meta"] == {"total": 1, "limit": 1, "offset": 0, "has_more": False}
+
+    clause_page = client.get(
+        f"/api/v1/contract-compare-runs/{cr1['id']}/clause-changes?limit=2&offset=0",
+        headers=auth_headers,
+    )
+    assert clause_page.status_code == 200
+    assert len(clause_page.json()["data"]) == 2
+    assert clause_page.json()["meta"]["total"] >= 3
+    assert clause_page.json()["meta"]["has_more"] is True
+
+    chat_session = client.post(
+        f"/api/v1/contracts/{contract_id}/chat/sessions",
+        json={"draft_id": d2["id"], "title": "Session 1"},
+        headers=auth_headers,
+    ).json()["data"]
+    sessions_page = client.get(
+        f"/api/v1/contracts/{contract_id}/chat/sessions?limit=1&offset=0",
+        headers=auth_headers,
+    )
+    assert sessions_page.status_code == 200
+    assert sessions_page.json()["meta"] == {"total": 1, "limit": 1, "offset": 0, "has_more": False}
+
+    msgs_page = client.get(
+        f"/api/v1/contracts/{contract_id}/chat/sessions/{chat_session['id']}/messages?limit=10&offset=0",
+        headers=auth_headers,
+    )
+    assert msgs_page.status_code == 200
+    assert msgs_page.json()["meta"] == {"total": 0, "limit": 10, "offset": 0, "has_more": False}
+
+    req = client.post(
+        f"/api/v1/projects/{project_id}/requirements",
+        json={"document_id": contract_id, "requirement_code": "REQ-MAP-1", "title": "Obligation"},
+        headers=auth_headers,
+    ).json()["data"]
+    for idx in range(2):
+        tc = client.post(
+            f"/api/v1/projects/{project_id}/test-cases",
+            json={"test_case_code": f"TC-MAP-{idx + 1}", "title": f"Check {idx + 1}"},
+            headers=auth_headers,
+        ).json()["data"]
+        client.post(
+            f"/api/v1/requirements/{req['id']}/test-case-mappings",
+            json={"test_case_id": tc["id"]},
+            headers=auth_headers,
+        )
+    mappings_page = client.get(
+        f"/api/v1/requirements/{req['id']}/test-case-mappings?limit=1&offset=0",
+        headers=auth_headers,
+    )
+    assert mappings_page.status_code == 200
+    assert len(mappings_page.json()["data"]) == 1
+    assert mappings_page.json()["meta"] == {"total": 2, "limit": 1, "offset": 0, "has_more": True}
+
+    cand_page = client.get(
+        f"/api/v1/document-versions/{d2['id']}/requirement-candidates?limit=5&offset=0",
+        headers=auth_headers,
+    )
+    assert cand_page.status_code == 200
+    assert cand_page.json()["meta"] == {"total": 0, "limit": 5, "offset": 0, "has_more": False}
+
+    batch_job = client.post(
+        f"/api/v1/compare-runs/{cr1['id']}/ai-review-drafts/generate",
+        json={"force_regenerate": False},
+        headers=auth_headers,
+    ).json()["data"]
+    batch_items_page = client.get(
+        f"/api/v1/ai-batch-jobs/{batch_job['job_id']}/items?limit=1&offset=0",
+        headers=auth_headers,
+    )
+    assert batch_items_page.status_code == 200
+    assert len(batch_items_page.json()["data"]) == 1
+    assert batch_items_page.json()["meta"]["total"] >= 3
+    assert batch_items_page.json()["meta"]["has_more"] is True
+

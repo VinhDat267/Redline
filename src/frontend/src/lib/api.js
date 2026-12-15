@@ -405,7 +405,7 @@ export function listProjectActivityLogs(token, projectId, { limit, offset } = {}
   return apiRequest(`/api/v1/projects/${projectId}/activity-logs${query}`, { token });
 }
 
-export function listProjectActivityLogsPage(token, projectId, { limit = 50, offset = 0 } = {}) {
+export function listProjectActivityLogsPage(token, projectId, { limit, offset } = {}) {
   const query = buildQueryString({ limit, offset });
   return apiRequestWithMeta(`/api/v1/projects/${projectId}/activity-logs${query}`, { token });
 }
@@ -454,8 +454,9 @@ export function acceptProjectInvitation(token, invitationId, inviteToken) {
   });
 }
 
-export function listMyPendingInvitations(token) {
-  return apiRequest("/api/v1/auth/my-invitations", { token });
+export function listMyPendingInvitations(token, { limit, offset } = {}) {
+  const query = buildQueryString({ limit, offset });
+  return apiRequest(`/api/v1/auth/my-invitations${query}`, { token });
 }
 
 export function declineMyProjectInvitation(token, invitationId, inviteToken) {
@@ -580,12 +581,14 @@ export async function getContract(token, contractId) {
   return normalizeContract(contract);
 }
 
-export function listDocumentVersions(token, documentId) {
-  return apiRequest(`/api/v1/documents/${documentId}/versions`, { token });
+export function listDocumentVersions(token, documentId, { limit, offset } = {}) {
+  const query = buildQueryString({ limit, offset });
+  return apiRequest(`/api/v1/documents/${documentId}/versions${query}`, { token });
 }
 
-export async function listContractDrafts(token, contractId) {
-  const drafts = await apiRequest(`/api/v1/contracts/${contractId}/drafts`, { token });
+export async function listContractDrafts(token, contractId, { limit, offset } = {}) {
+  const query = buildQueryString({ limit, offset });
+  const drafts = await apiRequest(`/api/v1/contracts/${contractId}/drafts${query}`, { token });
   return Array.isArray(drafts) ? drafts.map(normalizeContractDraft) : [];
 }
 
@@ -678,8 +681,9 @@ export function getParserSurface(token, versionId, surfaceId) {
   return apiRequest(`/api/v1/document-versions/${versionId}/parser-surfaces/${surfaceId}`, { token });
 }
 
-export function listRequirementCandidates(token, versionId) {
-  return apiRequest(`/api/v1/document-versions/${versionId}/requirement-candidates`, { token });
+export function listRequirementCandidates(token, versionId, { limit, offset } = {}) {
+  const query = buildQueryString({ limit, offset });
+  return apiRequest(`/api/v1/document-versions/${versionId}/requirement-candidates${query}`, { token });
 }
 
 export function generateRequirementCandidates(
@@ -734,6 +738,8 @@ export async function listContractCompareRuns(token, contractId, options = {}) {
   const params = new URLSearchParams();
   if (options.latestPerPair) params.set("latest_per_pair", "true");
   if (options.freshOnly) params.set("fresh_only", "true");
+  if (options.limit !== undefined && options.limit !== null) params.set("limit", String(options.limit));
+  if (options.offset !== undefined && options.offset !== null) params.set("offset", String(options.offset));
   const query = params.toString();
   const compareRuns = await apiRequest(
     `/api/v1/contracts/${contractId}/compare-runs${query ? `?${query}` : ""}`,
@@ -777,8 +783,9 @@ export function listCompareRunChangeItems(token, compareRunId, options = {}) {
   return apiRequest(`/api/v1/compare-runs/${compareRunId}/change-items${query ? `?${query}` : ""}`, { token });
 }
 
-export function listContractClauseChanges(token, compareRunId) {
-  return apiRequest(`/api/v1/contract-compare-runs/${compareRunId}/clause-changes`, { token });
+export function listContractClauseChanges(token, compareRunId, { limit, offset } = {}) {
+  const query = buildQueryString({ limit, offset });
+  return apiRequest(`/api/v1/contract-compare-runs/${compareRunId}/clause-changes${query}`, { token });
 }
 
 export async function exportReviewReport(token, compareRunId) {
@@ -980,8 +987,9 @@ export async function exportCompareRunDocx(token, compareRunId, summaryText = nu
   URL.revokeObjectURL(url);
 }
 
-export function listProjectRequirements(token, projectId) {
-  return apiRequest(`/api/v1/projects/${projectId}/requirements`, { token });
+export function listProjectRequirements(token, projectId, { limit, offset } = {}) {
+  const query = buildQueryString({ limit, offset });
+  return apiRequest(`/api/v1/projects/${projectId}/requirements${query}`, { token });
 }
 
 export function createProjectRequirement(token, projectId, payload) {
@@ -1038,8 +1046,9 @@ export function deleteRequirementLink(token, changeItemId, requirementId) {
   });
 }
 
-export function listProjectTestCases(token, projectId) {
-  return apiRequest(`/api/v1/projects/${projectId}/test-cases`, { token });
+export function listProjectTestCases(token, projectId, { limit, offset } = {}) {
+  const query = buildQueryString({ limit, offset });
+  return apiRequest(`/api/v1/projects/${projectId}/test-cases${query}`, { token });
 }
 
 export function createProjectTestCase(token, projectId, payload) {
@@ -1065,8 +1074,9 @@ export function deleteTestCase(token, testCaseId) {
   });
 }
 
-export function listRequirementTestCaseMappings(token, requirementId) {
-  return apiRequest(`/api/v1/requirements/${requirementId}/test-case-mappings`, { token });
+export function listRequirementTestCaseMappings(token, requirementId, { limit, offset } = {}) {
+  const query = buildQueryString({ limit, offset });
+  return apiRequest(`/api/v1/requirements/${requirementId}/test-case-mappings${query}`, { token });
 }
 
 export function createRequirementTestCaseMapping(token, requirementId, testCaseId, notes = "") {
@@ -1084,8 +1094,9 @@ export function deleteRequirementTestCaseMapping(token, requirementId, testCaseI
   });
 }
 
-export function listContractChatSessions(token, contractId) {
-  return apiRequest(`/api/v1/contracts/${contractId}/chat/sessions`, { token });
+export function listContractChatSessions(token, contractId, { limit, offset } = {}) {
+  const query = buildQueryString({ limit, offset });
+  return apiRequest(`/api/v1/contracts/${contractId}/chat/sessions${query}`, { token });
 }
 
 export function createContractChatSession(token, contractId, payload) {
@@ -1096,8 +1107,9 @@ export function createContractChatSession(token, contractId, payload) {
   });
 }
 
-export function listContractChatMessages(token, contractId, sessionId) {
-  return apiRequest(`/api/v1/contracts/${contractId}/chat/sessions/${sessionId}/messages`, { token });
+export function listContractChatMessages(token, contractId, sessionId, { limit, offset } = {}) {
+  const query = buildQueryString({ limit, offset });
+  return apiRequest(`/api/v1/contracts/${contractId}/chat/sessions/${sessionId}/messages${query}`, { token });
 }
 
 export function sendContractChatMessage(token, contractId, sessionId, payload) {

@@ -1535,4 +1535,75 @@ describe("ProjectDetailPage", () => {
     expect(screen.getByText("Expired")).toBeInTheDocument();
     expect(screen.getByText("Pending")).toBeInTheDocument();
   });
+
+  test("paginates activity logs with total count badge and Load more button", async () => {
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+      if (url.endsWith("/api/v1/projects/1") && method === "GET") {
+        return Promise.resolve(jsonResponse(buildProjectPayload({ current_user_role: "owner" })));
+      }
+      if (url.endsWith("/api/v1/projects/1/members") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      if (url.endsWith("/api/v1/projects/1/invitations") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      if (url.includes("/api/v1/projects/1/activity-logs") && method === "GET") {
+        if (url.includes("offset=1")) {
+          return Promise.resolve(
+            jsonResponse({
+              data: [
+                {
+                  id: 201,
+                  action: "updated",
+                  entity_type: "document",
+                  description: "Older activity event",
+                  created_at: "2026-03-25T08:00:00Z"
+                }
+              ],
+              meta: { total: 2, limit: 50, offset: 1, has_more: false }
+            })
+          );
+        }
+        return Promise.resolve(
+          jsonResponse({
+            data: [
+              {
+                id: 202,
+                action: "created",
+                entity_type: "document",
+                description: "Newest activity event",
+                created_at: "2026-03-26T08:00:00Z"
+              }
+            ],
+            meta: { total: 2, limit: 50, offset: 0, has_more: true }
+          })
+        );
+      }
+      if (url.includes("/api/v1/projects/1/") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      if (url.includes("/api/v1/auth/my-invitations")) {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url} ${method}`));
+    });
+
+    renderProjectDetail();
+
+    const activityTab = await screen.findByRole("tab", { name: /activity/i });
+    expect(within(activityTab).getByText("2")).toBeInTheDocument();
+
+    fireEvent.click(activityTab);
+    expect(await screen.findByText("Newest activity event")).toBeInTheDocument();
+    expect(screen.getByText("2 events")).toBeInTheDocument();
+
+    const loadMoreBtn = screen.getByRole("button", { name: /load more/i });
+    fireEvent.click(loadMoreBtn);
+
+    expect(await screen.findByText("Older activity event")).toBeInTheDocument();
+    expect(screen.getByText("Newest activity event")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /load more/i })).not.toBeInTheDocument();
+  });
 });

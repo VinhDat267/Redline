@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Callable, Iterable
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.config import settings
@@ -110,24 +110,60 @@ def get_llm_adapter() -> LLMAdapter:
     return create_interactive_llm_adapter()
 
 
-def list_chat_sessions(session: Session, contract_id: int) -> list[ChatSession]:
-    return list(
-        session.scalars(
-            select(ChatSession)
-            .where(ChatSession.contract_id == contract_id)
-            .order_by(ChatSession.id)
+def count_chat_sessions(session: Session, contract_id: int) -> int:
+    return int(
+        session.scalar(
+            select(func.count(ChatSession.id)).where(ChatSession.contract_id == contract_id)
         )
+        or 0
     )
 
 
-def list_chat_messages(session: Session, chat_session_id: int) -> list[ChatMessage]:
-    return list(
-        session.scalars(
-            select(ChatMessage)
-            .where(ChatMessage.session_id == chat_session_id)
-            .order_by(ChatMessage.id)
-        )
+def list_chat_sessions(
+    session: Session,
+    contract_id: int,
+    *,
+    limit: int | None = None,
+    offset: int = 0,
+) -> list[ChatSession]:
+    stmt = (
+        select(ChatSession)
+        .where(ChatSession.contract_id == contract_id)
+        .order_by(ChatSession.id)
     )
+    if offset > 0:
+        stmt = stmt.offset(offset)
+    if limit is not None:
+        stmt = stmt.limit(limit)
+    return list(session.scalars(stmt))
+
+
+def count_chat_messages(session: Session, chat_session_id: int) -> int:
+    return int(
+        session.scalar(
+            select(func.count(ChatMessage.id)).where(ChatMessage.session_id == chat_session_id)
+        )
+        or 0
+    )
+
+
+def list_chat_messages(
+    session: Session,
+    chat_session_id: int,
+    *,
+    limit: int | None = None,
+    offset: int = 0,
+) -> list[ChatMessage]:
+    stmt = (
+        select(ChatMessage)
+        .where(ChatMessage.session_id == chat_session_id)
+        .order_by(ChatMessage.id)
+    )
+    if offset > 0:
+        stmt = stmt.offset(offset)
+    if limit is not None:
+        stmt = stmt.limit(limit)
+    return list(session.scalars(stmt))
 
 
 def create_chat_session(

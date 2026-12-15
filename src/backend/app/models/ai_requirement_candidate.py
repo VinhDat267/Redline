@@ -19,6 +19,7 @@ class AIRequirementCandidate(Base):
             name="uq_ai_requirement_candidate_source",
         ),
         Index("ix_ai_req_candidates_version_status", "document_version_id", "status"),
+        Index("ix_ai_req_candidates_version_parse_id", "document_version_id", "parse_run_id", "id"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)

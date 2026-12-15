@@ -753,3 +753,69 @@ def test_ai_task_jobs_migration_sqlite_and_offline_postgres(tmp_path: Path):
         settings.database_url = original_database_url
 
 
+def test_aligned_feed_and_candidate_indexes_migration_sqlite_and_offline_postgres(tmp_path: Path):
+    database_file = tmp_path / "alembic-aligned-indexes.db"
+    database_url = f"sqlite:///{database_file.as_posix()}"
+    alembic_config = Config(str(BACKEND_ROOT / "alembic.ini"))
+    original_database_url = settings.database_url
+
+    try:
+        settings.database_url = database_url
+        command.upgrade(alembic_config, "p0q1r2s3t4u5")
+        engine = create_engine(database_url, connect_args={"check_same_thread": False})
+        inspector = inspect(engine)
+        assert "ix_user_notifications_user_id_id" not in {
+            idx["name"] for idx in inspector.get_indexes("user_notifications")
+        }
+
+        command.upgrade(alembic_config, "q1r2s3t4u5v6")
+        inspector = inspect(engine)
+        assert {
+            "ix_user_notifications_user_id_id",
+            "ix_user_notifications_user_read_id",
+        } <= {idx["name"] for idx in inspector.get_indexes("user_notifications")}
+        assert "ix_ai_req_candidates_version_parse_id" in {
+            idx["name"] for idx in inspector.get_indexes("ai_requirement_candidates")
+        }
+        assert "ix_activity_logs_project_created_id" in {
+            idx["name"] for idx in inspector.get_indexes("activity_logs")
+        }
+
+        command.downgrade(alembic_config, "p0q1r2s3t4u5")
+        inspector = inspect(engine)
+        assert "ix_user_notifications_user_id_id" not in {
+            idx["name"] for idx in inspector.get_indexes("user_notifications")
+        }
+        assert "ix_ai_req_candidates_version_parse_id" not in {
+            idx["name"] for idx in inspector.get_indexes("ai_requirement_candidates")
+        }
+        assert "ix_activity_logs_project_created_id" not in {
+            idx["name"] for idx in inspector.get_indexes("activity_logs")
+        }
+
+        command.upgrade(alembic_config, "head")
+        engine.dispose()
+
+        pg_up_sql = StringIO()
+        pg_up_cfg = Config(str(BACKEND_ROOT / "alembic.ini"))
+        pg_up_cfg.output_buffer = pg_up_sql
+        settings.database_url = "postgresql+psycopg://redline:secret@127.0.0.1:5432/redline"
+        command.upgrade(pg_up_cfg, "p0q1r2s3t4u5:q1r2s3t4u5v6", sql=True)
+        up_sql = pg_up_sql.getvalue()
+        assert "ix_user_notifications_user_id_id" in up_sql
+        assert "ix_user_notifications_user_read_id" in up_sql
+        assert "ix_ai_req_candidates_version_parse_id" in up_sql
+        assert "ix_activity_logs_project_created_id" in up_sql
+
+        pg_down_sql = StringIO()
+        pg_down_cfg = Config(str(BACKEND_ROOT / "alembic.ini"))
+        pg_down_cfg.output_buffer = pg_down_sql
+        command.downgrade(pg_down_cfg, "q1r2s3t4u5v6:p0q1r2s3t4u5", sql=True)
+        down_sql = pg_down_sql.getvalue()
+        assert "DROP INDEX" in down_sql
+        assert "ix_user_notifications_user_id_id" in down_sql
+    finally:
+        settings.database_url = original_database_url
+
+
+

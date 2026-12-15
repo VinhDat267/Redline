@@ -131,7 +131,6 @@ export function ReviewPanelPage() {
   const [reviewMessage, setReviewMessage] = useState("");
   const [commentMessage, setCommentMessage] = useState("");
   const [aiMessage, setAiMessage] = useState("");
-  const [_isLoading, setIsLoading] = useState(true);
   const [isSavingReview, setIsSavingReview] = useState(false);
   const [isSubmittingComment, setIsSubmittingComment] = useState(false);
   const [isRegeneratingAiDraft, setIsRegeneratingAiDraft] = useState(false);
@@ -190,12 +189,10 @@ export function ReviewPanelPage() {
     let isCurrent = true;
 
     async function loadReviewWorkspace() {
-      setIsLoading(true);
       setError("");
       setAiMessage("");
 
       if (!Number.isInteger(compareRunId) || compareRunId <= 0) {
-        setIsLoading(false);
         setError("Invalid comparison run ID format.");
         return;
       }
@@ -232,10 +229,6 @@ export function ReviewPanelPage() {
 
         if (isCurrent) {
           setError(loadError.message);
-        }
-      } finally {
-        if (isCurrent) {
-          setIsLoading(false);
         }
       }
     }

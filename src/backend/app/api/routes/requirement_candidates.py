@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from app.api.dependencies import get_current_user, get_db_session
 from app.models import User
 from app.schemas.ai_task_job import AITaskJobRead
+from app.schemas.pagination import MAX_PAGE_LIMIT, slice_sequence_page
 from app.schemas.requirement_candidate import (
     RequirementCandidateGenerateRequest,
     RequirementCandidateGenerationRead,
@@ -23,12 +24,19 @@ router = APIRouter(tags=["requirement-candidates"], dependencies=[Depends(get_cu
 @router.get("/document-versions/{version_id}/requirement-candidates")
 def list_requirement_candidates(
     version_id: int,
+    limit: int | None = Query(default=None, ge=1, le=MAX_PAGE_LIMIT),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
     version = project_access_service.ensure_document_version_access_or_404(database, version_id, current_user.id)
     result = candidate_service.list_requirement_candidates(database, version)
-    return {"data": RequirementCandidateListRead.model_validate(result).model_dump(mode="json")}
+    page_candidates, meta = slice_sequence_page(result["candidates"], limit=limit, offset=offset)
+    page_result = {**result, "candidates": page_candidates}
+    return {
+        "data": RequirementCandidateListRead.model_validate(page_result).model_dump(mode="json"),
+        "meta": meta,
+    }
 
 
 @router.post("/document-versions/{version_id}/requirement-candidates/generate")

@@ -12,6 +12,7 @@ from app.models import (
     AIBatchJobItem,
     AIRequirementCandidate,
     AIReviewDraft,
+    AITaskJob,
     ChangeItem,
     ChangeItemRequirementLink,
     ChatAttempt,
@@ -453,6 +454,14 @@ def _seed_full_dependent_graph(session, *, suffix: str) -> dict[str, int]:
         requested_by_user_id=user.id,
         status="completed",
     )
+    task_job = AITaskJob(
+        project_id=project.id,
+        task_type="ai_summary",
+        target_type="compare_run",
+        target_id=compare_run.id,
+        status="completed",
+        requested_by_user_id=user.id,
+    )
     candidate = AIRequirementCandidate(
         document_version_id=v2.id,
         parse_run_id=pr2.id,
@@ -476,7 +485,7 @@ def _seed_full_dependent_graph(session, *, suffix: str) -> dict[str, int]:
         created_by_user_id=user.id,
         title="Compare chat",
     )
-    session.add_all([review_draft, comment, link, rtm, batch_job, candidate, draft_chat, compare_chat])
+    session.add_all([review_draft, comment, link, rtm, batch_job, task_job, candidate, draft_chat, compare_chat])
     session.flush()
 
     batch_item = AIBatchJobItem(job_id=batch_job.id, change_item_id=change_item.id, status="completed")
@@ -582,6 +591,7 @@ def test_sqlite_foreign_keys_pragma_enabled_and_document_project_cascade_delete(
         assert session.execute(text("SELECT COUNT(*) FROM activity_logs")).scalar_one() == 1
         assert session.execute(text("SELECT COUNT(*) FROM test_cases")).scalar_one() == 1
         assert session.execute(text("SELECT COUNT(*) FROM user_notifications")).scalar_one() == 1
+        assert session.execute(text("SELECT COUNT(*) FROM ai_task_jobs")).scalar_one() == 1
 
     # Seed a full project + document graph and verify raw SQL DELETE FROM projects.
     with session_factory() as session:
@@ -594,6 +604,7 @@ def test_sqlite_foreign_keys_pragma_enabled_and_document_project_cascade_delete(
             "project_invitations",
             "activity_logs",
             "test_cases",
+            "ai_task_jobs",
             "documents",
             "document_versions",
             "document_parse_runs",
@@ -617,7 +628,7 @@ def test_sqlite_foreign_keys_pragma_enabled_and_document_project_cascade_delete(
             "chat_messages",
             "chat_attempts",
         ):
-            if table in ("project_members", "project_invitations", "activity_logs", "test_cases"):
+            if table in ("project_members", "project_invitations", "activity_logs", "test_cases", "ai_task_jobs"):
                 count = session.execute(
                     text(f"SELECT COUNT(*) FROM {table} WHERE project_id = :pid"),
                     {"pid": proj_ids["project_id"]},
@@ -731,6 +742,7 @@ def test_composite_indexes_exist_for_project_and_status_filters(session_factory)
         },
         "ai_requirement_candidates": {
             "ix_ai_req_candidates_version_status",
+            "ix_ai_req_candidates_version_parse_id",
         },
         "project_invitations": {
             "ix_project_invitations_project_status",
@@ -738,10 +750,13 @@ def test_composite_indexes_exist_for_project_and_status_filters(session_factory)
         },
         "user_notifications": {
             "ix_user_notifications_user_read_created",
+            "ix_user_notifications_user_id_id",
+            "ix_user_notifications_user_read_id",
             "ix_user_notifications_project_id",
         },
         "activity_logs": {
             "ix_activity_logs_project_created",
+            "ix_activity_logs_project_created_id",
         },
         "requirements": {
             "ix_requirements_document_status",

@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, sessionmaker
 
@@ -110,18 +110,27 @@ def get_ai_batch_job_detail(session: Session, job_id: int) -> dict[str, object]:
     return serialize_job(job, active=job.status in ACTIVE_JOB_STATUSES)
 
 
-def list_ai_batch_job_items(session: Session, job_id: int) -> list[dict[str, object]]:
+def list_ai_batch_job_items(
+    session: Session,
+    job_id: int,
+    *,
+    limit: int | None = None,
+    offset: int = 0,
+) -> list[dict[str, object]]:
     job = session.get(AIBatchJob, job_id)
     if job is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="AI batch job not found")
 
-    items = list(
-        session.scalars(
-            select(AIBatchJobItem)
-            .where(AIBatchJobItem.job_id == job_id)
-            .order_by(AIBatchJobItem.id)
-        )
+    stmt = (
+        select(AIBatchJobItem)
+        .where(AIBatchJobItem.job_id == job_id)
+        .order_by(AIBatchJobItem.id)
     )
+    if offset:
+        stmt = stmt.offset(offset)
+    if limit is not None:
+        stmt = stmt.limit(limit)
+    items = list(session.scalars(stmt))
     return [
         {
             "job_item_id": item.id,
@@ -136,6 +145,18 @@ def list_ai_batch_job_items(session: Session, job_id: int) -> list[dict[str, obj
         }
         for item in items
     ]
+
+
+def count_ai_batch_job_items(session: Session, job_id: int) -> int:
+    job = session.get(AIBatchJob, job_id)
+    if job is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="AI batch job not found")
+    return int(
+        session.scalar(
+            select(func.count(AIBatchJobItem.id)).where(AIBatchJobItem.job_id == job_id)
+        )
+        or 0
+    )
 
 
 def get_active_ai_batch_job_summary(session: Session, compare_run_id: int) -> dict[str, object] | None:

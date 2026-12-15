@@ -1,18 +1,39 @@
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import Requirement, RequirementTestCaseMapping, TestCase
 
 
-def list_mappings_for_requirement(session: Session, requirement_id: int) -> list[RequirementTestCaseMapping]:
+def list_mappings_for_requirement(
+    session: Session,
+    requirement_id: int,
+    *,
+    limit: int | None = None,
+    offset: int = 0,
+) -> list[RequirementTestCaseMapping]:
     _get_requirement_or_404(session, requirement_id)
-    return list(
-        session.scalars(
-            select(RequirementTestCaseMapping)
-            .where(RequirementTestCaseMapping.requirement_id == requirement_id)
-            .order_by(RequirementTestCaseMapping.id)
+    stmt = (
+        select(RequirementTestCaseMapping)
+        .where(RequirementTestCaseMapping.requirement_id == requirement_id)
+        .order_by(RequirementTestCaseMapping.id)
+    )
+    if offset:
+        stmt = stmt.offset(offset)
+    if limit is not None:
+        stmt = stmt.limit(limit)
+    return list(session.scalars(stmt))
+
+
+def count_mappings_for_requirement(session: Session, requirement_id: int) -> int:
+    _get_requirement_or_404(session, requirement_id)
+    return int(
+        session.scalar(
+            select(func.count(RequirementTestCaseMapping.id)).where(
+                RequirementTestCaseMapping.requirement_id == requirement_id
+            )
         )
+        or 0
     )
 
 

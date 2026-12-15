@@ -1,7 +1,7 @@
 import logging
 import re
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, Response, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user, get_db_session
@@ -25,6 +25,7 @@ from app.schemas.auth import (
     UserProfileUpdateRequest,
     UserRead,
 )
+from app.schemas.pagination import MAX_PAGE_LIMIT, build_pagination_meta, slice_sequence_page
 from app.schemas.project_invitation import ProjectInvitationRead
 from app.services import activity_logs as activity_log_service
 from app.services import auth as auth_service
@@ -312,13 +313,22 @@ def accept_project_invitation(
 
 @router.get("/auth/my-invitations")
 def list_my_pending_invitations(
+    limit: int | None = Query(default=None, ge=1, le=MAX_PAGE_LIMIT),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
     if not auth_service.can_use_email_bound_invitations(current_user):
-        return {"data": []}
+        return {
+            "data": [],
+            "meta": build_pagination_meta(total=0, count=0, limit=limit, offset=offset),
+        }
     invitations = project_invitation_service.list_pending_invitations_for_email(database, current_user.email)
-    return {"data": [ProjectInvitationRead.model_validate(inv).model_dump(mode="json") for inv in invitations]}
+    page, meta = slice_sequence_page(invitations, limit=limit, offset=offset)
+    return {
+        "data": [ProjectInvitationRead.model_validate(inv).model_dump(mode="json") for inv in page],
+        "meta": meta,
+    }
 
 
 @router.post("/auth/project-invitations/{invitation_id}/decline", status_code=status.HTTP_200_OK)

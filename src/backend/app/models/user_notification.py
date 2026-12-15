@@ -12,6 +12,8 @@ class UserNotification(TimestampMixin, Base):
     __tablename__ = "user_notifications"
     __table_args__ = (
         Index("ix_user_notifications_user_read_created", "user_id", "is_read", "created_at"),
+        Index("ix_user_notifications_user_id_id", "user_id", "id"),
+        Index("ix_user_notifications_user_read_id", "user_id", "is_read", "id"),
         Index("ix_user_notifications_project_id", "project_id"),
     )
 

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 from fastapi import HTTPException, status
 from sqlalchemy import select, update
@@ -16,12 +16,6 @@ from app.services import contracts as contract_service
 ACTIVE_ATTEMPT_STATUSES = set(ACTIVE_CHAT_ATTEMPT_STATUSES)
 TERMINAL_ATTEMPT_STATUSES = {"done", "cancelled", "error"}
 _PARSED_DRAFT_STATUSES = {"parsed", "parsed_with_warnings"}
-
-
-def _as_utc_naive(value: datetime) -> datetime:
-    if value.tzinfo is None:
-        return value
-    return value.astimezone(UTC).replace(tzinfo=None)
 
 
 def expire_stale_active_attempts(

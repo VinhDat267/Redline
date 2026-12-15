@@ -210,7 +210,6 @@ export function ContractChatPage() {
   const [isStopping, setIsStopping] = useState(false);
   const [selectedCitationKey, setSelectedCitationKey] = useState("");
   const [error, setError] = useState("");
-  const [_showSessions, setShowSessions] = useState(false);
 
   useEffect(() => {
     streamAbortRef.current?.abort();
@@ -233,7 +232,6 @@ export function ContractChatPage() {
     setError("");
     setIsSending(false);
     setIsStopping(false);
-    setShowSessions(false);
 
     return () => {
       streamAbortRef.current?.abort();
@@ -514,7 +512,7 @@ export function ContractChatPage() {
 
   async function handleSelectSession(sid) {
     const requestContractId = contractId;
-    setSelectedSessionId(String(sid)); setShowSessions(false);
+    setSelectedSessionId(String(sid));
     try {
       const s = sessions.find(s => s.id === sid);
       if (s) {
@@ -538,7 +536,7 @@ export function ContractChatPage() {
     }
   }
 
-  function handleNewSession() { resetConversationSelection(); setShowSessions(false); }
+  function handleNewSession() { resetConversationSelection(); }
 
   const displayed = streamingAnswer ? [...messages, streamingAnswer] : messages;
   const hasStream = Boolean(streamingAnswer?.streaming);

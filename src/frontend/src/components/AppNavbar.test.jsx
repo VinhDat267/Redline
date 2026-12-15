@@ -205,4 +205,85 @@ describe("AppNavbar active tab highlighting", () => {
       }
     }
   });
+
+  test("NotificationBell queries unread_only=true and preserves loaded pages across polling refreshes", async () => {
+    vi.useRealTimers();
+    const { fireEvent, waitFor } = await import("@testing-library/react");
+
+    fetch.mockImplementation((input) => {
+      const url = String(input);
+      if (url.includes("/api/v1/notifications")) {
+        if (url.includes("offset=1")) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({
+              data: {
+                items: [{ id: 2, title: "Second unread", body: "Older", is_read: false, notification_type: "document_uploaded" }],
+                unread_count: 2
+              },
+              meta: { total: 2, limit: 50, offset: 1, has_more: false }
+            })
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            data: {
+              items: [{ id: 1, title: "First unread", body: "Newest", is_read: false, notification_type: "document_uploaded" }],
+              unread_count: 2
+            },
+            meta: { total: 2, limit: 50, offset: 0, has_more: true }
+          })
+        });
+      }
+      return Promise.resolve({ ok: true, status: 200, json: async () => ({ data: [] }) });
+    });
+
+    renderNavbar("/dashboard");
+
+    await waitFor(() => {
+      const notifCalls = fetch.mock.calls.map(([u]) => String(u)).filter((u) => u.includes("/api/v1/notifications"));
+      expect(notifCalls.length).toBeGreaterThan(0);
+      expect(notifCalls[0]).toContain("unread_only=true");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /notifications/i }));
+    expect(await screen.findByText("First unread")).toBeInTheDocument();
+    // Badge reflects server total unread_count (2) even before page 2 is loaded
+    expect(screen.getByRole("button", { name: /notifications — 2 unread/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /load more/i }));
+    expect(await screen.findByText("Second unread")).toBeInTheDocument();
+
+    // Simulate visibilitychange hide -> show refresh (page-1 poll) and verify loaded page-2 item is preserved
+    const originalHidden = Object.getOwnPropertyDescriptor(document, "hidden");
+    const setHidden = (val) => {
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => val });
+    };
+    try {
+      setHidden(true);
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      setHidden(false);
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await waitFor(() => {
+        const page1Calls = fetch.mock.calls
+          .map(([u]) => String(u))
+          .filter((u) => u.includes("/api/v1/notifications") && u.includes("offset=0"));
+        expect(page1Calls.length).toBeGreaterThanOrEqual(2);
+      });
+      expect(screen.getByText("First unread")).toBeInTheDocument();
+      expect(screen.getByText("Second unread")).toBeInTheDocument();
+    } finally {
+      if (originalHidden) {
+        Object.defineProperty(document, "hidden", originalHidden);
+      } else {
+        delete document.hidden;
+      }
+    }
+  });
 });
