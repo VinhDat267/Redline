@@ -4,10 +4,11 @@ from collections.abc import Callable
 from datetime import timedelta
 import json
 import logging
+from threading import Event, Thread
 from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -24,7 +25,7 @@ from app.services import ai_review_drafts as ai_review_draft_service
 from app.services import ai_summary as ai_summary_service
 from app.services import ai_traceability as ai_traceability_service
 from app.services import requirement_candidates as requirement_candidate_service
-from app.services.llm_adapter import LLMAdapter
+from app.services.llm_adapter import LLMAdapter, create_interactive_llm_adapter
 from app.services.project_events import (
     EVENT_AI_TASK_JOB_UPDATED,
     ProjectEvent,
@@ -61,13 +62,13 @@ def prefers_async_execution(request: Any, *, async_mode: bool = False) -> bool:
 
 
 def get_llm_adapter() -> LLMAdapter:
-    """Return full-resilience background LLMAdapter (60s timeout, 5 retries)."""
-    return LLMAdapter()
+    """Return interactive-limit LLMAdapter for UI-initiated background task jobs."""
+    return create_interactive_llm_adapter()
 
 
 def _resolve_background_adapter(service_module: Any) -> LLMAdapter:
     # Respect test monkeypatches on either ai_task_jobs.get_llm_adapter or the
-    # underlying service's get_llm_adapter; in production use background LLMAdapter().
+    # underlying service's get_llm_adapter; otherwise use interactive limits.
     if getattr(get_llm_adapter, "__module__", None) != __name__:
         return get_llm_adapter()
     service_fn = getattr(service_module, "get_llm_adapter", None)
@@ -475,7 +476,37 @@ def _execute_task(
     )
 
 
-def process_next_ai_task_job(session_factory: sessionmaker) -> bool:
+def _resolve_heartbeat_interval_seconds(heartbeat_interval_seconds: float | None = None) -> float:
+    if heartbeat_interval_seconds is not None:
+        return max(0.01, float(heartbeat_interval_seconds))
+    return max(5.0, float(settings.ai_batch_stale_job_seconds) / 4.0)
+
+
+def _touch_task_job_heartbeat(
+    session_factory: sessionmaker,
+    *,
+    job_id: int,
+    attempt_count: int,
+) -> bool:
+    with session_factory() as hb_session:
+        result = hb_session.execute(
+            update(AITaskJob)
+            .where(
+                AITaskJob.id == job_id,
+                AITaskJob.status == "running",
+                AITaskJob.attempt_count == attempt_count,
+            )
+            .values(last_heartbeat_at=utcnow())
+        )
+        hb_session.commit()
+        return (result.rowcount or 0) > 0
+
+
+def process_next_ai_task_job(
+    session_factory: sessionmaker,
+    *,
+    heartbeat_interval_seconds: float | None = None,
+) -> bool:
     with session_factory() as session:
         requeue_stale_ai_task_jobs(
             session,
@@ -513,6 +544,30 @@ def process_next_ai_task_job(session_factory: sessionmaker) -> bool:
     serialized_result: dict[str, Any] | None = None
     error_message: str | None = None
 
+    hb_interval = _resolve_heartbeat_interval_seconds(heartbeat_interval_seconds)
+    heartbeat_stop = Event()
+    claimed_attempt = int(job_ctx["attempt_count"])
+
+    def _heartbeat_loop() -> None:
+        while not heartbeat_stop.wait(timeout=hb_interval):
+            try:
+                still_owned = _touch_task_job_heartbeat(
+                    session_factory,
+                    job_id=job_id,
+                    attempt_count=claimed_attempt,
+                )
+            except Exception:
+                logger.warning("Failed to refresh heartbeat for AI task job %s.", job_id, exc_info=True)
+                continue
+            if not still_owned:
+                return
+
+    heartbeat_thread = Thread(
+        target=_heartbeat_loop,
+        name=f"redline-ai-task-hb-{job_id}",
+        daemon=True,
+    )
+    heartbeat_thread.start()
     try:
         with session_factory() as exec_session:
             serialized_result = _execute_task(
@@ -531,10 +586,14 @@ def process_next_ai_task_job(session_factory: sessionmaker) -> bool:
             exc,
             default_message="AI background job failed due to an internal error.",
         )
+    finally:
+        heartbeat_stop.set()
+        heartbeat_thread.join(timeout=2.0)
 
+    committed = False
     with session_factory() as session:
         job = session.get(AITaskJob, job_id)
-        if job is not None and job.status == "running" and job.attempt_count == job_ctx["attempt_count"]:
+        if job is not None and job.status == "running" and job.attempt_count == claimed_attempt:
             now = utcnow()
             job.status = final_status
             job.result_json = json.dumps(serialized_result) if serialized_result is not None else None
@@ -543,19 +602,21 @@ def process_next_ai_task_job(session_factory: sessionmaker) -> bool:
             job.last_heartbeat_at = now
             session.add(job)
             session.commit()
+            committed = True
 
-    get_event_broker().publish(
-        ProjectEvent(
-            event_type=EVENT_AI_TASK_JOB_UPDATED,
-            project_id=int(job_ctx["project_id"]),
-            data={
-                "job_id": job_id,
-                "task_type": job_ctx["task_type"],
-                "target_type": job_ctx["target_type"],
-                "target_id": job_ctx["target_id"],
-                "status": final_status,
-            },
-            actor_user_id=job_ctx["requested_by_user_id"],
+    if committed:
+        get_event_broker().publish(
+            ProjectEvent(
+                event_type=EVENT_AI_TASK_JOB_UPDATED,
+                project_id=int(job_ctx["project_id"]),
+                data={
+                    "job_id": job_id,
+                    "task_type": job_ctx["task_type"],
+                    "target_type": job_ctx["target_type"],
+                    "target_id": job_ctx["target_id"],
+                    "status": final_status,
+                },
+                actor_user_id=job_ctx["requested_by_user_id"],
+            )
         )
-    )
     return True

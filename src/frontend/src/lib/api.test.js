@@ -3,6 +3,7 @@ import {
     humanizeError,
     ApiError,
     buildQueryString,
+    clearPendingAiTaskJobs,
     listNotifications,
     listProjectsPage,
     generateCompareRunAiSummaryDraft,
@@ -202,6 +203,7 @@ describe("pagination helpers", () => {
 
 describe("async AI task job polling", () => {
     afterEach(() => {
+        clearPendingAiTaskJobs();
         vi.restoreAllMocks();
     });
 
@@ -291,5 +293,119 @@ describe("async AI task job polling", () => {
             name: "ApiError",
             message: "Provider temporarily unavailable",
         });
+    });
+
+    it("keeps timed-out job id with still-running message and re-attaches on retry without starting a new POST", async () => {
+        const fetchSpy = vi
+            .spyOn(globalThis, "fetch")
+            // First attempt: POST -> 202 job 105, GET -> running, immediately times out (timeoutMs=0)
+            .mockResolvedValueOnce({
+                ok: true,
+                status: 202,
+                json: async () => ({
+                    data: { job_id: 105, task_type: "ai_summary", status: "queued", active: true },
+                }),
+            })
+            .mockResolvedValueOnce({
+                ok: true,
+                status: 200,
+                json: async () => ({
+                    data: { job_id: 105, task_type: "ai_summary", status: "running", active: true },
+                }),
+            })
+            // Second attempt (retry): checks GET /api/v1/ai-jobs/105 first and gets completed result!
+            .mockResolvedValueOnce({
+                ok: true,
+                status: 200,
+                json: async () => ({
+                    data: {
+                        job_id: 105,
+                        task_type: "ai_summary",
+                        status: "completed",
+                        active: false,
+                        result: {
+                            summary_text: "Finished after client poll timed out",
+                            provider_used: "gemini",
+                            fallback_used: false,
+                            error_message: null,
+                        },
+                    },
+                }),
+            });
+
+        await expect(
+            generateCompareRunAiSummaryDraft("csrf-tok", 55, { pollIntervalMs: 1, timeoutMs: 0 })
+        ).rejects.toMatchObject({
+            name: "ApiError",
+            status: 504,
+            message: expect.stringMatching(/still running/i),
+            payload: expect.objectContaining({ job_id: 105 }),
+        });
+
+        const retried = await generateCompareRunAiSummaryDraft("csrf-tok", 55, {
+            pollIntervalMs: 1,
+            timeoutMs: 5000,
+        });
+        expect(retried.summary_text).toBe("Finished after client poll timed out");
+
+        // Exactly 1 POST (no duplicate job created) and 2 GETs on job 105.
+        const postCalls = fetchSpy.mock.calls.filter(([, init]) => init?.method === "POST");
+        expect(postCalls).toHaveLength(1);
+        expect(fetchSpy).toHaveBeenNthCalledWith(
+            3,
+            expect.stringMatching(/\/api\/v1\/ai-jobs\/105$/),
+            expect.objectContaining({ method: "GET" })
+        );
+    });
+
+    it("re-attaches and continues polling when timed-out job is still active on retry", async () => {
+        const fetchSpy = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce({
+                ok: true,
+                status: 202,
+                json: async () => ({
+                    data: { job_id: 206, task_type: "ai_summary", status: "queued", active: true },
+                }),
+            })
+            .mockResolvedValueOnce({
+                ok: true,
+                status: 200,
+                json: async () => ({
+                    data: { job_id: 206, task_type: "ai_summary", status: "running", active: true },
+                }),
+            })
+            // Retry: initial GET still running, then poll GET returns completed.
+            .mockResolvedValueOnce({
+                ok: true,
+                status: 200,
+                json: async () => ({
+                    data: { job_id: 206, task_type: "ai_summary", status: "running", active: true },
+                }),
+            })
+            .mockResolvedValueOnce({
+                ok: true,
+                status: 200,
+                json: async () => ({
+                    data: {
+                        job_id: 206,
+                        task_type: "ai_summary",
+                        status: "completed",
+                        active: false,
+                        result: { summary_text: "Completed on re-attached poll" },
+                    },
+                }),
+            });
+
+        await expect(
+            generateCompareRunAiSummaryDraft("csrf-tok", 56, { pollIntervalMs: 1, timeoutMs: 0 })
+        ).rejects.toMatchObject({ status: 504 });
+
+        const result = await generateCompareRunAiSummaryDraft("csrf-tok", 56, {
+            pollIntervalMs: 1,
+            timeoutMs: 5000,
+        });
+        expect(result.summary_text).toBe("Completed on re-attached poll");
+        expect(fetchSpy.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
     });
 });

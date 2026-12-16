@@ -852,10 +852,17 @@ function waitForPollDelay(ms, signal) {
   });
 }
 
+const DEFAULT_AI_TASK_POLL_TIMEOUT_MS = 180000;
+const pendingTimedOutAiJobs = new Map();
+
+export function clearPendingAiTaskJobs() {
+  pendingTimedOutAiJobs.clear();
+}
+
 export async function pollAiTaskJob(
   token,
   jobId,
-  { intervalMs = 1000, timeoutMs = 120000, signal, onUpdate } = {}
+  { intervalMs = 1000, timeoutMs = DEFAULT_AI_TASK_POLL_TIMEOUT_MS, signal, onUpdate } = {}
 ) {
   const deadline = Date.now() + timeoutMs;
   while (true) {
@@ -874,7 +881,11 @@ export async function pollAiTaskJob(
       );
     }
     if (Date.now() >= deadline) {
-      throw new ApiError("AI background task timed out. Please check again shortly.", 504, job);
+      throw new ApiError(
+        "AI task is still running in the background. Try again to check its status and load the result.",
+        504,
+        { job_id: jobId, timed_out: true, job }
+      );
     }
     await waitForPollDelay(intervalMs, signal);
   }
@@ -888,11 +899,56 @@ async function runAiTaskRequest(
     body,
     asyncMode = true,
     pollIntervalMs = 1000,
-    timeoutMs = 120000,
+    timeoutMs = DEFAULT_AI_TASK_POLL_TIMEOUT_MS,
     signal,
     onUpdate
   } = {}
 ) {
+  const jobCacheKey = `${method.toUpperCase()}:${path}`;
+  if (asyncMode && pendingTimedOutAiJobs.has(jobCacheKey)) {
+    const previousJobId = pendingTimedOutAiJobs.get(jobCacheKey);
+    let existingJob = null;
+    try {
+      existingJob = await getAiTaskJob(token, previousJobId, { signal });
+    } catch (lookupErr) {
+      if (lookupErr?.name === "AbortError") {
+        throw lookupErr;
+      }
+      if (lookupErr instanceof ApiError && lookupErr.status === 401) {
+        throw lookupErr;
+      }
+      pendingTimedOutAiJobs.delete(jobCacheKey);
+    }
+
+    if (existingJob) {
+      if (typeof onUpdate === "function") {
+        onUpdate(existingJob);
+      }
+      if (existingJob.status === "completed") {
+        pendingTimedOutAiJobs.delete(jobCacheKey);
+        return existingJob.result;
+      }
+      if (existingJob.status === "queued" || existingJob.status === "running") {
+        try {
+          const result = await pollAiTaskJob(token, previousJobId, {
+            intervalMs: pollIntervalMs,
+            timeoutMs,
+            signal,
+            onUpdate
+          });
+          pendingTimedOutAiJobs.delete(jobCacheKey);
+          return result;
+        } catch (pollErr) {
+          if (!(pollErr instanceof ApiError && pollErr.status === 504) && pollErr?.name !== "AbortError") {
+            pendingTimedOutAiJobs.delete(jobCacheKey);
+          }
+          throw pollErr;
+        }
+      }
+      pendingTimedOutAiJobs.delete(jobCacheKey);
+    }
+  }
+
   const headers = asyncMode ? { Prefer: "respond-async" } : {};
   const { status, payload } = await apiRequestWithStatus(path, {
     method,
@@ -904,21 +960,34 @@ async function runAiTaskRequest(
   const data = payload?.data ?? payload;
   if (status === 202 && data && typeof data === "object" && data.job_id) {
     if (data.status === "completed") {
+      pendingTimedOutAiJobs.delete(jobCacheKey);
       return data.result;
     }
     if (data.status === "failed") {
+      pendingTimedOutAiJobs.delete(jobCacheKey);
       throw new ApiError(
         data.error_message || "AI background task failed. Please try again.",
         500,
         data
       );
     }
-    return pollAiTaskJob(token, data.job_id, {
-      intervalMs: pollIntervalMs,
-      timeoutMs,
-      signal,
-      onUpdate
-    });
+    try {
+      const result = await pollAiTaskJob(token, data.job_id, {
+        intervalMs: pollIntervalMs,
+        timeoutMs,
+        signal,
+        onUpdate
+      });
+      pendingTimedOutAiJobs.delete(jobCacheKey);
+      return result;
+    } catch (pollErr) {
+      if (pollErr instanceof ApiError && pollErr.status === 504) {
+        pendingTimedOutAiJobs.set(jobCacheKey, data.job_id);
+      } else if (pollErr?.name !== "AbortError") {
+        pendingTimedOutAiJobs.delete(jobCacheKey);
+      }
+      throw pollErr;
+    }
   }
   return data;
 }

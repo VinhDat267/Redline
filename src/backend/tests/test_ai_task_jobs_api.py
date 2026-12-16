@@ -553,3 +553,113 @@ def test_prefer_header_falls_back_to_sync_when_worker_disabled_and_propagates_so
         assert json.loads(queued_job.payload_json or "{}").get("force_regenerate") is True
 
 
+def test_running_task_job_refreshes_heartbeat_and_uses_interactive_llm_limits(
+    client,
+    auth_headers,
+    session_factory,
+    monkeypatch,
+):
+    from datetime import UTC, timedelta
+    from threading import Event, Thread
+    import time
+
+    from app.core.config import settings
+    from app.models import AITaskJob
+    from app.services import ai_summary as ai_summary_service
+    from app.services import ai_task_jobs as ai_task_job_service
+
+    # 1. Default task job adapter uses interactive user-facing limits (30s timeout, 1 retry).
+    default_adapter = ai_task_job_service.get_llm_adapter()
+    assert default_adapter.timeout_seconds == settings.ai_interactive_timeout_seconds
+    assert default_adapter.max_retries == settings.ai_interactive_max_retries
+    assert ai_task_job_service._resolve_heartbeat_interval_seconds() == max(
+        5.0, float(settings.ai_batch_stale_job_seconds) / 4.0
+    )
+
+    # 2. Heartbeat thread refreshes last_heartbeat_at while task runs so requeue_stale_ai_task_jobs
+    #    does not requeue or double-execute a live job whose runtime exceeds the stale threshold.
+    ctx = _seed_compare_context(client, auth_headers, session_factory)
+    started = Event()
+    allow_finish = Event()
+    call_count = 0
+
+    class SlowSummaryAdapter:
+        def generate_ai_summary_draft(self, payload):
+            nonlocal call_count
+            call_count += 1
+            started.set()
+            assert allow_finish.wait(timeout=3.0)
+            return NormalizedAISummaryDraft(
+                summary_text="Completed once with live heartbeats.",
+                provider_used="gemini",
+                fallback_used=False,
+                error_message=None,
+            )
+
+    monkeypatch.setattr(ai_summary_service, "get_llm_adapter", lambda: SlowSummaryAdapter())
+
+    resp = client.post(
+        f"/api/v1/compare-runs/{ctx['compare_run_id']}/ai-summary-drafts/jobs",
+        headers=auth_headers,
+    )
+    assert resp.status_code == 202
+    job_id = resp.json()["data"]["job_id"]
+
+    results: list[bool] = []
+
+    def run_worker():
+        results.append(
+            ai_task_job_service.process_next_ai_task_job(
+                session_factory,
+                heartbeat_interval_seconds=0.05,
+            )
+        )
+
+    worker_thread = Thread(target=run_worker, daemon=True)
+    worker_thread.start()
+    try:
+        assert started.wait(timeout=2.0)
+        with session_factory() as session:
+            initial_job = session.get(AITaskJob, job_id)
+            assert initial_job is not None
+            initial_hb = initial_job.last_heartbeat_at
+            assert initial_hb is not None and initial_hb.tzinfo == UTC
+
+        # Sleep past a tiny 0.25s stale threshold; 0.05s heartbeats must keep the job fresh.
+        time.sleep(0.35)
+        with session_factory() as session:
+            requeued = ai_task_job_service.requeue_stale_ai_task_jobs(
+                session,
+                job_stale_after=timedelta(milliseconds=250),
+            )
+            session.commit()
+            assert requeued == 0
+            live_job = session.get(AITaskJob, job_id)
+            assert live_job is not None
+            assert live_job.status == "running"
+            assert live_job.last_heartbeat_at is not None
+            assert live_job.last_heartbeat_at.tzinfo == UTC
+            assert live_job.last_heartbeat_at > initial_hb
+    finally:
+        allow_finish.set()
+        worker_thread.join(timeout=3.0)
+
+    assert results == [True]
+    assert call_count == 1
+    final_detail = client.get(f"/api/v1/ai-jobs/{job_id}", headers=auth_headers).json()["data"]
+    assert final_detail["status"] == "completed"
+    assert final_detail["attempt_count"] == 1
+    assert final_detail["result"]["summary_text"] == "Completed once with live heartbeats."
+
+    # Guarded heartbeat helper must never revive a finished or mismatched-attempt job.
+    assert (
+        ai_task_job_service._touch_task_job_heartbeat(
+            session_factory,
+            job_id=job_id,
+            attempt_count=1,
+        )
+        is False
+    )
+
+
+
