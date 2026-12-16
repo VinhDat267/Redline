@@ -62,8 +62,9 @@ class Settings(BaseSettings):
     auth_google_rate_limit_max_attempts: int = 10
     auth_avatar_upload_rate_limit_max_attempts: int = 20
     auth_email_verification_rate_limit_max_attempts: int = 5
-    invitation_email_rate_limit_per_actor: int = 20
-    invitation_email_rate_limit_per_project: int = 20
+    invitation_email_rate_limit_window_seconds: int = 86400
+    invitation_email_rate_limit_per_actor: int = 50
+    invitation_email_rate_limit_per_project: int = 50
     invitation_email_rate_limit_per_recipient: int = 3
     email_provider: str = "disabled"
     email_from_address: str = "noreply@redline.local"
@@ -316,6 +317,10 @@ class Settings(BaseSettings):
         self.resend_api_key = _normalize_optional_string(self.resend_api_key)
         self.resend_api_base_url = _normalize_optional_url(self.resend_api_base_url) or "https://api.resend.com"
 
+        if self.invitation_email_rate_limit_window_seconds <= 0:
+            raise ValueError(
+                "REDLINE_INVITATION_EMAIL_RATE_LIMIT_WINDOW_SECONDS must be greater than 0"
+            )
         if self.email_verification_ttl_hours <= 0:
             raise ValueError("REDLINE_EMAIL_VERIFICATION_TTL_HOURS must be greater than 0")
         if not math.isfinite(self.email_timeout_seconds) or self.email_timeout_seconds <= 0:

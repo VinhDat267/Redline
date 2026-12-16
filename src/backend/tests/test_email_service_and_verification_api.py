@@ -25,6 +25,16 @@ def test_email_provider_settings_validation():
     with pytest.raises(ValueError, match="REDLINE_EMAIL_PROVIDER"):
         Settings(_env_file=None, email_provider="carrier-pigeon")
 
+    for bad_window in (0, -60):
+        with pytest.raises(ValueError, match="REDLINE_INVITATION_EMAIL_RATE_LIMIT_WINDOW_SECONDS"):
+            Settings(_env_file=None, invitation_email_rate_limit_window_seconds=bad_window)
+
+    defaults = Settings(_env_file=None)
+    assert defaults.invitation_email_rate_limit_window_seconds == 86400
+    assert defaults.invitation_email_rate_limit_per_actor == 50
+    assert defaults.invitation_email_rate_limit_per_project == 50
+    assert defaults.invitation_email_rate_limit_per_recipient == 3
+
 
 def test_email_service_supports_disabled_console_smtp_and_resend(monkeypatch):
     from app.services import email as email_service
@@ -613,7 +623,30 @@ def test_invitation_email_requires_verified_actor_rate_limits_and_explicit_rotat
         assert opt_in.json()["data"]["email_sent"] is True
         assert len(sent_emails) == expected_count
 
-    # 3. 4th opt-in rotate to same recipient hits 429 with Retry-After.
+    # 3. 4th opt-in rotate to same recipient hits 429 with Retry-After,
+    #    and the rate-limit bucket uses invitation_email_rate_limit_window_seconds (not auth window).
+    from sqlalchemy import select
+    from app.models import AuthRateLimitBucket
+
+    with session_factory() as session:
+        invite_buckets = list(
+            session.scalars(
+                select(AuthRateLimitBucket).where(
+                    AuthRateLimitBucket.bucket_key.like("invite-email:%")
+                )
+            )
+        )
+        assert len(invite_buckets) == 3
+        for bucket in invite_buckets:
+            assert (
+                bucket.expires_at_epoch - bucket.window_start_epoch
+                == settings.invitation_email_rate_limit_window_seconds
+            )
+            assert (
+                bucket.expires_at_epoch - bucket.window_start_epoch
+                != settings.auth_rate_limit_window_seconds
+            )
+
     limited_rot = client.post(
         f"/api/v1/projects/{project_id}/invitations/{inv_id}/link",
         json={"send_email": True},
@@ -638,6 +671,27 @@ def test_invitation_email_requires_verified_actor_rate_limits_and_explicit_rotat
     assert recreate.json()["data"]["invite_token"]
     assert recreate.json()["data"]["email_sent"] is False
     assert len(sent_emails) == 3
+
+    # 5. Patching invitation_email_rate_limit_window_seconds controls the bucket TTL independently of auth window.
+    monkeypatch.setattr(settings, "invitation_email_rate_limit_window_seconds", 45)
+    inv_custom = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        json={"user_email": "custom-window@example.com", "role": "reviewer"},
+        headers=auth_headers,
+    )
+    assert inv_custom.status_code == 201
+    assert inv_custom.json()["data"]["email_sent"] is True
+    with session_factory() as session:
+        refreshed_actor_bucket = session.scalar(
+            select(AuthRateLimitBucket).where(
+                AuthRateLimitBucket.bucket_key.like("invite-email:actor:%")
+            )
+        )
+        assert refreshed_actor_bucket is not None
+        assert (
+            refreshed_actor_bucket.expires_at_epoch - refreshed_actor_bucket.window_start_epoch
+            == 45
+        )
 
 
 def test_invitation_and_resend_email_calls_do_not_hold_open_db_transaction(

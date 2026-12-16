@@ -141,7 +141,7 @@ def check_invitation_email_rate_limit(
                 settings.invitation_email_rate_limit_per_recipient,
             ),
         ),
-        window_seconds=settings.auth_rate_limit_window_seconds,
+        window_seconds=settings.invitation_email_rate_limit_window_seconds,
     )
 
 
