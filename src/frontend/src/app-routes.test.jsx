@@ -741,9 +741,17 @@ describe("Redline authenticated routes", () => {
           initialize: vi.fn((options) => {
             googleCallback = options.callback;
           }),
-          prompt: vi.fn(() => {
-            googleCallback({ credential: "google-id-token" });
-          })
+          renderButton: vi.fn((container) => {
+            container.innerHTML = "";
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.textContent = "Continue with Google";
+            btn.addEventListener("click", () => {
+              googleCallback({ credential: "google-id-token" });
+            });
+            container.appendChild(btn);
+          }),
+          prompt: vi.fn()
         }
       }
     };
@@ -812,9 +820,17 @@ describe("Redline authenticated routes", () => {
           initialize: vi.fn((options) => {
             googleCallback = options.callback;
           }),
-          prompt: vi.fn(() => {
-            googleCallback({ credential: "google-id-token" });
-          })
+          renderButton: vi.fn((container) => {
+            container.innerHTML = "";
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.textContent = "Continue with Google";
+            btn.addEventListener("click", () => {
+              googleCallback({ credential: "google-id-token" });
+            });
+            container.appendChild(btn);
+          }),
+          prompt: vi.fn()
         }
       }
     };

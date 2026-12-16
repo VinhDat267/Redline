@@ -52,6 +52,12 @@ const FRIENDLY_ERRORS = {
   "Access token has been revoked": "Your session has expired. Please sign in again.",
   "Invalid verification token": "This verification link is invalid or has already been replaced.",
   "Verification token has expired": "This verification link has expired. Request a new one from your account settings.",
+  "Google login is not configured": "Google sign-in is not enabled on the server yet. Use email and password instead.",
+  "Google login is not available": "Google sign-in is temporarily unavailable. Please try again in a moment.",
+  "Google login is temporarily unavailable": "Google sign-in is temporarily unavailable. Please try again in a moment.",
+  "Invalid Google credential": "Google sign-in could not be verified. Please try signing in again.",
+  "Google email is not verified": "Your Google account email is not verified. Verify it with Google or sign in with a password.",
+  "Google account is already linked": "This Google account is already linked to another Redline user.",
   "Internal Server Error": "A server error occurred while processing your request. Please try again later.",
 
   // Not found - resources

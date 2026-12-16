@@ -278,10 +278,12 @@ def test_google_credential_verification_has_requests_transport(monkeypatch):
 
     observed = {}
 
-    def fake_verify_oauth2_token(credential, request, audience):
+    def fake_verify_oauth2_token(credential, request, audience, clock_skew_in_seconds=0):
         observed["credential"] = credential
         observed["request_type"] = type(request).__name__
+        observed["request_obj"] = request
         observed["audience"] = audience
+        observed["clock_skew_in_seconds"] = clock_skew_in_seconds
         return {
             "iss": "accounts.google.com",
             "sub": "google-sub-transport",
@@ -289,17 +291,34 @@ def test_google_credential_verification_has_requests_transport(monkeypatch):
             "email_verified": True,
         }
 
-    monkeypatch.setattr(settings, "google_client_id", "client-id.apps.googleusercontent.com")
+    monkeypatch.setattr(settings, "google_client_id", ' "client-id.apps.googleusercontent.com" ')
     monkeypatch.setattr(id_token, "verify_oauth2_token", fake_verify_oauth2_token)
 
     claims = auth_service.verify_google_credential("valid-token")
+    first_request = observed["request_obj"]
+    auth_service.verify_google_credential("valid-token-2")
 
     assert claims["sub"] == "google-sub-transport"
-    assert observed == {
-        "credential": "valid-token",
-        "request_type": "Request",
-        "audience": "client-id.apps.googleusercontent.com",
-    }
+    assert observed["credential"] == "valid-token-2"
+    assert observed["request_type"] == "Request"
+    assert observed["request_obj"] is first_request
+    assert observed["audience"] == "client-id.apps.googleusercontent.com"
+    assert observed["clock_skew_in_seconds"] == 10
+
+
+def test_google_credential_blank_client_id_returns_service_unavailable(monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+
+    from app.core.config import settings
+    from app.services import auth as auth_service
+
+    monkeypatch.setattr(settings, "google_client_id", "   ")
+    with pytest.raises(HTTPException) as exc_info:
+        auth_service.verify_google_credential("valid-token")
+
+    assert exc_info.value.status_code == 503
+    assert exc_info.value.detail == "Google login is not configured"
 
 
 def test_google_credential_transport_error_returns_service_unavailable(monkeypatch):
@@ -311,7 +330,7 @@ def test_google_credential_transport_error_returns_service_unavailable(monkeypat
     from google.auth import exceptions as google_auth_exceptions
     from google.oauth2 import id_token
 
-    def fake_verify_oauth2_token(credential, request, audience):
+    def fake_verify_oauth2_token(credential, request, audience, clock_skew_in_seconds=0):
         raise google_auth_exceptions.TransportError("Google cert fetch failed")
 
     monkeypatch.setattr(settings, "google_client_id", "client-id.apps.googleusercontent.com")
@@ -324,7 +343,8 @@ def test_google_credential_transport_error_returns_service_unavailable(monkeypat
     assert exc_info.value.detail == "Google login is temporarily unavailable"
 
 
-def test_google_credential_google_auth_error_returns_invalid_credential(monkeypatch):
+def test_google_credential_google_auth_error_returns_invalid_credential(monkeypatch, caplog):
+    import logging
     import pytest
     from fastapi import HTTPException
 
@@ -333,17 +353,53 @@ def test_google_credential_google_auth_error_returns_invalid_credential(monkeypa
     from google.auth import exceptions as google_auth_exceptions
     from google.oauth2 import id_token
 
-    def fake_verify_oauth2_token(credential, request, audience):
+    def fake_verify_oauth2_token(credential, request, audience, clock_skew_in_seconds=0):
         raise google_auth_exceptions.GoogleAuthError("Wrong issuer")
 
     monkeypatch.setattr(settings, "google_client_id", "client-id.apps.googleusercontent.com")
     monkeypatch.setattr(id_token, "verify_oauth2_token", fake_verify_oauth2_token)
 
-    with pytest.raises(HTTPException) as exc_info:
+    with caplog.at_level(logging.WARNING), pytest.raises(HTTPException) as exc_info:
         auth_service.verify_google_credential("valid-token")
 
     assert exc_info.value.status_code == 401
     assert exc_info.value.detail == "Invalid Google credential"
+    assert "reason=invalid_issuer" in caplog.text
+
+
+def test_google_credential_logs_safe_diagnostic_reason_without_leaking_values(monkeypatch, caplog):
+    import logging
+    import pytest
+    from fastapi import HTTPException
+
+    from app.core.config import settings
+    from app.services import auth as auth_service
+    from google.oauth2 import id_token
+
+    monkeypatch.setattr(settings, "google_client_id", "expected-client.apps.googleusercontent.com")
+
+    def wrong_audience_verify(credential, request, audience, clock_skew_in_seconds=0):
+        raise ValueError("Token has wrong audience secret-other-client-id")
+
+    monkeypatch.setattr(id_token, "verify_oauth2_token", wrong_audience_verify)
+    caplog.clear()
+    with caplog.at_level(logging.WARNING), pytest.raises(HTTPException) as exc_info:
+        auth_service.verify_google_credential("raw-jwt-should-not-log")
+    assert exc_info.value.status_code == 401
+    assert "reason=audience_mismatch" in caplog.text
+    assert "secret-other-client-id" not in caplog.text
+    assert "raw-jwt-should-not-log" not in caplog.text
+
+    def clock_skew_verify(credential, request, audience, clock_skew_in_seconds=0):
+        raise ValueError("Token used too early, 1700000010 < 1700000005")
+
+    monkeypatch.setattr(id_token, "verify_oauth2_token", clock_skew_verify)
+    caplog.clear()
+    with caplog.at_level(logging.WARNING), pytest.raises(HTTPException) as exc_info:
+        auth_service.verify_google_credential("raw-jwt-2")
+    assert exc_info.value.status_code == 401
+    assert "reason=token_timing" in caplog.text
+    assert "1700000010" not in caplog.text
 
 
 def test_google_login_links_existing_local_user_by_verified_email(client, session_factory, monkeypatch):

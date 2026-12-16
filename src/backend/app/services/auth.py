@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 import hmac
 import logging
+import threading
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
@@ -32,6 +33,10 @@ from app.services import project_invitations as project_invitation_service
 
 
 logger = logging.getLogger(__name__)
+GOOGLE_ID_TOKEN_CLOCK_SKEW_SECONDS = 10
+GOOGLE_CERT_FETCH_TIMEOUT_SECONDS = 10.0
+_google_auth_request_lock = threading.Lock()
+_google_auth_request: object | None = None
 # Fixed dummy PBKDF2-SHA256 hash using the same iteration count as real hashes,
 # so unknown-email and passwordless logins spend comparable CPU time.
 _DUMMY_PASSWORD_HASH = (
@@ -164,8 +169,54 @@ def _safe_display_name(name: object, email: str) -> str:
     return email.split("@", 1)[0][:255] or "Google User"
 
 
+def _normalize_google_client_id(value: str | None) -> str | None:
+    if value is None:
+        return None
+    normalized = value.strip()
+    if len(normalized) >= 2 and (
+        (normalized[0] == '"' and normalized[-1] == '"')
+        or (normalized[0] == "'" and normalized[-1] == "'")
+    ):
+        normalized = normalized[1:-1].strip()
+    return normalized or None
+
+
+def _classify_google_verification_error(exc: Exception) -> str:
+    message = str(exc).lower()
+    if "audience" in message:
+        return "audience_mismatch"
+    if "used too early" in message or "expired" in message:
+        return "token_timing"
+    if "issuer" in message:
+        return "invalid_issuer"
+    return "invalid_credential"
+
+
+def _get_google_auth_request(google_requests_module):
+    global _google_auth_request
+    if _google_auth_request is not None:
+        return _google_auth_request
+    with _google_auth_request_lock:
+        if _google_auth_request is not None:
+            return _google_auth_request
+        import requests
+
+        class _BoundedTimeoutSession(requests.Session):
+            def request(self, method, url, *args, **kwargs):
+                timeout = kwargs.get("timeout")
+                if timeout is None:
+                    kwargs["timeout"] = GOOGLE_CERT_FETCH_TIMEOUT_SECONDS
+                elif isinstance(timeout, (int, float)):
+                    kwargs["timeout"] = min(timeout, GOOGLE_CERT_FETCH_TIMEOUT_SECONDS)
+                return super().request(method, url, *args, **kwargs)
+
+        _google_auth_request = google_requests_module.Request(session=_BoundedTimeoutSession())
+        return _google_auth_request
+
+
 def verify_google_credential(credential: str) -> dict[str, object]:
-    if not settings.google_client_id:
+    google_client_id = _normalize_google_client_id(settings.google_client_id)
+    if not google_client_id:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Google login is not configured")
 
     try:
@@ -178,19 +229,18 @@ def verify_google_credential(credential: str) -> dict[str, object]:
     try:
         claims = id_token.verify_oauth2_token(
             credential,
-            google_requests.Request(),
-            settings.google_client_id,
+            _get_google_auth_request(google_requests),
+            google_client_id,
+            clock_skew_in_seconds=GOOGLE_ID_TOKEN_CLOCK_SKEW_SECONDS,
         )
     except google_auth_exceptions.TransportError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Google login is temporarily unavailable",
         ) from exc
-    except google_auth_exceptions.GoogleAuthError as exc:
-        logger.warning("Auth event: login_failed method=google reason=invalid_credential")
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Google credential") from exc
-    except ValueError as exc:
-        logger.warning("Auth event: login_failed method=google reason=invalid_credential")
+    except (google_auth_exceptions.GoogleAuthError, ValueError) as exc:
+        reason = _classify_google_verification_error(exc)
+        logger.warning("Auth event: login_failed method=google reason=%s", reason)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Google credential") from exc
 
     issuer = claims.get("iss")

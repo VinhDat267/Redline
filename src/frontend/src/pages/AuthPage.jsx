@@ -41,7 +41,14 @@ const FIELD_CLASS =
 const LABEL_CLASS = "text-[14px] font-medium text-[#0A0A0A]";
 
 function getGoogleClientId() {
-  return import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim() ?? "";
+  const raw = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim() ?? "";
+  if (
+    raw.length >= 2 &&
+    ((raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'")))
+  ) {
+    return raw.slice(1, -1).trim();
+  }
+  return raw;
 }
 
 export function sanitizeNextPath(rawPath) {
@@ -72,29 +79,88 @@ function loadGoogleIdentityScript() {
   }
 
   googleIdentityScriptPromise = new Promise((resolve, reject) => {
+    const fail = (message, scriptNode = null) => {
+      googleIdentityScriptPromise = null;
+      if (scriptNode) {
+        scriptNode.dataset.redlineLoadState = "error";
+        scriptNode.remove();
+      }
+      reject(new Error(message));
+    };
+
+    const succeed = (scriptNode = null) => {
+      if (scriptNode) {
+        scriptNode.dataset.redlineLoadState = "loaded";
+      }
+      if (window.google?.accounts?.id) {
+        resolve();
+        return;
+      }
+      fail("Google sign-in is not available.", scriptNode);
+    };
+
     const existingScript = document.querySelector(`script[src="${GOOGLE_IDENTITY_SCRIPT_SRC}"]`);
     if (existingScript) {
-      existingScript.addEventListener("load", () => resolve(), { once: true });
-      existingScript.addEventListener("error", () => reject(new Error("Google sign-in failed to load.")), { once: true });
-      return;
+      if (existingScript.dataset.redlineLoadState === "error") {
+        existingScript.remove();
+      } else if (existingScript.dataset.redlineLoadState === "loaded") {
+        succeed(existingScript);
+        return;
+      } else {
+        existingScript.addEventListener("load", () => succeed(existingScript), { once: true });
+        existingScript.addEventListener(
+          "error",
+          () => fail("Google sign-in failed to load.", existingScript),
+          { once: true }
+        );
+        return;
+      }
     }
 
     const script = document.createElement("script");
     script.src = GOOGLE_IDENTITY_SCRIPT_SRC;
     script.async = true;
     script.defer = true;
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error("Google sign-in failed to load."));
+    script.onload = () => succeed(script);
+    script.onerror = () => fail("Google sign-in failed to load.", script);
     document.head.appendChild(script);
   });
 
   return googleIdentityScriptPromise;
 }
 
-function GoogleSignInButton({ disabled = false, onCredential, onError }) {
+function GoogleSignInButton({ disabled = false, mode = LOGIN_MODE, onCredential, onError }) {
   const clientId = getGoogleClientId();
-  const initializedRef = useRef(false);
-  const [isReady, setIsReady] = useState(false);
+  const wrapperRef = useRef(null);
+  const buttonContainerRef = useRef(null);
+  const initializedClientIdRef = useRef("");
+  const onCredentialRef = useRef(onCredential);
+  const onErrorRef = useRef(onError);
+  const [status, setStatus] = useState("loading");
+  const [retryCount, setRetryCount] = useState(0);
+  const [containerWidth, setContainerWidth] = useState(380);
+
+  useEffect(() => {
+    onCredentialRef.current = onCredential;
+    onErrorRef.current = onError;
+  }, [onCredential, onError]);
+
+  useEffect(() => {
+    const node = wrapperRef.current;
+    if (!node || typeof window === "undefined" || !("ResizeObserver" in window)) {
+      return undefined;
+    }
+
+    const observer = new window.ResizeObserver(() => {
+      const measured = Math.round(node.getBoundingClientRect().width);
+      if (measured > 0) {
+        const clamped = Math.min(400, Math.max(200, measured));
+        setContainerWidth((prev) => (prev === clamped ? prev : clamped));
+      }
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     if (!clientId) return undefined;
@@ -107,65 +173,108 @@ function GoogleSignInButton({ disabled = false, onCredential, onError }) {
         if (isCancelled) return;
 
         const googleIdentity = window.google?.accounts?.id;
-        if (!googleIdentity) {
+        if (
+          !googleIdentity ||
+          typeof googleIdentity.initialize !== "function" ||
+          typeof googleIdentity.renderButton !== "function"
+        ) {
           throw new Error("Google sign-in is not available.");
         }
 
-        if (!initializedRef.current) {
+        if (initializedClientIdRef.current !== clientId) {
           googleIdentity.initialize({
             client_id: clientId,
+            ux_mode: "popup",
             callback: (response) => {
               if (response?.credential) {
-                onCredential(response.credential);
+                onCredentialRef.current(response.credential);
                 return;
               }
-              onError("Google did not return a credential.");
+              onErrorRef.current("Google did not return a credential. Please try again.");
             },
           });
-          initializedRef.current = true;
+          initializedClientIdRef.current = clientId;
         }
 
-        if (!isCancelled) setIsReady(true);
+        if (!isCancelled) {
+          setStatus("ready");
+        }
       } catch (error) {
         if (!isCancelled) {
-          onError(error.message || "Google sign-in failed to load.");
+          setStatus("error");
+          onErrorRef.current(error?.message || "Google sign-in failed to load.");
         }
       }
     }
 
     initGoogle();
-    return () => { isCancelled = true; };
-  }, [clientId, onCredential, onError]);
+    return () => {
+      isCancelled = true;
+    };
+  }, [clientId, retryCount]);
+
+  useEffect(() => {
+    if (status !== "ready") return;
+    const container = buttonContainerRef.current;
+    const googleIdentity = window.google?.accounts?.id;
+    if (!container || !googleIdentity || typeof googleIdentity.renderButton !== "function") {
+      return;
+    }
+
+    container.innerHTML = "";
+    googleIdentity.renderButton(container, {
+      type: "standard",
+      theme: "outline",
+      size: "large",
+      text: mode === REGISTER_MODE ? "signup_with" : "continue_with",
+      shape: "rectangular",
+      logo_alignment: "left",
+      width: containerWidth,
+    });
+  }, [status, mode, containerWidth]);
 
   if (!clientId) return null;
 
-  function handleClick() {
-    if (!isReady || disabled) return;
-    const googleIdentity = window.google?.accounts?.id;
-    if (googleIdentity) {
-      googleIdentity.prompt((notification) => {
-        if (notification.isNotDisplayed() || notification.isSkippedMoment()) {
-          onError("Google sign-in popup was blocked. Please allow popups or try again.");
-        }
-      });
-    }
+  function handleRetry() {
+    initializedClientIdRef.current = "";
+    onErrorRef.current("");
+    setStatus("loading");
+    setRetryCount((count) => count + 1);
   }
 
   return (
-    <button
-      type="button"
-      disabled={disabled || !isReady}
-      onClick={handleClick}
-      className="h-12 w-full flex items-center justify-center gap-2.5 rounded-md border border-[#D4D4D4] bg-white text-[15px] font-medium text-[#0A0A0A] cursor-pointer transition-colors hover:bg-[#F6F6F6] hover:border-[#BDBDBD] disabled:opacity-50 disabled:cursor-not-allowed"
-    >
-      <svg height="18" viewBox="0 0 18 18" width="18" xmlns="http://www.w3.org/2000/svg">
-        <path d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844c-.209 1.125-.843 2.078-1.796 2.717v2.258h2.908c1.702-1.567 2.684-3.874 2.684-6.615z" fill="#4285F4" />
-        <path d="M9 18c2.43 0 4.467-.806 5.956-2.18l-2.908-2.259c-.806.54-1.837.86-3.048.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332A8.997 8.997 0 009 18z" fill="#34A853" />
-        <path d="M3.964 10.71A5.41 5.41 0 013.682 9c0-.593.102-1.17.282-1.71V4.958H.957A8.996 8.996 0 000 9c0 1.452.348 2.827.957 4.042l3.007-2.332z" fill="#FBBC05" />
-        <path d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.463.891 11.426 0 9 0A8.997 8.997 0 00.957 4.958L3.964 7.29C4.672 5.163 6.656 3.58 9 3.58z" fill="#EA4335" />
-      </svg>
-      Continue with Google
-    </button>
+    <div ref={wrapperRef} className="w-full">
+      {status === "error" ? (
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={handleRetry}
+          className="h-10 w-full flex items-center justify-center rounded-md border border-[#D4D4D4] bg-[#F8F8F8] text-[14px] font-medium text-[#0A0A0A] cursor-pointer transition-colors hover:bg-[#EEEEEE] disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          Retry Google sign-in
+        </button>
+      ) : (
+        <div
+          className={`relative min-h-[40px] w-full flex items-center justify-center ${
+            disabled ? "pointer-events-none opacity-50" : ""
+          }`}
+          aria-disabled={disabled || status !== "ready" ? "true" : undefined}
+        >
+          {status === "loading" && (
+            <div
+              role="status"
+              className="h-10 w-full flex items-center justify-center rounded-md border border-[#E6E6E6] bg-[#F8F8F8] text-[14px] text-[#6B6B6B]"
+            >
+              Loading Google sign-in…
+            </div>
+          )}
+          <div
+            ref={buttonContainerRef}
+            className={status === "ready" ? "w-full flex justify-center" : "hidden"}
+          />
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -415,6 +524,7 @@ export function AuthPage() {
                 </div>
                 <GoogleSignInButton
                   disabled={isSubmitting}
+                  mode={mode}
                   onCredential={handleGoogleCredential}
                   onError={handleGoogleError}
                 />
