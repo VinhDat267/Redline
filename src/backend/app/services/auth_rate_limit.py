@@ -6,10 +6,11 @@ from fastapi import HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.services.rate_limit_store import hit_rate_limit_buckets
+from app.services.rate_limit_store import hit_rate_limit_bucket_limits, hit_rate_limit_buckets
 
 
 AUTH_RATE_LIMIT_MESSAGE = "Too many authentication attempts. Try again later."
+INVITATION_EMAIL_RATE_LIMIT_MESSAGE = "Too many invitation emails sent. Try again later."
 
 
 def get_client_ip(request: Request) -> str:
@@ -121,6 +122,48 @@ def enforce_email_verify_token_rate_limit(session: Session, client_ip: str) -> N
         window_seconds=settings.auth_rate_limit_window_seconds,
     )
     _raise_if_limited(retry_after)
+
+
+def check_invitation_email_rate_limit(
+    session: Session,
+    *,
+    actor_user_id: int,
+    project_id: int,
+    recipient_email: str,
+) -> int | None:
+    return hit_rate_limit_bucket_limits(
+        session,
+        (
+            (f"invite-email:actor:{actor_user_id}", settings.invitation_email_rate_limit_per_actor),
+            (f"invite-email:project:{project_id}", settings.invitation_email_rate_limit_per_project),
+            (
+                _email_bucket_key("invite-email:recipient", recipient_email),
+                settings.invitation_email_rate_limit_per_recipient,
+            ),
+        ),
+        window_seconds=settings.auth_rate_limit_window_seconds,
+    )
+
+
+def enforce_invitation_email_rate_limit(
+    session: Session,
+    *,
+    actor_user_id: int,
+    project_id: int,
+    recipient_email: str,
+) -> None:
+    retry_after = check_invitation_email_rate_limit(
+        session,
+        actor_user_id=actor_user_id,
+        project_id=project_id,
+        recipient_email=recipient_email,
+    )
+    if retry_after is not None:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=INVITATION_EMAIL_RATE_LIMIT_MESSAGE,
+            headers={"Retry-After": str(retry_after)},
+        )
 
 
 def _normalize_email(email: str) -> str:

@@ -3,7 +3,7 @@ import { KpiStrip } from "../components/KpiStrip";
 import { Link, useParams, useNavigate, useLocation } from "react-router-dom";
 import { encodeId, decodeId } from "../lib/idCodec";
 import { canEditProjectContent, canManageProjectMembers, normalizeProjectRole } from "../lib/projectRoles";
-import { ArrowLeft, BarChart3, CheckSquare, ClipboardList, Clock, FileText, FolderHeart, FolderOpen, History, Link2, LogOut, MessageSquare, Pencil, Plus, Trash2, X, Users, ShieldCheck, Activity } from "lucide-react";
+import { ArrowLeft, BarChart3, CheckSquare, ClipboardList, Clock, FileText, FolderHeart, FolderOpen, History, Link2, LogOut, Mail, MessageSquare, Pencil, Plus, Trash2, X, Users, ShieldCheck, Activity } from "lucide-react";
 
 import { useAuth } from "../auth/AuthContext";
 import { useOptionalActiveProject } from "../context/ActiveProjectContext";
@@ -1010,7 +1010,7 @@ export function ProjectDetailPage() {
     }
   }
 
-  async function handleRegenerateInviteLink(invitation) {
+  async function handleRegenerateInviteLink(invitation, { sendEmail = false } = {}) {
     if (!hasValidProjectId) {
       setError("Invalid project ID format.");
       return;
@@ -1020,7 +1020,7 @@ export function ProjectDetailPage() {
     setFeedback("");
 
     try {
-      const result = await regenerateProjectInvitationLink(token, projectId, invitation.id);
+      const result = await regenerateProjectInvitationLink(token, projectId, invitation.id, { sendEmail });
       setInviteLink({
         invitationId: invitation.id,
         email: invitation.email,
@@ -1029,7 +1029,9 @@ export function ProjectDetailPage() {
       setFeedback(
         result.email_sent
           ? `New invite link created and emailed to ${invitation.email}. Earlier links for this invitation no longer work.`
-          : `New invite link created for ${invitation.email}. Earlier links for this invitation no longer work.`
+          : sendEmail
+            ? `New invite link created for ${invitation.email}, but the email could not be sent. Share the link below.`
+            : `New invite link created for ${invitation.email}. Earlier links for this invitation no longer work.`
       );
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return logout();
@@ -1560,6 +1562,19 @@ export function ProjectDetailPage() {
                               title="Create a new invite link (earlier links stop working)"
                             >
                               <Link2 size={14} />
+                            </button>
+                          )}
+                          {canManageMembers && (
+                            <button
+                              aria-label={`Email the invite again to ${inv.email}`}
+                              className="p-1.5 text-[#6B6B6B] bg-transparent border-none cursor-pointer hover:text-[#3D3D3D] disabled:opacity-50"
+                              style={{ borderRadius: "6px", transition: "color 200ms ease" }}
+                              disabled={regeneratingInvitationId === inv.id}
+                              onClick={() => handleRegenerateInviteLink(inv, { sendEmail: true })}
+                              type="button"
+                              title="Email the invite again with a fresh link (earlier links stop working)"
+                            >
+                              <Mail size={14} />
                             </button>
                           )}
                           {canManageMembers && (

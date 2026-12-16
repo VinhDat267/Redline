@@ -62,6 +62,9 @@ class Settings(BaseSettings):
     auth_google_rate_limit_max_attempts: int = 10
     auth_avatar_upload_rate_limit_max_attempts: int = 20
     auth_email_verification_rate_limit_max_attempts: int = 5
+    invitation_email_rate_limit_per_actor: int = 20
+    invitation_email_rate_limit_per_project: int = 20
+    invitation_email_rate_limit_per_recipient: int = 3
     email_provider: str = "disabled"
     email_from_address: str = "noreply@redline.local"
     email_from_name: str = "Redline"

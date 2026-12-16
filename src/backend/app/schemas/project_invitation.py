@@ -21,6 +21,10 @@ class ProjectInvitationRead(ReadModel):
     is_expired: bool
 
 
+class ProjectInvitationLinkRotateRequest(BaseModel):
+    send_email: bool = False
+
+
 class ProjectInvitationLinkRead(BaseModel):
     invitation: ProjectInvitationRead
     invite_token: str

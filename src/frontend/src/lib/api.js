@@ -429,10 +429,11 @@ export function listProjectInvitations(token, projectId, { limit, offset } = {})
   return apiRequest(`/api/v1/projects/${projectId}/invitations${query}`, { token });
 }
 
-export function regenerateProjectInvitationLink(token, projectId, invitationId) {
+export function regenerateProjectInvitationLink(token, projectId, invitationId, { sendEmail = false } = {}) {
   return apiRequest(`/api/v1/projects/${projectId}/invitations/${invitationId}/link`, {
     method: "POST",
-    token
+    token,
+    ...(sendEmail ? { body: { send_email: true } } : {})
   });
 }
 

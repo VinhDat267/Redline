@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Body, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user, get_db_session
@@ -6,7 +6,11 @@ from app.models import Project, User
 from app.schemas.auth import ProjectInvitationAcceptRequest
 from app.schemas.pagination import MAX_PAGE_LIMIT, build_pagination_meta
 from app.schemas.project import ProjectCreate, ProjectRead, ProjectUpdate
-from app.schemas.project_invitation import ProjectInvitationLinkRead, ProjectInvitationRead
+from app.schemas.project_invitation import (
+    ProjectInvitationLinkRead,
+    ProjectInvitationLinkRotateRequest,
+    ProjectInvitationRead,
+)
 from app.schemas.project_member import (
     ProjectMemberCreate,
     ProjectMemberCreateResultRead,
@@ -16,6 +20,7 @@ from app.schemas.project_member import (
 from app.services import activity_logs as activity_log_service
 from app.services import analytics as analytics_service
 from app.services import auth as auth_service
+from app.services import auth_rate_limit
 from app.services import email as email_service
 from app.services import project_access as project_access_service
 from app.services import project_invitations as project_invitation_service
@@ -162,6 +167,7 @@ def create_project_member(
     project_name = project.name
     actor_user_id = current_user.id
     actor_display_name = current_user.display_name
+    can_send_invite_email = auth_service.can_use_email_bound_invitations(current_user)
     result = project_service.create_project_member(database, project_id, payload, actor_user_id)
     response_model = ProjectMemberCreateResultRead.model_validate({**result, "email_sent": False})
     if result.get("result_type") == "member_added":
@@ -198,17 +204,24 @@ def create_project_member(
             description=f"Invited a new member as {invitation_role}",
         )
         email_sent = False
-        if invitation_id is not None and invitation_email and invite_token:
-            database.rollback()
-            delivery = email_service.send_project_invitation_email(
-                to_email=invitation_email,
-                project_name=project_name,
-                inviter_name=actor_display_name,
-                role=invitation_role,
-                invitation_id=invitation_id,
-                invite_token=str(invite_token),
+        if invitation_id is not None and invitation_email and invite_token and can_send_invite_email:
+            retry_after = auth_rate_limit.check_invitation_email_rate_limit(
+                database,
+                actor_user_id=actor_user_id,
+                project_id=project_id,
+                recipient_email=invitation_email,
             )
-            email_sent = delivery.delivered
+            if retry_after is None:
+                database.rollback()
+                delivery = email_service.send_project_invitation_email(
+                    to_email=invitation_email,
+                    project_name=project_name,
+                    inviter_name=actor_display_name,
+                    role=invitation_role,
+                    invitation_id=invitation_id,
+                    invite_token=str(invite_token),
+                )
+                email_sent = delivery.delivered
     response_data = response_model.model_copy(update={"email_sent": email_sent}).model_dump(mode="json")
     event_type = EVENT_MEMBER_ADDED if result.get("result_type") == "member_added" else EVENT_INVITATION_CREATED
     get_event_broker().publish(ProjectEvent(
@@ -329,23 +342,33 @@ def list_project_invitations(
 def regenerate_project_invitation_link(
     project_id: int,
     invitation_id: int,
+    payload: ProjectInvitationLinkRotateRequest | None = Body(default=None),
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
     """Issue a new shareable invite-link token; previously shared links stop working."""
+    send_email = bool(payload.send_email) if payload is not None else False
     project = project_access_service.ensure_project_admin_or_403(database, project_id, current_user.id)
     project_name = project.name
     actor_user_id = current_user.id
     actor_display_name = current_user.display_name
+    can_send_invite_email = auth_service.can_use_email_bound_invitations(current_user)
     invitation = project_invitation_service.get_project_invitation_or_404(
         database,
         project_id,
         invitation_id,
     )
     invitation_role = project_access_service.normalize_project_role(invitation.role)
-    raw_token = project_invitation_service.rotate_project_invitation_token(database, invitation)
     invitation_email = invitation.email
     invitation_id_val = invitation.id
+    if send_email and can_send_invite_email:
+        auth_rate_limit.enforce_invitation_email_rate_limit(
+            database,
+            actor_user_id=actor_user_id,
+            project_id=project_id,
+            recipient_email=invitation_email,
+        )
+    raw_token = project_invitation_service.rotate_project_invitation_token(database, invitation)
     serialized_invitation = ProjectInvitationRead.model_validate(invitation)
     activity_log_service.record(
         database,
@@ -356,19 +379,22 @@ def regenerate_project_invitation_link(
         entity_id=invitation_id,
         description=f"Rotated invitation link for a {invitation_role} invitation",
     )
-    database.rollback()
-    delivery = email_service.send_project_invitation_email(
-        to_email=invitation_email,
-        project_name=project_name,
-        inviter_name=actor_display_name,
-        role=invitation_role,
-        invitation_id=invitation_id_val,
-        invite_token=raw_token,
-    )
+    email_sent = False
+    if send_email and can_send_invite_email:
+        database.rollback()
+        delivery = email_service.send_project_invitation_email(
+            to_email=invitation_email,
+            project_name=project_name,
+            inviter_name=actor_display_name,
+            role=invitation_role,
+            invitation_id=invitation_id_val,
+            invite_token=raw_token,
+        )
+        email_sent = delivery.delivered
     response_data = ProjectInvitationLinkRead(
         invitation=serialized_invitation,
         invite_token=raw_token,
-        email_sent=delivery.delivered,
+        email_sent=email_sent,
     ).model_dump(mode="json")
     return {"data": response_data}
 

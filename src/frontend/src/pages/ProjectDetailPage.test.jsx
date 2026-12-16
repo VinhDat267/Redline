@@ -598,8 +598,18 @@ describe("ProjectDetailPage", () => {
         );
       }
       if (url.endsWith("/api/v1/projects/1/invitations/91/link") && method === "POST") {
-        linkRequests.push(url);
-        return Promise.resolve(jsonResponse({ data: { invitation: invitations[0], invite_token: "second-token" } }));
+        const parsedBody = init.body ? JSON.parse(init.body) : null;
+        linkRequests.push({ url, body: parsedBody });
+        const emailSent = Boolean(parsedBody?.send_email);
+        return Promise.resolve(
+          jsonResponse({
+            data: {
+              invitation: invitations[0],
+              invite_token: emailSent ? "third-token" : "second-token",
+              email_sent: emailSent
+            }
+          })
+        );
       }
 
       return Promise.reject(new Error(`Unhandled request: ${url} ${method}`));
@@ -629,7 +639,20 @@ describe("ProjectDetailPage", () => {
       expect(screen.getByLabelText(/invite link url/i).value).toMatch(/#token=second-token$/);
     });
     expect(linkRequests).toHaveLength(1);
+    expect(linkRequests[0].body).toBeNull();
     expect(screen.getByText(/earlier links for this invitation no longer work/i)).toBeInTheDocument();
+
+    const resendEmailButton = screen.getByRole("button", {
+      name: /email the invite again to colleague@example.com/i
+    });
+    fireEvent.click(resendEmailButton);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/invite link url/i).value).toMatch(/#token=third-token$/);
+    });
+    expect(linkRequests).toHaveLength(2);
+    expect(linkRequests[1].body).toEqual({ send_email: true });
+    expect(screen.getByText(/new invite link created and emailed to colleague@example.com/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /dismiss invite link/i }));
     expect(screen.queryByLabelText(/invite link url/i)).not.toBeInTheDocument();

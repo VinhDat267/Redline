@@ -66,16 +66,15 @@ def _purge_expired_buckets(session: Session, *, now_epoch: int) -> None:
 
 def _hit_postgresql_buckets(
     session: Session,
-    key_list: list[str],
+    key_limits: list[tuple[str, int]],
     *,
-    limit: int,
     window_start: int,
     now_epoch: int,
     expires_at: int,
 ) -> int | None:
     _purge_expired_buckets(session, now_epoch=now_epoch)
     retry_after = 0
-    for key in key_list:
+    for key, limit in key_limits:
         stmt = build_postgresql_upsert_statement(
             key,
             window_start=window_start,
@@ -96,9 +95,8 @@ def _hit_postgresql_buckets(
 
 def _hit_sqlite_buckets(
     session: Session,
-    key_list: list[str],
+    key_limits: list[tuple[str, int]],
     *,
-    limit: int,
     window_start: int,
     now_epoch: int,
     expires_at: int,
@@ -108,7 +106,7 @@ def _hit_sqlite_buckets(
             _purge_expired_buckets(session, now_epoch=now_epoch)
             buckets: list[tuple[str, AuthRateLimitBucket | None]] = []
             retry_after = 0
-            for key in key_list:
+            for key, limit in key_limits:
                 bucket = session.scalar(
                     select(AuthRateLimitBucket)
                     .where(AuthRateLimitBucket.bucket_key == key)
@@ -157,6 +155,46 @@ def _hit_sqlite_buckets(
     return None
 
 
+def hit_rate_limit_bucket_limits(
+    session: Session,
+    key_limits: Iterable[tuple[str, int]],
+    *,
+    window_seconds: int,
+) -> int | None:
+    """Atomically record hits across (bucket_key, max_attempts) pairs; return Retry-After if any exceeds its limit."""
+    window = max(1, int(window_seconds))
+    now_epoch = int(time.time())
+    window_start = now_epoch - (now_epoch % window)
+    expires_at = window_start + window
+    deduped: dict[str, int] = {}
+    for key, raw_limit in key_limits:
+        limit = max(1, int(raw_limit))
+        if key not in deduped or limit < deduped[key]:
+            deduped[key] = limit
+    normalized_pairs = list(deduped.items())
+    if not normalized_pairs:
+        return None
+
+    bind = session.get_bind()
+    dialect_name = bind.dialect.name if bind is not None else ""
+    if dialect_name == "postgresql":
+        return _hit_postgresql_buckets(
+            session,
+            normalized_pairs,
+            window_start=window_start,
+            now_epoch=now_epoch,
+            expires_at=expires_at,
+        )
+
+    return _hit_sqlite_buckets(
+        session,
+        normalized_pairs,
+        window_start=window_start,
+        now_epoch=now_epoch,
+        expires_at=expires_at,
+    )
+
+
 def hit_rate_limit_buckets(
     session: Session,
     keys: Iterable[str],
@@ -166,31 +204,8 @@ def hit_rate_limit_buckets(
 ) -> int | None:
     """Record a rate-limit hit across all bucket keys; return Retry-After seconds if limited."""
     limit = max(1, int(max_attempts))
-    window = max(1, int(window_seconds))
-    now_epoch = int(time.time())
-    window_start = now_epoch - (now_epoch % window)
-    expires_at = window_start + window
-    key_list = list(dict.fromkeys(keys))
-    if not key_list:
-        return None
-
-    bind = session.get_bind()
-    dialect_name = bind.dialect.name if bind is not None else ""
-    if dialect_name == "postgresql":
-        return _hit_postgresql_buckets(
-            session,
-            key_list,
-            limit=limit,
-            window_start=window_start,
-            now_epoch=now_epoch,
-            expires_at=expires_at,
-        )
-
-    return _hit_sqlite_buckets(
+    return hit_rate_limit_bucket_limits(
         session,
-        key_list,
-        limit=limit,
-        window_start=window_start,
-        now_epoch=now_epoch,
-        expires_at=expires_at,
+        ((key, limit) for key in keys),
+        window_seconds=window_seconds,
     )

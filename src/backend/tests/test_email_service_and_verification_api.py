@@ -217,13 +217,26 @@ def test_registration_dispatches_verification_email_and_verify_email_unlocks_inv
     assert exp_verify.status_code == 400
 
 
+def _mark_user_verified(session_factory, email: str = "week7@example.com") -> None:
+    from sqlalchemy import select
+
+    with session_factory() as session:
+        user = session.scalar(select(User).where(User.email == email))
+        assert user is not None
+        user.email_verified = True
+        session.add(user)
+        session.commit()
+
+
 def test_project_invitation_sends_email_with_hash_link_and_preserves_shareable_token(
     client,
     auth_headers,
+    session_factory,
     monkeypatch,
 ):
     from app.services import email as email_service
 
+    _mark_user_verified(session_factory)
     sent_emails: list[dict] = []
 
     def capture_send_email(*, to_email, subject, text_body, html_body=None):
@@ -389,11 +402,14 @@ def test_email_verification_requires_owner_session_and_survives_logout_and_passw
 def test_email_header_crlf_sanitization_production_guards_console_body_and_link_rotation_resend(
     client,
     auth_headers,
+    session_factory,
     monkeypatch,
     caplog,
 ):
     import logging
     from app.services import email as email_service
+
+    _mark_user_verified(session_factory)
 
     # 1. Production config rejects console provider, .local sender, and non-HTTPS frontend_base_url.
     prod_base = dict(
@@ -506,25 +522,134 @@ def test_email_header_crlf_sanitization_production_guards_console_body_and_link_
     first_token = inv.json()["data"]["invite_token"]
     assert len(sent_emails) == 1
 
+    # Default rotate (empty body) rotates link without emailing.
+    plain_rot = client.post(
+        f"/api/v1/projects/{project_id}/invitations/{inv_id}/link",
+        headers=auth_headers,
+    )
+    assert plain_rot.status_code == 200
+    plain_rot_data = plain_rot.json()["data"]
+    assert plain_rot_data["invite_token"] != first_token
+    assert plain_rot_data["email_sent"] is False
+    assert len(sent_emails) == 1
+
+    # Opt-in rotate with send_email=True resends email with the new token.
     rot = client.post(
         f"/api/v1/projects/{project_id}/invitations/{inv_id}/link",
+        json={"send_email": True},
         headers=auth_headers,
     )
     assert rot.status_code == 200
     rot_data = rot.json()["data"]
-    assert rot_data["invite_token"] != first_token
+    assert rot_data["invite_token"] != plain_rot_data["invite_token"]
     assert rot_data["email_sent"] is True
     assert len(sent_emails) == 2
     assert f"#token={rot_data['invite_token']}" in sent_emails[1]["text_body"]
 
 
+def test_invitation_email_requires_verified_actor_rate_limits_and_explicit_rotate_opt_in(
+    client,
+    auth_headers,
+    session_factory,
+    monkeypatch,
+):
+    from app.services import email as email_service
+
+    sent_emails: list[dict] = []
+
+    def capture_send_email(*, to_email, subject, text_body, html_body=None):
+        sent_emails.append({"to_email": to_email, "subject": subject, "text_body": text_body})
+        return email_service.EmailDeliveryResult(delivered=True, provider="console", message_id="rl-1")
+
+    monkeypatch.setattr(email_service, "send_email", capture_send_email)
+    monkeypatch.setattr(settings, "email_provider", "console")
+    monkeypatch.setattr(settings, "frontend_base_url", "https://app.redline.test")
+    monkeypatch.setattr(settings, "invitation_email_rate_limit_per_recipient", 3)
+
+    proj = client.post("/api/v1/projects", json={"name": "Rate Limited Invites"}, headers=auth_headers)
+    assert proj.status_code == 201
+    project_id = proj.json()["data"]["id"]
+
+    # 1. Unverified actor creates invitation -> invitation succeeds with link, email_sent=False.
+    unverified_inv = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        json={"user_email": "target@example.com", "role": "reviewer"},
+        headers=auth_headers,
+    )
+    assert unverified_inv.status_code == 201
+    assert unverified_inv.json()["data"]["invite_token"]
+    assert unverified_inv.json()["data"]["email_sent"] is False
+    assert sent_emails == []
+    inv_id = unverified_inv.json()["data"]["invitation"]["id"]
+
+    # Unverified actor opting in on rotate still does not send email.
+    unverified_rot = client.post(
+        f"/api/v1/projects/{project_id}/invitations/{inv_id}/link",
+        json={"send_email": True},
+        headers=auth_headers,
+    )
+    assert unverified_rot.status_code == 200
+    assert unverified_rot.json()["data"]["email_sent"] is False
+    assert sent_emails == []
+
+    # 2. Verify actor -> rotate without opt-in sends nothing; rotate with send_email=True sends up to 3 emails.
+    _mark_user_verified(session_factory)
+
+    no_opt_in = client.post(
+        f"/api/v1/projects/{project_id}/invitations/{inv_id}/link",
+        headers=auth_headers,
+    )
+    assert no_opt_in.status_code == 200
+    assert no_opt_in.json()["data"]["email_sent"] is False
+    assert sent_emails == []
+
+    for expected_count in (1, 2, 3):
+        opt_in = client.post(
+            f"/api/v1/projects/{project_id}/invitations/{inv_id}/link",
+            json={"send_email": True},
+            headers=auth_headers,
+        )
+        assert opt_in.status_code == 200
+        assert opt_in.json()["data"]["email_sent"] is True
+        assert len(sent_emails) == expected_count
+
+    # 3. 4th opt-in rotate to same recipient hits 429 with Retry-After.
+    limited_rot = client.post(
+        f"/api/v1/projects/{project_id}/invitations/{inv_id}/link",
+        json={"send_email": True},
+        headers=auth_headers,
+    )
+    assert limited_rot.status_code == 429
+    assert int(limited_rot.headers["Retry-After"]) >= 1
+    assert len(sent_emails) == 3
+
+    # 4. Creating a new invitation for the rate-limited recipient still succeeds with email_sent=False.
+    revoke = client.delete(
+        f"/api/v1/projects/{project_id}/invitations/{inv_id}",
+        headers=auth_headers,
+    )
+    assert revoke.status_code == 204
+    recreate = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        json={"user_email": "target@example.com", "role": "reviewer"},
+        headers=auth_headers,
+    )
+    assert recreate.status_code == 201
+    assert recreate.json()["data"]["invite_token"]
+    assert recreate.json()["data"]["email_sent"] is False
+    assert len(sent_emails) == 3
+
+
 def test_invitation_and_resend_email_calls_do_not_hold_open_db_transaction(
     client,
     auth_headers,
+    session_factory,
     monkeypatch,
 ):
     from sqlalchemy.orm import Session
     from app.services import email as email_service
+
+    _mark_user_verified(session_factory)
 
     open_tx_states: list[tuple[str, bool]] = []
     tracked_sessions: list[Session] = []
@@ -559,6 +684,7 @@ def test_invitation_and_resend_email_calls_do_not_hold_open_db_transaction(
 
     rot = client.post(
         f"/api/v1/projects/{project_id}/invitations/{inv_id}/link",
+        json={"send_email": True},
         headers=auth_headers,
     )
     assert rot.status_code == 200
