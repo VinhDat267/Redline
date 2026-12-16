@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -1258,5 +1258,246 @@ describe("ParserWorkspacePage", () => {
     expect(screen.getByRole("button", { name: /confirm obl-001/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /reject obl-001/i })).toBeInTheDocument();
     expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+
+  test("renders document outline, avoids repeated section prefixes on child blocks, and jumps on outline click", async () => {
+    const multiSectionBody = {
+      data: {
+        surface: {
+          id: 401,
+          surface_key: "body-main",
+          surface_type: "body",
+          label: "Body",
+          logical_order_index: 0
+        },
+        items: [
+          {
+            kind: "block",
+            block_id: 1001,
+            block_type: "heading",
+            section_title: "Requirements",
+            surface_order_index: 0,
+            raw_content: "Requirements",
+            normalized_content: "Requirements"
+          },
+          {
+            kind: "block",
+            block_id: 1002,
+            block_type: "paragraph",
+            section_title: "Requirements",
+            surface_order_index: 1,
+            raw_content: "Body paragraph for parser workspace.",
+            normalized_content: "Body paragraph for parser workspace."
+          },
+          {
+            kind: "block",
+            block_id: 1003,
+            block_type: "list_item",
+            section_title: "Requirements",
+            surface_order_index: 2,
+            raw_content: "Audit logs retained for 365 days.",
+            normalized_content: "Audit logs retained for 365 days."
+          },
+          {
+            kind: "block",
+            block_id: 1004,
+            block_type: "heading",
+            section_title: "Pricing Schedule",
+            surface_order_index: 3,
+            raw_content: "Pricing Schedule",
+            normalized_content: "Pricing Schedule"
+          },
+          {
+            kind: "block",
+            block_id: 1005,
+            block_type: "paragraph",
+            section_title: "Pricing Schedule",
+            surface_order_index: 4,
+            raw_content: "Monthly fee is USD 12,500.",
+            normalized_content: "Monthly fee is USD 12,500."
+          }
+        ],
+        tables: []
+      }
+    };
+
+    const scrollSpy = vi.fn();
+    window.HTMLElement.prototype.scrollIntoView = scrollSpy;
+
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      if (url.includes("/api/v1/documents/10/parser-workspace")) {
+        return Promise.resolve(jsonResponse(buildParsedWorkspacePayload()));
+      }
+      if (url.endsWith("/api/v1/document-versions/101/parser-surfaces/401")) {
+        return Promise.resolve(jsonResponse(multiSectionBody));
+      }
+      if (url.endsWith("/api/v1/document-versions/101/requirement-candidates")) {
+        return Promise.resolve(jsonResponse(buildEmptyCandidatePayload()));
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url} ${init.method || "GET"}`));
+    });
+
+    renderParserWorkspace();
+
+    const outlineNav = await screen.findByRole("navigation", { name: /document outline/i });
+    expect(within(outlineNav).getByRole("button", { name: /requirements/i })).toBeInTheDocument();
+    expect(within(outlineNav).getByRole("button", { name: /pricing schedule/i })).toBeInTheDocument();
+
+    // Section title is rendered once as the heading block, not repeated on child blocks
+    expect(screen.queryAllByText("§ Requirements")).toHaveLength(0);
+
+    fireEvent.click(within(outlineNav).getByRole("button", { name: /pricing schedule/i }));
+
+    const targetRow = screen.getByTestId("parser-item-block-1004");
+    expect(targetRow).toHaveAttribute("data-selected", "true");
+    expect(scrollSpy).toHaveBeenCalled();
+  });
+
+  test("filters blocks by search query and type, shows empty filter reset, and ignores J/K while typing", async () => {
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      if (url.includes("/api/v1/documents/10/parser-workspace")) {
+        return Promise.resolve(jsonResponse(buildParsedWorkspacePayload()));
+      }
+      if (url.endsWith("/api/v1/document-versions/101/parser-surfaces/401")) {
+        return Promise.resolve(jsonResponse(buildBodySurfacePayload()));
+      }
+      if (url.endsWith("/api/v1/document-versions/101/requirement-candidates")) {
+        return Promise.resolve(jsonResponse(buildEmptyCandidatePayload()));
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url} ${init.method || "GET"}`));
+    });
+
+    renderParserWorkspace();
+    expect(await screen.findByText("Body paragraph for parser workspace.")).toBeInTheDocument();
+
+    const searchInput = screen.getByRole("searchbox", { name: /filter parsed blocks/i });
+    fireEvent.change(searchInput, { target: { value: "parser workspace" } });
+
+    expect(screen.getByText("Body paragraph for parser workspace.")).toBeInTheDocument();
+    expect(screen.queryByTestId("parser-item-block-1001")).not.toBeInTheDocument();
+    expect(screen.getByText(/showing 1 of 3 items/i)).toBeInTheDocument();
+
+    // Pressing J inside search input must not select a block
+    fireEvent.keyDown(searchInput, { key: "j" });
+    expect(screen.getByTestId("parser-item-block-1002")).toHaveAttribute("data-selected", "false");
+
+    fireEvent.change(searchInput, { target: { value: "no-matching-clause-xyz" } });
+    expect(screen.getByText(/no matching blocks/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /clear filters/i }));
+    expect(screen.getByTestId("parser-item-block-1001")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /^tables/i }));
+    expect(screen.getByTestId("parser-item-table-501")).toBeInTheDocument();
+    expect(screen.queryByTestId("parser-item-block-1002")).not.toBeInTheDocument();
+  });
+
+  test("toggles Document/Ledger modes, deduplicates table header rows, and inspects selected block in Inspector tab", async () => {
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      if (url.includes("/api/v1/documents/10/parser-workspace")) {
+        return Promise.resolve(jsonResponse(buildParsedWorkspacePayload()));
+      }
+      if (url.endsWith("/api/v1/document-versions/101/parser-surfaces/401")) {
+        return Promise.resolve(jsonResponse(buildBodySurfacePayload()));
+      }
+      if (url.endsWith("/api/v1/document-versions/101/requirement-candidates")) {
+        return Promise.resolve(jsonResponse(buildEmptyCandidatePayload()));
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url} ${init.method || "GET"}`));
+    });
+
+    renderParserWorkspace();
+    expect(await screen.findByText("Body paragraph for parser workspace.")).toBeInTheDocument();
+
+    const docBtn = screen.getByRole("button", { name: /^document$/i });
+    const ledgerBtn = screen.getByRole("button", { name: /^ledger$/i });
+    expect(docBtn).toHaveAttribute("aria-pressed", "true");
+    expect(ledgerBtn).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(ledgerBtn);
+    expect(ledgerBtn).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("parser-doc-sheet")).toHaveAttribute("data-mode", "ledger");
+
+    // Table tbody must omit the duplicated is_header_row while thead keeps column headers
+    const tableElement = within(screen.getByTestId("parser-item-table-501")).getByRole("table");
+    const tbodyRows = tableElement.querySelectorAll("tbody tr");
+    expect(tbodyRows).toHaveLength(1);
+    expect(tbodyRows[0]).toHaveTextContent("REQ-001");
+
+    // Select a block and switch to Inspector tab
+    fireEvent.click(screen.getByTestId("parser-item-block-1002"));
+    fireEvent.click(screen.getByRole("tab", { name: /inspector/i }));
+
+    const inspectorPanel = screen.getByRole("tabpanel", { name: /inspector/i });
+    expect(within(inspectorPanel).getByText(/slot #1/i)).toBeInTheDocument();
+    expect(within(inspectorPanel).getByText(/normalized page field in header-section-1-default/i)).toBeInTheDocument();
+  });
+
+  test("links AI obligation candidates bidirectionally with source blocks and filters candidates by status", async () => {
+    window.HTMLElement.prototype.scrollIntoView = vi.fn();
+
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      if (url.includes("/api/v1/documents/10/parser-workspace")) {
+        return Promise.resolve(jsonResponse(buildParsedWorkspacePayload()));
+      }
+      if (url.endsWith("/api/v1/document-versions/101/parser-surfaces/401")) {
+        return Promise.resolve(jsonResponse(buildBodySurfacePayload()));
+      }
+      if (url.endsWith("/api/v1/document-versions/101/requirement-candidates")) {
+        return Promise.resolve(
+          jsonResponse({
+            data: {
+              summary: { total: 2, pending: 1, accepted: 1, rejected: 0 },
+              provider_used: "gemini",
+              fallback_used: false,
+              error_message: null,
+              candidates: [
+                {
+                  id: 900,
+                  document_block_id: 1002,
+                  requirement_code: "REQ-AUTH-001",
+                  title: "Administrator MFA",
+                  description: "Require MFA for admins.",
+                  source_section: "Requirements",
+                  source_block_key: "body-main-block-0001",
+                  confidence: 0.92,
+                  status: "pending",
+                  rejection_reason: null
+                },
+                {
+                  id: 901,
+                  document_block_id: 1001,
+                  requirement_code: "REQ-AUDIT-002",
+                  title: "Audit retention",
+                  description: "Retain logs for 365 days.",
+                  source_section: "Requirements",
+                  source_block_key: "body-main-block-0000",
+                  confidence: 0.88,
+                  status: "accepted",
+                  rejection_reason: null
+                }
+              ]
+            }
+          })
+        );
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url} ${init.method || "GET"}`));
+    });
+
+    renderParserWorkspace();
+
+    expect(await screen.findByText("REQ-AUTH-001")).toBeInTheDocument();
+    expect(within(screen.getByTestId("parser-item-block-1002")).getByText(/1 obligation/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /locate source block for req-auth-001/i }));
+    expect(screen.getByTestId("parser-item-block-1002")).toHaveAttribute("data-selected", "true");
+
+    const statusGroup = screen.getByRole("group", { name: /filter obligations by status/i });
+    fireEvent.click(within(statusGroup).getByRole("button", { name: /accepted/i }));
+    expect(screen.getByText("REQ-AUDIT-002")).toBeInTheDocument();
+    expect(screen.queryByText("REQ-AUTH-001")).not.toBeInTheDocument();
   });
 });
