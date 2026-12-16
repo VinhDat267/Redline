@@ -1,5 +1,4 @@
 from dataclasses import dataclass
-import hashlib
 import hmac
 import logging
 
@@ -27,6 +26,8 @@ from app.schemas.auth import (
     UserProfileUpdateRequest,
 )
 from app.services import email as email_service
+from app.services.email_utils import email_log_hash as _email_log_hash
+from app.services.email_utils import normalize_email
 from app.services import project_invitations as project_invitation_service
 
 
@@ -43,14 +44,6 @@ _DUMMY_PASSWORD_HASH = (
 class GoogleAuthResult:
     user: User
     password_removed: bool = False
-
-
-def normalize_email(email: str) -> str:
-    return email.strip().lower()
-
-
-def _email_log_hash(email: str) -> str:
-    return hashlib.sha256(normalize_email(email).encode("utf-8")).hexdigest()[:12]
 
 
 def get_user_by_email(session: Session, email: str) -> User | None:

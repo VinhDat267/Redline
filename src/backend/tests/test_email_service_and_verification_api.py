@@ -710,4 +710,59 @@ def test_invitation_and_resend_email_calls_do_not_hold_open_db_transaction(
     assert all(in_tx is False for _, in_tx in open_tx_states), f"DB transaction held open during email I/O: {open_tx_states}"
 
 
+def test_smtp_and_resend_failure_warnings_log_email_hash_not_plaintext_address(
+    monkeypatch,
+    caplog,
+):
+    import logging
+    from app.services import auth as auth_service
+    from app.services import email as email_service
+    from app.services.email_utils import email_log_hash
+
+    recipient = "private-recipient@corp.example"
+    expected_hash = email_log_hash(recipient)
+    assert auth_service._email_log_hash("  PRIVATE-RECIPIENT@CORP.EXAMPLE ") == expected_hash
+
+    # 1. SMTP failure logs email_hash, never plaintext recipient address.
+    def exploding_smtp(*args, **kwargs):
+        raise OSError("SMTP connection refused")
+
+    monkeypatch.setattr(email_service.smtplib, "SMTP", exploding_smtp)
+    monkeypatch.setattr(settings, "email_provider", "smtp")
+    monkeypatch.setattr(settings, "smtp_host", "smtp.example.com")
+    monkeypatch.setattr(settings, "smtp_port", 587)
+    monkeypatch.setattr(settings, "smtp_use_ssl", False)
+
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        smtp_res = email_service.send_email(
+            to_email=recipient,
+            subject="Verify",
+            text_body="Body",
+        )
+    assert smtp_res.delivered is False
+    assert recipient not in caplog.text
+    assert f"email_hash={expected_hash}" in caplog.text
+
+    # 2. Resend failure logs email_hash, never plaintext recipient address.
+    def exploding_post(*args, **kwargs):
+        raise RuntimeError("Resend timeout")
+
+    monkeypatch.setattr(email_service.httpx, "post", exploding_post)
+    monkeypatch.setattr(settings, "email_provider", "resend")
+    monkeypatch.setattr(settings, "resend_api_key", "re_test_key")
+
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        resend_res = email_service.send_email(
+            to_email=recipient,
+            subject="Verify",
+            text_body="Body",
+        )
+    assert resend_res.delivered is False
+    assert recipient not in caplog.text
+    assert f"email_hash={expected_hash}" in caplog.text
+
+
+
 

@@ -12,6 +12,7 @@ from urllib.parse import quote
 import httpx
 
 from app.core.config import settings
+from app.services.email_utils import email_log_hash
 
 
 logger = logging.getLogger(__name__)
@@ -149,7 +150,7 @@ def _send_via_smtp(
             message_id=f"smtp-{secrets.token_hex(8)}",
         )
     except Exception as exc:
-        logger.warning("SMTP email delivery failed to %s: %s", to_email, exc)
+        logger.warning("SMTP email delivery failed email_hash=%s: %s", email_log_hash(to_email), exc)
         return EmailDeliveryResult(delivered=False, provider="smtp", error=str(exc)[:255])
 
 
@@ -195,7 +196,7 @@ def _send_via_resend(
             message_id=str(message_id) if message_id else None,
         )
     except Exception as exc:
-        logger.warning("Resend email delivery failed to %s: %s", to_email, exc)
+        logger.warning("Resend email delivery failed email_hash=%s: %s", email_log_hash(to_email), exc)
         return EmailDeliveryResult(delivered=False, provider="resend", error=str(exc)[:255])
 
 
