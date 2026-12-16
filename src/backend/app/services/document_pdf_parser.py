@@ -31,10 +31,11 @@ _TOKEN_RE = re.compile(r"\w+", re.UNICODE)
 _NUMBERED_HEADING_RE = re.compile(r"^(?P<number>\d+(?:\.\d+){0,5})(?P<dot>\.)?\s+(?P<rest>\S.*)$")
 _THOUSAND_GROUP_NUMBER_RE = re.compile(r"^\d{1,3}(?:\.\d{3})+(?:\s|$)")
 _LIST_ITEM_RE = re.compile(r"^(?:\([A-Za-zĐđ0-9]+\)|[A-Za-zĐđ0-9]+[.)]|[-*+])\s+\S")
-_PAGE_NUMBER_LINE_RE = re.compile(
-    r"^(?:(?:page|trang)\s+\d+(?:\s*(?:of|/|trên)\s*\d+)?|-\s*\d+\s*-|\d{1,4})$",
+_EXPLICIT_PAGE_NUMBER_LINE_RE = re.compile(
+    r"^(?:(?:page|trang)\s+\d+(?:\s*(?:of|/|trên)\s*\d+)?|-\s*\d+\s*-)$",
     re.IGNORECASE,
 )
+_BARE_PAGE_NUMBER_LINE_RE = re.compile(r"^\d{1,4}$")
 _SENTENCE_END_RE = re.compile(r"""[.!?:;…]["')\]]*$""")
 _HYPHEN_WORD_END_RE = re.compile(r"\w-$")
 _WORD_START_RE = re.compile(r"^\w")
@@ -404,18 +405,6 @@ def build_pdf_document_draft(
     )
 
     failed_page_count = sum(1 for mode in extraction_modes_by_page.values() if mode == "failed")
-    non_blank_page_count = len(pages) + failed_page_count
-    if pages and failed_page_count > 0 and failed_page_count * 2 < non_blank_page_count:
-        for diagnostic in diagnostics:
-            if diagnostic.severity == "error" and diagnostic.code in {
-                "pdf_ocr_quality_failed",
-                "pdf_ocr_runtime_failed",
-                "pdf_text_layer_unreliable",
-            }:
-                diagnostic.severity = "warning"
-                failed_page = diagnostic.metadata.get("page")
-                if failed_page is not None:
-                    warnings.append(f"Skipped unreadable PDF page {failed_page}: {diagnostic.message}")
 
     has_errors = any(diagnostic.severity == "error" for diagnostic in diagnostics)
     if not surfaces and not has_errors:
@@ -601,7 +590,13 @@ def run_ocr_for_page(
 
 def _has_large_raster_image(page) -> bool:
     rect = getattr(page, "rect", None)
-    page_area = float(rect.width * rect.height) if rect is not None else 0.0
+    if rect is None:
+        return False
+    page_x0 = float(getattr(rect, "x0", 0.0))
+    page_y0 = float(getattr(rect, "y0", 0.0))
+    page_x1 = float(getattr(rect, "x1", page_x0 + float(rect.width)))
+    page_y1 = float(getattr(rect, "y1", page_y0 + float(rect.height)))
+    page_area = max(0.0, (page_x1 - page_x0) * (page_y1 - page_y0))
     if page_area <= 0:
         return False
     get_image_info = getattr(page, "get_image_info", None)
@@ -610,11 +605,17 @@ def _has_large_raster_image(page) -> bool:
             images = get_image_info(xrefs=False)
         except Exception:
             images = []
+        total_image_area = 0.0
         for info in images:
             bbox = info.get("bbox") if isinstance(info, dict) else None
             if bbox and len(bbox) == 4:
-                img_area = max(0.0, (bbox[2] - bbox[0]) * (bbox[3] - bbox[1]))
-                if img_area / page_area >= 0.25:
+                clipped_x0 = max(page_x0, min(page_x1, float(bbox[0])))
+                clipped_y0 = max(page_y0, min(page_y1, float(bbox[1])))
+                clipped_x1 = max(page_x0, min(page_x1, float(bbox[2])))
+                clipped_y1 = max(page_y0, min(page_y1, float(bbox[3])))
+                img_area = max(0.0, (clipped_x1 - clipped_x0) * (clipped_y1 - clipped_y0))
+                total_image_area = min(page_area, total_image_area + img_area)
+                if total_image_area / page_area >= 0.25:
                     return True
         return False
     return False
@@ -707,7 +708,19 @@ def _ocr_quality_failure(
 
 
 def _looks_like_page_number_line(normalized_text: str) -> bool:
-    return bool(_PAGE_NUMBER_LINE_RE.match(normalized_text.strip()))
+    return bool(_EXPLICIT_PAGE_NUMBER_LINE_RE.match(normalized_text.strip()))
+
+
+def _looks_like_bare_page_number_line(normalized_text: str) -> bool:
+    return bool(_BARE_PAGE_NUMBER_LINE_RE.match(normalized_text.strip()))
+
+
+def _is_all_caps_line(normalized_text: str) -> bool:
+    stripped = normalized_text.strip()
+    if not stripped:
+        return False
+    letters = [ch for ch in stripped if ch.isalpha()]
+    return len(letters) >= 2 and all(ch.isupper() for ch in letters)
 
 
 def _looks_like_all_caps_title(normalized_text: str) -> bool:
@@ -716,8 +729,7 @@ def _looks_like_all_caps_title(normalized_text: str) -> bool:
         return False
     if _HYPHEN_WORD_END_RE.search(stripped):
         return False
-    letters = [ch for ch in stripped if ch.isalpha()]
-    return len(letters) >= 2 and all(ch.isupper() for ch in letters)
+    return _is_all_caps_line(stripped)
 
 
 def _looks_like_standalone_title_or_metadata(normalized_text: str) -> bool:
@@ -833,21 +845,52 @@ def _build_page_surfaces(pages: list[_PageText]) -> tuple[list[ParsedSurfaceDraf
 
 
 def _split_text_blocks(text: str) -> list[str]:
+    normalized_lines = [normalize_content(line) for line in text.splitlines()]
+    non_empty_indices = [idx for idx, line in enumerate(normalized_lines) if line]
+    first_non_empty = non_empty_indices[0] if non_empty_indices else None
+    last_non_empty = non_empty_indices[-1] if non_empty_indices else None
+
+    effective_lines: list[str] = []
+    for idx, normalized_line in enumerate(normalized_lines):
+        if not normalized_line:
+            effective_lines.append("")
+            continue
+        is_explicit_page_num = _looks_like_page_number_line(normalized_line)
+        is_edge_bare_page_num = (
+            (idx == first_non_empty or idx == last_non_empty)
+            and _looks_like_bare_page_number_line(normalized_line)
+        )
+        if is_explicit_page_num or is_edge_bare_page_num:
+            effective_lines.append("")
+        else:
+            effective_lines.append(normalized_line)
+
     blocks: list[str] = []
     paragraph_lines: list[str] = []
-    for line in text.splitlines():
-        normalized_line = normalize_content(line)
+    line_count = len(effective_lines)
+    for idx, normalized_line in enumerate(effective_lines):
         if not normalized_line:
             if paragraph_lines:
                 blocks.append(" ".join(paragraph_lines))
                 paragraph_lines = []
             continue
 
-        is_heading = _extract_heading_level(normalized_line) is not None or _looks_like_all_caps_title(normalized_line)
-        is_list = _LIST_ITEM_RE.match(normalized_line)
-        is_page_number = _looks_like_page_number_line(normalized_line)
+        is_numbered_or_legal_heading = _extract_heading_level(normalized_line) is not None
+        is_standalone_caps_title = False
+        if not is_numbered_or_legal_heading and _looks_like_all_caps_title(normalized_line):
+            prev_line = effective_lines[idx - 1] if idx > 0 else ""
+            prev_is_boundary = idx == 0 or not prev_line or bool(_SENTENCE_END_RE.search(prev_line))
+            next_non_empty = ""
+            for lookahead in range(idx + 1, line_count):
+                if effective_lines[lookahead]:
+                    next_non_empty = effective_lines[lookahead]
+                    break
+            next_is_all_caps = _is_all_caps_line(next_non_empty) if next_non_empty else False
+            is_standalone_caps_title = prev_is_boundary and not next_is_all_caps
 
-        if is_heading or is_list or is_page_number:
+        is_list = bool(_LIST_ITEM_RE.match(normalized_line))
+
+        if is_numbered_or_legal_heading or is_standalone_caps_title or is_list:
             if paragraph_lines:
                 blocks.append(" ".join(paragraph_lines))
                 paragraph_lines = []
