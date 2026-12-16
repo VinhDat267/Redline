@@ -1,34 +1,61 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, ArrowRight, Eye, FileText, GitMerge, LogOut, Sparkles, FileDiff, Flag, List, CircleDashed, Clock, CheckCircle2, Bot, Activity, XCircle, FileCode, Edit, Code, Database, Info, GitCommit, FileWarning, Calendar, Hash, RefreshCw, Download } from "lucide-react";
-import { decodeId, encodeId } from "../lib/idCodec";
-import { InlineDiff } from "../components/InlineDiff";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Download,
+  Eye,
+  FileDiff,
+  FileSearch,
+  FileText,
+  Flag,
+  GitMerge,
+  MessageSquare,
+  RefreshCw,
+  Search,
+  Sparkles,
+  X
+} from "lucide-react";
+
 import { useAuth } from "../auth/AuthContext";
+import { InlineDiff } from "../components/InlineDiff";
+import { Toast } from "../components/Toast";
 import { useOptionalActiveProject } from "../context/ActiveProjectContext";
 import { useProjectRole } from "../hooks/useProjectRole";
-import { canEditProjectContent, canReviewProject } from "../lib/projectRoles";
-import { Toast } from "../components/Toast";
 import {
   ApiError,
-  getAiBatchJob,
+  createContractCompareRun,
+  exportReviewReport,
   generateCompareRunAiDrafts,
+  getAiBatchJob,
   getChangeItem,
   getCompareRun,
-  listCompareRunChangeItems,
-  createContractCompareRun,
-  exportReviewReport
+  listCompareRunChangeItems
 } from "../lib/api";
 import {
   buildChangeHeadline,
   buildCompareRunPath,
+  buildStructuredDiffRows,
   describeAiBatchState,
   formatAiBatchJobStatus,
+  formatConfidencePercent,
+  formatQueueSurfaceBadge,
   formatReviewStatus,
+  formatRiskLevelMeta,
   resolveSelectedChangeId,
   summarizeAiGeneration,
   summarizeReviewCounts
 } from "../lib/compareWorkspace";
-// AI draft items are now rendered directly via structured layout
+import { decodeId, encodeId } from "../lib/idCodec";
+import { canEditProjectContent, canReviewProject } from "../lib/projectRoles";
+
+const QUEUE_PAGE_SIZE = 4;
+
 function parseJsonField(value) {
   if (!value) {
     return null;
@@ -42,36 +69,27 @@ function parseJsonField(value) {
     return null;
   }
 }
-function formatWarningCount(count) {
-  return `${count} warning${count === 1 ? "" : "s"}`;
-}
-function formatParseStatus(status) {
-  if (!status) return "Unknown";
-  return status
-    .replace(/_/g, " ")
-    .replace(/\b\w/g, (char) => char.toUpperCase());
-}
-function buildStructuredDiffItems(structuredDiff) {
-  if (!structuredDiff || !Array.isArray(structuredDiff.changed_columns)) {
-    return [];
+
+function formatCompareStatus(status) {
+  if (!status) {
+    return "Pending";
   }
-  return structuredDiff.changed_columns.map((column) => {
-    const label = column.header_text || column.column_key || "Field";
-    const oldValue = column.old_value || "empty";
-    const newValue = column.new_value || "empty";
-    return `${label}: ${oldValue} -> ${newValue}`;
-  });
+  const spaced = String(status).replace(/_/g, " ").trim();
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
+
 function isActiveAiBatchJob(job) {
   const normalizedStatus = String(job?.status ?? "").toLowerCase();
   return normalizedStatus === "queued" || normalizedStatus === "running";
 }
+
 function buildAiBatchProgress(job) {
   if (!job) {
     return null;
   }
   return `${job.processed_count} / ${job.requested_count} processed`;
 }
+
 function buildAiBatchScopeNotice(job, totalChangeItems) {
   if (!job || !Number.isFinite(totalChangeItems)) {
     return null;
@@ -82,13 +100,15 @@ function buildAiBatchScopeNotice(job, totalChangeItems) {
   }
   return `AI review is limited to ${requestedCount} prioritized changes. Full compare contains ${totalChangeItems} changes.`;
 }
-const QUEUE_PAGE_SIZE = 4;
+
 function formatItemCount(count) {
   return `${count} item${count === 1 ? "" : "s"}`;
 }
+
 function normalizeQueueSearch(value) {
   return String(value ?? "").trim().toLowerCase();
 }
+
 function normalizeQueuePage(payload) {
   if (Array.isArray(payload)) {
     return {
@@ -109,28 +129,34 @@ function normalizeQueuePage(payload) {
     total_count: Number.isFinite(totalCount) ? totalCount : items.length,
     limit: Number.isFinite(limit) ? limit : items.length,
     offset: Number.isFinite(offset) ? offset : 0,
-    review_counts: reviewCounts && typeof reviewCounts === "object"
-      ? {
-        total: Number(reviewCounts.total ?? 0),
-        open: Number(reviewCounts.open ?? 0),
-        inReview: Number(reviewCounts.in_review ?? reviewCounts.inReview ?? 0),
-        resolved: Number(reviewCounts.resolved ?? 0)
-      }
-      : summarizeReviewCounts(items)
+    review_counts:
+      reviewCounts && typeof reviewCounts === "object"
+        ? {
+            total: Number(reviewCounts.total ?? 0),
+            open: Number(reviewCounts.open ?? 0),
+            inReview: Number(reviewCounts.in_review ?? reviewCounts.inReview ?? 0),
+            resolved: Number(reviewCounts.resolved ?? 0)
+          }
+        : summarizeReviewCounts(items)
   };
 }
+
 function parsePositiveInteger(value, fallback = 1) {
   const parsedValue = Number.parseInt(String(value ?? ""), 10);
   return Number.isInteger(parsedValue) && parsedValue > 0 ? parsedValue : fallback;
 }
+
 function clampPage(value, totalPages) {
   if (!Number.isInteger(value) || value < 1) {
     return 1;
   }
   return Math.min(value, Math.max(totalPages, 1));
 }
+
 function isEditableElement(element) {
-  if (!element) return false;
+  if (!element) {
+    return false;
+  }
   const tag = element.tagName;
   return (
     tag === "INPUT" ||
@@ -141,6 +167,37 @@ function isEditableElement(element) {
     element.getAttribute?.("contenteditable") === ""
   );
 }
+
+function getReviewPillClass(status) {
+  if (status === "resolved") {
+    return "cw-pill-resolved";
+  }
+  if (status === "in_review") {
+    return "cw-pill-in-review";
+  }
+  return "cw-pill-open";
+}
+
+function getChangePillClass(changeType) {
+  if (changeType === "added") {
+    return "cw-pill-added";
+  }
+  if (changeType === "removed") {
+    return "cw-pill-removed";
+  }
+  return "cw-pill-modified";
+}
+
+function getDeltaGlyph(changeType) {
+  if (changeType === "added") {
+    return { symbol: "+", cls: "cw-delta-glyph-added" };
+  }
+  if (changeType === "removed") {
+    return { symbol: "−", cls: "cw-delta-glyph-removed" };
+  }
+  return { symbol: "~", cls: "cw-delta-glyph-modified" };
+}
+
 export function CompareScreenPage() {
   const { logout, token } = useAuth();
   const { setActiveProject } = useOptionalActiveProject();
@@ -163,8 +220,10 @@ export function CompareScreenPage() {
   const [isDetailLoading, setIsDetailLoading] = useState(false);
   const [isRecomparing, setIsRecomparing] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [copiedChangeId, setCopiedChangeId] = useState(null);
   const [error, setError] = useState("");
   const [aiMessage, setAiMessage] = useState("");
+
   const queueSearch = searchParams.get("search") ?? "";
   const changeTypeFilter = searchParams.get("changeType") ?? "all";
   const reviewStatusFilter = searchParams.get("reviewStatus") ?? "all";
@@ -194,6 +253,8 @@ export function CompareScreenPage() {
   const resolvedChangePageRef = useRef(null);
   const lastCompareRunIdRef = useRef(compareRunId);
   const lastQueueScopeKeyRef = useRef(queueScopeKey);
+  const copyTimerRef = useRef(null);
+
   const selectedChangeId = !hasValidCompareRunId
     ? null
     : Number.isInteger(requestedChangeNumber) && requestedChangeNumber > 0
@@ -213,6 +274,15 @@ export function CompareScreenPage() {
   const aiBatchScopeNotice = buildAiBatchScopeNotice(displayedAiBatchJob, queueTotalCount);
   const selectedQueueIndex = filteredQueue.findIndex((item) => item.id === selectedChangeId);
   const paginatedQueue = filteredQueue;
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
   useEffect(() => {
     let isCurrent = true;
     async function loadCompareWorkspace() {
@@ -351,6 +421,7 @@ export function CompareScreenPage() {
     token,
     requestedPage
   ]);
+
   useEffect(() => {
     if (!hasValidCompareRunId || !displayedAiBatchJob || !isActiveAiBatchJob(displayedAiBatchJob)) {
       return undefined;
@@ -369,7 +440,6 @@ export function CompareScreenPage() {
         const progressChanged = currentProcessed !== lastProcessedCount;
         if (progressChanged || jobDone) {
           lastProcessedCount = currentProcessed;
-          // Refresh workspace data when progress changes or job completes
           const [compareRunPayload, queuePayload] = await Promise.all([
             getCompareRun(token, compareRunId),
             listCompareRunChangeItems(token, compareRunId, {
@@ -384,7 +454,6 @@ export function CompareScreenPage() {
           if (!isCurrent) {
             return;
           }
-          // Batch all state updates together — no async gap between them
           const normalizedQueuePage = normalizeQueuePage(queuePayload);
           setCompareRun(compareRunPayload);
           setQueue(normalizedQueuePage.items);
@@ -394,7 +463,6 @@ export function CompareScreenPage() {
               ? (compareRunPayload.active_ai_batch_job ?? compareRunPayload.ai_batch_summary ?? jobPayload)
               : jobPayload
           );
-          // Refresh the currently selected change to show new AI draft
           if (selectedChangeId) {
             try {
               const changeItemPayload = await getChangeItem(token, selectedChangeId);
@@ -407,11 +475,9 @@ export function CompareScreenPage() {
                 logout();
                 return;
               }
-              // Ignore non-auth individual change fetch errors during polling
             }
           }
         } else {
-          // No progress change — just update job metadata for progress display
           setAiBatchJob(jobPayload);
         }
         if (jobDone) {
@@ -460,6 +526,7 @@ export function CompareScreenPage() {
     selectedChangeId,
     token
   ]);
+
   useEffect(() => {
     let isCurrent = true;
     async function loadSelectedChange() {
@@ -494,6 +561,7 @@ export function CompareScreenPage() {
       isCurrent = false;
     };
   }, [hasValidCompareRunId, logout, selectedChangeId, token]);
+
   async function handleGenerateAiDrafts() {
     if (!compareRun) {
       return;
@@ -511,6 +579,7 @@ export function CompareScreenPage() {
       setError(generationError.message);
     }
   }
+
   async function handleRerunCompare() {
     if (!compareRun) {
       return;
@@ -530,7 +599,6 @@ export function CompareScreenPage() {
         target_version_id: targetId
       });
       setAiMessage("Re-running comparison workspace succeeded! Redirecting...");
-      // Use React Router navigate with encoded ID to preserve SPA state
       navigate(`/compare-runs/${encodeId(newRun.id)}`);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -542,6 +610,44 @@ export function CompareScreenPage() {
       setIsRecomparing(false);
     }
   }
+
+  async function handleExportReport() {
+    setIsExporting(true);
+    setError("");
+    try {
+      await exportReviewReport(token, compareRunId);
+      setAiMessage("Review report downloaded.");
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        logout();
+        return;
+      }
+      setError(err.message);
+    } finally {
+      setIsExporting(false);
+    }
+  }
+
+  async function handleCopyRedline(text) {
+    if (!text) {
+      return;
+    }
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        setCopiedChangeId(selectedChangeId);
+        if (copyTimerRef.current) {
+          window.clearTimeout(copyTimerRef.current);
+        }
+        copyTimerRef.current = window.setTimeout(() => {
+          setCopiedChangeId(null);
+        }, 1800);
+      }
+    } catch {
+      setError("Could not copy redline text to clipboard.");
+    }
+  }
+
   function updateQueueParams(updates) {
     const nextParams = new URLSearchParams(searchParams);
     const queueViewKeys = new Set(["search", "changeType", "reviewStatus", "aiStatus", "page"]);
@@ -558,529 +664,964 @@ export function CompareScreenPage() {
     }
     setSearchParams(nextParams);
   }
-  const projectRole = useProjectRole(compareRun?.document?.project_id);
-  const canEditContent = !projectRole || canEditProjectContent(projectRole);
-  const canReview = !projectRole || canReviewProject(projectRole);
-  const compareWarnings = Array.isArray(compareRun?.warnings) ? compareRun.warnings : [];
-  const compareStatusSummary = compareRun
-    ? `${formatParseStatus(compareRun.compare_status)} with ${formatWarningCount(compareRun.warning_count ?? 0)}`
-    : "Compare status pending";
-  const changeContext = parseJsonField(selectedChange?.change_context_json);
-  const structuredDiff = parseJsonField(selectedChange?.structured_diff_json);
-  const structuredDiffItems = buildStructuredDiffItems(structuredDiff);
-  const reviewPath = buildCompareRunPath(compareRunId, "/review", selectedChangeId);
-  const impactPath = buildCompareRunPath(compareRunId, "/impact", selectedChangeId);
-  const summaryPath = buildCompareRunPath(compareRunId, "/summary", selectedChangeId);
-  const currentChangeIndex = selectedQueueIndex >= 0
-    ? Number(queueMeta.offset ?? pageStartIndex) + selectedQueueIndex
-    : -1;
+
+  function stepClause(delta) {
+    const nextIndex = selectedQueueIndex + delta;
+    if (nextIndex >= 0 && nextIndex < filteredQueue.length) {
+      setSearchParams((prev) => {
+        const nextParams = new URLSearchParams(prev);
+        nextParams.set("change", encodeId(filteredQueue[nextIndex].id));
+        return nextParams;
+      });
+    }
+  }
+
   // Keyboard J/K navigation
   useEffect(() => {
     function onKey(e) {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (isEditableElement(e.target) || isEditableElement(document.activeElement)) return;
-      const idx = filteredQueue.findIndex(i => i.id === selectedChangeId);
-      // J = next (down), K = prev (up) — vim convention
-      if ((e.key === 'j' || e.key === 'J') && idx < filteredQueue.length - 1) {
+      if (e.ctrlKey || e.metaKey || e.altKey) {
+        return;
+      }
+      if (isEditableElement(e.target) || isEditableElement(document.activeElement)) {
+        return;
+      }
+      const idx = filteredQueue.findIndex((item) => item.id === selectedChangeId);
+      if ((e.key === "j" || e.key === "J") && idx < filteredQueue.length - 1) {
         setSearchParams((prev) => {
           const nextParams = new URLSearchParams(prev);
-          nextParams.set('change', encodeId(filteredQueue[idx + 1].id));
+          nextParams.set("change", encodeId(filteredQueue[idx + 1].id));
           return nextParams;
         });
       }
-      if ((e.key === 'k' || e.key === 'K') && idx > 0) {
+      if ((e.key === "k" || e.key === "K") && idx > 0) {
         setSearchParams((prev) => {
           const nextParams = new URLSearchParams(prev);
-          nextParams.set('change', encodeId(filteredQueue[idx - 1].id));
+          nextParams.set("change", encodeId(filteredQueue[idx - 1].id));
           return nextParams;
         });
       }
     }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, [filteredQueue, selectedChangeId, setSearchParams]);
+
+  const projectRole = useProjectRole(compareRun?.document?.project_id);
+  const canEditContent = !projectRole || canEditProjectContent(projectRole);
+  const canReview = !projectRole || canReviewProject(projectRole);
+  const compareWarnings = Array.isArray(compareRun?.warnings) ? compareRun.warnings : [];
+  const compareStatusLabel = formatCompareStatus(compareRun?.compare_status);
+  const changeContext = parseJsonField(selectedChange?.change_context_json);
+  const structuredDiff = parseJsonField(selectedChange?.structured_diff_json);
+  const structuredDiffRows = buildStructuredDiffRows(structuredDiff);
+
+  const reviewPath = buildCompareRunPath(compareRunId, "/review", selectedChangeId);
+  const impactPath = buildCompareRunPath(compareRunId, "/impact", selectedChangeId);
+  const summaryPath = buildCompareRunPath(compareRunId, "/summary", selectedChangeId);
+
+  const contractDocId = compareRun?.document?.id ?? compareRun?.contract?.id ?? null;
+  const contractDetailHref = hasValidCompareRunId && contractDocId ? `/contracts/${encodeId(contractDocId)}` : null;
+  const targetVersionId = compareRun?.target_version?.id ?? null;
+  const parserHref =
+    contractDetailHref && targetVersionId
+      ? `${contractDetailHref}/parser?version=${encodeId(targetVersionId)}`
+      : contractDetailHref
+        ? `${contractDetailHref}/parser`
+        : null;
+
+  const currentChangeIndex =
+    selectedQueueIndex >= 0 ? Number(queueMeta.offset ?? pageStartIndex) + selectedQueueIndex : -1;
+  const hasActiveFilter = Boolean(
+    normalizedSearch || changeTypeFilter !== "all" || reviewStatusFilter !== "all" || aiStatusFilter !== "all"
+  );
+
+  const reviewTotal = reviewCounts.total || 0;
+  const resolvedPct = reviewTotal > 0 ? Math.round((reviewCounts.resolved / reviewTotal) * 100) : 0;
+
+  const linkedRequirements = Array.isArray(selectedChange?.linked_requirements)
+    ? selectedChange.linked_requirements
+    : [];
+  const impactedTests = Array.isArray(selectedChange?.impacted_tests)
+    ? selectedChange.impacted_tests
+    : [];
+  const comments = Array.isArray(selectedChange?.comments) ? selectedChange.comments : [];
+  const hasTraceabilityOrDiscussion = Boolean(
+    selectedChange?.assignee_display_name ||
+      linkedRequirements.length > 0 ||
+      impactedTests.length > 0 ||
+      comments.length > 0
+  );
+
+  const aiDraft = selectedChange?.ai_review_draft ?? null;
+  const riskMeta = formatRiskLevelMeta(aiDraft?.risk_level);
+  const aiConfidence = formatConfidencePercent(aiDraft?.confidence);
+  const copiedRedline = copiedChangeId !== null && copiedChangeId === selectedChangeId;
+
   return (
     <>
-      <div className="ws-root ws-panes" style={{ display: 'flex', overflow: 'hidden', width: '100%', height: 'calc(100vh - 52px)', background: '#F8F8F8', color: '#0A0A0A', fontFamily: 'inherit' }}>
-        {/* ── Global animation + diff token override styles ──────── */}
-        <style>{`
-        @keyframes cwFade { from { opacity:0; transform:translateY(5px); } to { opacity:1; transform:translateY(0); } }
-        @keyframes cwSpin { to { transform:rotate(360deg); } }
-        .cw-diff-area { animation: cwFade 200ms ease-out both; }
-        .diff-token-added { background:var(--ins-bg)!important; color:var(--ins)!important; text-decoration:underline!important; text-decoration-thickness:1px!important; text-underline-offset:3px!important; font-weight:inherit!important; border-radius:2px!important; padding:0 1px!important; }
-        .diff-token-removed { background:var(--del-bg)!important; color:var(--del)!important; text-decoration:line-through!important; text-decoration-thickness:1px!important; font-weight:inherit!important; border-radius:2px!important; padding:0 1px!important; }
-        .diff-content,.workspace-diff-copy { font-family:inherit!important; font-size: 15px!important; line-height:1.7!important; color:#0A0A0A!important; white-space:pre-wrap!important; word-break:break-word!important; }
-        .workspace-kicker { font-size: 13px!important; font-weight: 600!important; letter-spacing: 0!important; color:#6B6B6B!important; margin-bottom:8px!important; }
-        .diff-toolbar { padding:10px 16px!important; border-bottom:1px solid #F3F3F3!important; background:#F8F8F8!important; }
-        .diff-mode-btn { font-size: 13px!important; font-weight:600!important; padding:4px 10px!important; border-radius:6px!important; border:1px solid #E6E6E6!important; background:#fff!important; color:#6B6B6B!important; cursor:pointer!important; display:flex!important; align-items:center!important; gap:4px!important; transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease; }
-        .diff-mode-btn:hover { background:#F8F8F8!important; color:#3D3D3D!important; }
-        .diff-mode-btn-active { background:#EEEEEE!important; color:#3D3D3D!important; border-color:#3D3D3D!important; }
-        .diff-mode-group { display:flex!important; gap:4px!important; }
-        .diff-wrapper { border-radius:10px!important; overflow:hidden!important; border:1px solid #E6E6E6!important; background:#fff!important; }
-        .workspace-layout-halves { display:grid!important; grid-template-columns:1fr 1fr!important; }
-        .workspace-subpanel { padding:16px!important; }
-        .cw-q-btn:hover > .cw-q-inner { background:#F8F8F8!important; }
-        .cw-nav-link:hover { background:#F8F8F8!important; color:#0A0A0A!important; }
-      `}</style>
-        {/* ═══ LEFT: Change Queue 260px ═══════════════════════════════ */}
-        <section className="ws-pane" style={{ width: '260px', flexShrink: 0, display: 'flex', flexDirection: 'column', height: '100%', background: '#fff', borderRight: '1px solid #E6E6E6' }}>
-          {/* Progress Ring Header */}
-          <div style={{ padding: '14px 16px', borderBottom: '1px solid #E6E6E6', flexShrink: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-              {/* SVG Donut */}
-              {(() => {
-                const total = reviewCounts.total || 1;
-                const r = 16, circ = 2 * Math.PI * r;
-                const resolvedDash = (reviewCounts.resolved / total) * circ;
-                const inReviewDash = (reviewCounts.inReview / total) * circ;
-                return (
-                  <svg width="44" height="44" viewBox="0 0 40 40" style={{ flexShrink: 0 }}>
-                    <circle cx="20" cy="20" r={r} fill="none" stroke="#F0F0F0" strokeWidth="5" />
-                    <circle cx="20" cy="20" r={r} fill="none" stroke="#E6E6E6" strokeWidth="5"
-                      strokeDasharray={circ} style={{ transform: 'rotate(-90deg)', transformOrigin: 'center' }} />
-                    {reviewCounts.inReview > 0 && (
-                      <circle cx="20" cy="20" r={r} fill="none" stroke="#0A0A0A" strokeWidth="5" strokeLinecap="round"
-                        strokeDasharray={`${inReviewDash} ${circ}`}
-                        strokeDashoffset={-resolvedDash}
-                        style={{ transform: 'rotate(-90deg)', transformOrigin: 'center', transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease' }} />
-                    )}
-                    {reviewCounts.resolved > 0 && (
-                      <circle cx="20" cy="20" r={r} fill="none" stroke="#2E7D32" strokeWidth="5" strokeLinecap="round"
-                        strokeDasharray={`${resolvedDash} ${circ}`}
-                        style={{ transform: 'rotate(-90deg)', transformOrigin: 'center', transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease' }} />
-                    )}
-                    <text x="20" y="24" textAnchor="middle" fontSize="9" fontWeight="700" fill="#141414">
-                      {Math.round((reviewCounts.resolved / total) * 100)}%
-                    </text>
-                  </svg>
-                );
-              })()}
-              <div>
-                <h2 style={{ fontSize: '13px', fontWeight: 600, color: '#6B6B6B', marginBottom: '4px', margin: 0 }}>Change Queue</h2>
-                <div style={{ display: 'flex', flexWrap: 'wrap', columnGap: '8px', rowGap: '2px' }}>
-                  <span style={{ fontSize: '13px', color: '#2E7D32', fontWeight: 600, whiteSpace: 'nowrap' }}>{reviewCounts.resolved} resolved</span>
-                  <span style={{ fontSize: '13px', color: '#0A0A0A', fontWeight: 600, whiteSpace: 'nowrap' }}>{reviewCounts.inReview} in review</span>
-                  <span style={{ fontSize: '13px', color: '#6B6B6B', fontWeight: 600, whiteSpace: 'nowrap' }}>{reviewCounts.open} open</span>
-                </div>
-              </div>
+      <div className="ws-root ws-panes cw-root">
+        {/* Accessible page heading (mounted once initial compare run & queue load) */}
+        {!isWorkspaceLoading ? <h1 className="sr-only">Compare Workspace</h1> : null}
+
+        {/* ═══ LEFT RAIL: Contract Context, Review Progress & Paginated Queue ═══ */}
+        <section className="ws-pane cw-left-rail">
+          {/* Contract Header */}
+          <div className="pw-rail-header">
+            {contractDetailHref ? (
+              <Link aria-label="Back to contract" className="pw-back-link" to={contractDetailHref}>
+                <ArrowLeft aria-hidden="true" size={15} />
+              </Link>
+            ) : (
+              <span className="pw-back-link" style={{ pointerEvents: "none" }}>
+                <GitMerge aria-hidden="true" size={14} />
+              </span>
+            )}
+            <span className="pw-doc-title" title={compareRun?.document?.title}>
+              {compareRun?.document?.title || "Compare Run"}
+            </span>
+            {compareRun?.document?.document_type ? (
+              <span className="pw-doc-type-chip">{compareRun.document.document_type}</span>
+            ) : null}
+          </div>
+
+          {/* Compact Linear Review Progress */}
+          <div className="cw-progress-block">
+            <div className="cw-progress-head">
+              <h2 className="cw-queue-heading">Change Queue</h2>
+              <span className="cw-progress-ratio cw-num">
+                {reviewCounts.resolved}/{reviewTotal} resolved ({resolvedPct}%)
+              </span>
+            </div>
+
+            <div aria-hidden="true" className="cw-progress-track">
+              {reviewTotal > 0 && reviewCounts.resolved > 0 ? (
+                <div
+                  style={{
+                    width: `${(reviewCounts.resolved / reviewTotal) * 100}%`,
+                    background: "var(--positive)"
+                  }}
+                />
+              ) : null}
+              {reviewTotal > 0 && reviewCounts.inReview > 0 ? (
+                <div
+                  style={{
+                    width: `${(reviewCounts.inReview / reviewTotal) * 100}%`,
+                    background: "var(--primary)"
+                  }}
+                />
+              ) : null}
+            </div>
+
+            <div className="cw-progress-stats cw-num">
+              <span className="cw-stat-item">
+                <span aria-hidden="true" className="pw-status-dot" style={{ background: "var(--positive)", width: "6px", height: "6px" }} />
+                <strong>{reviewCounts.resolved}</strong> resolved
+              </span>
+              <span className="cw-stat-item">
+                <span aria-hidden="true" className="pw-status-dot" style={{ background: "var(--primary)", width: "6px", height: "6px" }} />
+                <strong>{reviewCounts.inReview}</strong> in review
+              </span>
+              <span className="cw-stat-item">
+                <strong>{reviewCounts.open}</strong> open
+              </span>
             </div>
           </div>
-          {/* Search + type chips + filters */}
-          <div style={{ padding: '10px 16px', borderBottom: '1px solid #E6E6E6', flexShrink: 0, display: 'flex', flexDirection: 'column', gap: '7px' }}>
-            <input type="search" aria-label="Search queue" value={queueSearch}
-              onChange={e => updateQueueParams({ search: e.target.value, page: null })}
-              placeholder="Search changes…"
-              onFocus={e => e.target.style.borderColor = '#0A0A0A'}
-              onBlur={e => e.target.style.borderColor = '#E6E6E6'}
-              style={{ width: '100%', padding: '6px 10px', borderRadius: '7px', border: '1px solid #E6E6E6', background: '#F8F8F8', color: '#0A0A0A', fontSize: '13px', outline: 'none', boxSizing: 'border-box' }} />
-            <div style={{ display: 'flex', gap: '5px' }}>
+
+          {/* Streamlined 3-Row Queue Filter Stack */}
+          <div className="cw-filter-stack">
+            <div className="cw-search-wrap">
+              <Search aria-hidden="true" className="pw-search-icon" size={13} />
+              <input
+                aria-label="Search queue"
+                className="cw-search-input"
+                onChange={(event) => updateQueueParams({ search: event.target.value, page: null })}
+                placeholder="Search changes…"
+                type="search"
+                value={queueSearch}
+              />
+              {queueSearch ? (
+                <button
+                  aria-label="Clear search"
+                  className="pw-search-clear"
+                  onClick={() => updateQueueParams({ search: "", page: null })}
+                  type="button"
+                >
+                  <X aria-hidden="true" size={12} />
+                </button>
+              ) : null}
+            </div>
+
+            <div className="cw-delta-pills">
               {[
-                ['added', '+', '#1D5FBF', 'Filter added changes'],
-                ['modified', '~', '#0A0A0A', 'Filter modified changes'],
-                ['removed', '−', '#C4242A', 'Filter removed changes']
-              ].map(([t, s, c, label]) => {
-                const on = changeTypeFilter === t;
+                { key: "added", symbol: "+", label: "Filter added changes", count: compareRun?.summary?.added },
+                { key: "modified", symbol: "~", label: "Filter modified changes", count: compareRun?.summary?.modified },
+                { key: "removed", symbol: "−", label: "Filter removed changes", count: compareRun?.summary?.removed }
+              ].map(({ key, symbol, label, count }) => {
+                const isActive = changeTypeFilter === key;
                 return (
-                  <button key={t} type="button" onClick={() => updateQueueParams({ changeType: on ? 'all' : t, page: null })}
+                  <button
                     aria-label={label}
-                    aria-pressed={on}
-                    style={{ flex: 1, padding: '4px 0', borderRadius: '6px', border: `1px solid ${on ? c + '88' : '#E6E6E6'}`, background: on ? c + '18' : '#fff', color: on ? c : '#6B6B6B', fontSize: '13px', fontWeight: 600, cursor: 'pointer', transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease' }}>
-                    {s}
+                    aria-pressed={isActive}
+                    className="cw-delta-pill cw-num"
+                    data-tone={key}
+                    key={key}
+                    onClick={() => updateQueueParams({ changeType: isActive ? "all" : key, page: null })}
+                    type="button"
+                  >
+                    <span>{symbol}</span>
+                    {typeof count === "number" ? <span className="cw-delta-count">{count}</span> : null}
                   </button>
                 );
               })}
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '5px' }}>
+
+            <div className="cw-select-grid">
               {[
-                { k: 'changeType', v: changeTypeFilter, opts: [['all', 'All Types'], ['added', 'Added'], ['modified', 'Modified'], ['removed', 'Removed']] },
-                { k: 'reviewStatus', v: reviewStatusFilter, opts: [['all', 'All Review'], ['open', 'Open'], ['in_review', 'In Review'], ['resolved', 'Resolved']] },
-                { k: 'aiStatus', v: aiStatusFilter, opts: [['all', 'All AI'], ['not_requested', 'No AI'], ['pending', 'Generating'], ['generated', 'AI Ready'], ['failed', 'Failed']] },
-              ].map(({ k, v, opts }) => (
-                <select key={k} aria-label={k === 'reviewStatus' ? 'Review status' : k === 'aiStatus' ? 'AI status' : 'Change type'} value={v} onChange={e => updateQueueParams({ [k]: e.target.value, page: null })}
-                  style={{ flex: 1, minWidth: 0, padding: '3px 5px', borderRadius: '5px', border: '1px solid #E6E6E6', background: '#F8F8F8', color: '#3D3D3D', fontSize: '13px', outline: 'none', boxSizing: 'border-box' }}>
-                  {opts.map(([val, lbl]) => <option key={val} value={val}>{lbl}</option>)}
+                {
+                  key: "changeType",
+                  aria: "Change type",
+                  value: changeTypeFilter,
+                  opts: [
+                    ["all", "All Types"],
+                    ["added", "Added"],
+                    ["modified", "Modified"],
+                    ["removed", "Removed"]
+                  ]
+                },
+                {
+                  key: "reviewStatus",
+                  aria: "Review status",
+                  value: reviewStatusFilter,
+                  opts: [
+                    ["all", "All Review"],
+                    ["open", "Open"],
+                    ["in_review", "In Review"],
+                    ["resolved", "Resolved"]
+                  ]
+                },
+                {
+                  key: "aiStatus",
+                  aria: "AI status",
+                  value: aiStatusFilter,
+                  opts: [
+                    ["all", "All AI"],
+                    ["not_requested", "No AI"],
+                    ["pending", "Generating"],
+                    ["generated", "AI Ready"],
+                    ["failed", "Failed"]
+                  ]
+                }
+              ].map(({ key, aria, value, opts }) => (
+                <select
+                  aria-label={aria}
+                  className="cw-select"
+                  key={key}
+                  onChange={(event) => updateQueueParams({ [key]: event.target.value, page: null })}
+                  value={value}
+                >
+                  {opts.map(([optValue, optLabel]) => (
+                    <option key={optValue} value={optValue}>
+                      {optLabel}
+                    </option>
+                  ))}
                 </select>
               ))}
             </div>
           </div>
-          {/* Item count */}
-          {(normalizedSearch || changeTypeFilter !== 'all' || reviewStatusFilter !== 'all' || aiStatusFilter !== 'all') && (
-            <div style={{ padding: '4px 12px', flexShrink: 0 }}>
-              <span style={{ fontSize: '13px', color: '#6B6B6B', fontWeight: 600 }}>{formatItemCount(queueTotalCount)}</span>
+
+          {/* Active Filter Count */}
+          {hasActiveFilter ? (
+            <div className="cw-filter-meta cw-num">
+              <span>{formatItemCount(queueTotalCount)}</span>
+              <button
+                className="pw-text-action"
+                onClick={() =>
+                  updateQueueParams({
+                    search: "",
+                    changeType: "all",
+                    reviewStatus: "all",
+                    aiStatus: "all",
+                    page: null
+                  })
+                }
+                type="button"
+              >
+                Reset
+              </button>
             </div>
-          )}
-          {/* Timeline Queue */}
-          <div style={{ flex: 1, overflowY: 'auto' }}>
+          ) : null}
+
+          {/* Queue Items List */}
+          <div className="cw-queue-list">
             {isWorkspaceLoading ? (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '20px 16px' }}>
-                <div style={{ width: '14px', height: '14px', borderRadius: '50%', border: '2px solid #E6E6E6', borderTopColor: '#0A0A0A', animation: 'cwSpin 0.8s linear infinite' }} />
-                <span style={{ fontSize: '13px', color: '#6B6B6B' }}>Loading…</span>
+              <div className="flex items-center gap-2 px-4 py-5" style={{ fontSize: "12px", color: "var(--muted)" }}>
+                <span className="pw-spinner" />
+                <span>Loading changes…</span>
               </div>
             ) : paginatedQueue.length === 0 ? (
-              <p style={{ padding: '20px 16px', fontSize: '13px', color: '#6B6B6B', textAlign: 'center' }}>No matching changes</p>
-            ) : paginatedQueue.map(item => {
-              const sel = item.id === selectedChangeId;
-              const cc = item.change_type === 'added' ? '#1D5FBF' : item.change_type === 'removed' ? '#C4242A' : '#0A0A0A';
-              const cs = item.change_type === 'added' ? '+' : item.change_type === 'removed' ? '−' : '~';
-              const rbg = item.review_status === 'resolved' ? '#DCFAE5' : item.review_status === 'in_review' ? '#EEEEEE' : '#FFEDEA';
-              const rc = item.review_status === 'resolved' ? '#2E7D32' : item.review_status === 'in_review' ? '#3D3D3D' : '#C4242A';
-              return (
-                <button key={item.id} type="button" className="cw-q-btn"
-                  aria-label={item.summary}
-                  onClick={() => updateQueueParams({ change: String(item.id) })}
-                  style={{ width: '100%', display: 'flex', border: 'none', padding: 0, cursor: 'pointer', background: 'transparent', textAlign: 'left', borderBottom: '1px solid #F0F0F0' }}>
-                  {/* Colored left timeline bar */}
-                  <div style={{ width: '3px', flexShrink: 0, background: cc, opacity: sel ? 1 : 0.3, transition: 'opacity 150ms', borderRadius: '0 2px 2px 0' }} />
-                  <div className="cw-q-inner" style={{ flex: 1, padding: '10px 14px', background: sel ? '#EEEEEE' : '#fff', transition: 'background 150ms' }}>
-                    <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '8px', marginBottom: '3px' }}>
-                      <span style={{ fontSize: '13px', fontWeight: 600, color: '#0A0A0A', lineHeight: 1.3, flex: 1 }}>{item.section_title || item.surface_key}</span>
-                      <span style={{ flexShrink: 0, width: '18px', height: '18px', borderRadius: '50%', background: cc + '20', color: cc, fontSize: '13px', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{cs}</span>
-                    </div>
-                    <p style={{ fontSize: '13px', color: '#6B6B6B', marginBottom: '6px', lineHeight: 1.35, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>
-                      {item.summary || `${item.change_type} change`}
-                    </p>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
-                      <span style={{ fontSize: '13px', fontWeight: 600, padding: '1px 5px', borderRadius: '3px', background: rbg, color: rc, }}>
-                        {formatReviewStatus(item.review_status)}
-                      </span>
-                      {item.ai_generation_status === 'generated' && (
-                        <span style={{ fontSize: '13px', fontWeight: 600, padding: '1px 5px', borderRadius: '3px', background: '#EEEEEE', color: '#3D3D3D' }}>AI draft</span>
-                      )}
-                      <span style={{ fontSize: '13px', color: '#6B6B6B', fontFamily: 'var(--font-app-mono)' }}>{item.surface_key}</span>
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-          {/* Pagination */}
-          {queueTotalCount > QUEUE_PAGE_SIZE && (
-            <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '9px 16px', borderTop: '1px solid #E6E6E6' }}>
-              <span style={{ fontSize: '13px', color: '#6B6B6B' }}>Page {currentPage} of {totalPages}</span>
-              <div style={{ display: 'flex', gap: '5px' }}>
-                {[['‹', 'Previous page', currentPage <= 1, () => updateQueueParams({ page: currentPage - 1 })],
-                ['›', 'Next page', currentPage >= totalPages, () => updateQueueParams({ page: currentPage + 1 })]
-                ].map(([lbl, ariaLbl, dis, fn]) => (
-                  <button key={lbl} type="button" aria-label={ariaLbl} disabled={!!dis} onClick={fn}
-                    style={{ padding: '3px 10px', borderRadius: '5px', border: '1px solid #E6E6E6', background: '#fff', color: '#3D3D3D', fontSize: '14px', fontWeight: 600, cursor: dis ? 'not-allowed' : 'pointer', opacity: dis ? 0.4 : 1 }}>
-                    {lbl}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-        </section>
-        {/* ═══ CENTER: Diff Viewer ═══════════════════════════════════ */}
-        <section aria-label="Clause delta" className="ws-pane ws-pane-main" style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#F8F8F8' }}>
-          {/* Version comparison toolbar */}
-          <div className="ws-toolbar" style={{ flexShrink: 0, height: '52px', background: '#fff', borderBottom: '1px solid #E6E6E6', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 20px', gap: '12px' }}>
-            <div className="ws-title" style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1, overflow: 'hidden' }}>
-              {/* Version pills */}
-              <span style={{ padding: '3px 10px', borderRadius: '20px', background: '#FFEDEA', border: '1px solid #FFEDEA', color: '#831C1E', fontSize: '13px', fontWeight: 600, flexShrink: 0, maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                v1 · {compareRun?.source_version?.version_label ?? '…'}
-              </span>
-              <div style={{ display: 'flex', alignItems: 'center', color: '#6B6B6B', flexShrink: 0 }}>
-                <div style={{ height: '1px', width: '14px', background: '#D4D4D4' }} />
-                <ArrowRight size={11} />
-              </div>
-              <span style={{ padding: '3px 10px', borderRadius: '20px', background: '#EAF1FB', border: '1px solid #EAF1FB', color: '#1D5FBF', fontSize: '13px', fontWeight: 600, flexShrink: 0, maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                v2 · {compareRun?.target_version?.version_label ?? '…'}
-              </span>
-              {currentChangeIndex >= 0 && queueTotalCount > 0 && (
-                <span style={{ fontSize: '13px', color: '#6B6B6B', flexShrink: 0, marginLeft: '4px' }}>
-                  · change <strong style={{ color: '#3D3D3D' }}>{currentChangeIndex + 1}</strong>/{queueTotalCount}
-                </span>
-              )}
-              {selectedChangeId && (
-                <span className="ws-kbd-hint" style={{ fontSize: '13px', color: '#6B6B6B', marginLeft: '6px', display: 'flex', alignItems: 'center', gap: '3px', flexShrink: 0 }}>
-                  {['J', 'K'].map(k => (
-                    <kbd key={k} style={{ display: 'inline-block', padding: '1px 5px', borderRadius: '4px', border: '1px solid #D4D4D4', background: '#F8F8F8', fontSize: '13px', fontFamily: 'var(--font-app-mono)', color: '#6B6B6B' }}>{k}</kbd>
-                  ))} navigate
-                </span>
-              )}
-            </div>
-            <div className="ws-actions" style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
-              {selectedChangeId && [
-                { to: impactPath, icon: Flag, label: 'Trace' },
-                { to: reviewPath, icon: Eye, label: 'Review' },
-              ].map(({ to, icon: Icon, label }) => (
-                <Link key={label} to={to} className="cw-nav-link"
-                  style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '5px 10px', borderRadius: '6px', border: '1px solid #E6E6E6', color: '#3D3D3D', fontSize: '13px', fontWeight: 600, textDecoration: 'none', background: '#fff', transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease' }}>
-                  <Icon size={12} /> {label}
-                </Link>
-              ))}
-              <button type="button" disabled={isExporting || !compareRun || queue.length === 0}
-                onClick={async () => {
-                  setIsExporting(true);
-                  setError("");
-                  try {
-                    await exportReviewReport(token, compareRunId);
-                    setAiMessage("Review report downloaded.");
-                  } catch (err) {
-                    if (err instanceof ApiError && err.status === 401) { logout(); return; }
-                    setError(err.message);
-                  } finally {
-                    setIsExporting(false);
-                  }
-                }}
-                onMouseEnter={e => { if (!e.currentTarget.disabled) { e.currentTarget.style.transform = 'translateY(-1px)'; e.currentTarget.style.boxShadow = 'none'; } }}
-                onMouseLeave={e => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = 'none'; }}
-                style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '5px 12px', borderRadius: '6px', border: '1px solid #E6E6E6', color: '#3D3D3D', fontSize: '13px', fontWeight: 600, background: '#fff', cursor: isExporting || !compareRun || queue.length === 0 ? 'not-allowed' : 'pointer', opacity: isExporting || !compareRun || queue.length === 0 ? 0.6 : 1, transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease' }}>
-                {isExporting
-                  ? <><div style={{ width: '11.5px', height: '11.5px', borderRadius: '50%', border: '2px solid rgba(71,77,87,0.2)', borderTopColor: '#D4D4D4', animation: 'cwSpin 0.8s linear infinite' }} /> Exporting…</>
-                  : <><Download size={12} /> Export</>}
-              </button>
-              {canEditContent && (
-                <button type="button" disabled={isRecomparing || !compareRun}
-                  onClick={handleRerunCompare}
-                  onMouseEnter={e => { if (!e.currentTarget.disabled) { e.currentTarget.style.transform = 'translateY(-1px)'; e.currentTarget.style.boxShadow = 'none'; } }}
-                  onMouseLeave={e => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = 'none'; }}
-                  style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '5px 12px', borderRadius: '6px', border: '1px solid #E6E6E6', color: '#3D3D3D', fontSize: '13px', fontWeight: 600, background: '#fff', cursor: isRecomparing || !compareRun ? 'not-allowed' : 'pointer', opacity: isRecomparing || !compareRun ? 0.6 : 1, transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease' }}>
-                  {isRecomparing ? (
-                    <><div style={{ width: '11.5px', height: '11.5px', borderRadius: '50%', border: '2px solid rgba(71,77,87,0.2)', borderTopColor: '#D4D4D4', animation: 'cwSpin 0.8s linear infinite' }} /> Re-running…</>
-                  ) : (
-                    <><RefreshCw size={12} /> Re-run</>
-                  )}
-                </button>
-              )}
-              {canReview && (
-                <button type="button" disabled={isGeneratingAiDrafts || !compareRun || queue.length === 0}
-                  onClick={handleGenerateAiDrafts}
-                  onMouseEnter={e => { if (!e.currentTarget.disabled) { e.currentTarget.style.transform = 'translateY(-1px)'; e.currentTarget.style.boxShadow = 'none'; } }}
-                  onMouseLeave={e => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = 'none'; }}
-                  style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '5px 14px', borderRadius: '6px', background: '#141414', color: '#FFFFFF', border: 'none', fontSize: '13px', fontWeight: 600, cursor: isGeneratingAiDrafts || !compareRun || queue.length === 0 ? 'not-allowed' : 'pointer', opacity: isGeneratingAiDrafts || !compareRun || queue.length === 0 ? 0.5 : 1, boxShadow: 'none', transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease' }}>
-                  {isGeneratingAiDrafts
-                    ? <><div style={{ width: '11px', height: '11px', borderRadius: '50%', border: '2px solid rgba(30,32,38,0.2)', borderTopColor: '#0A0A0A', animation: 'cwSpin 0.8s linear infinite' }} /> Generating…</>
-                    : <><Sparkles size={13} /> Generate AI</>}
-                </button>
-              )}
-            </div>
-          </div>
-          {!canEditContent && (
-            <p
-              role="note"
-              style={{ flexShrink: 0, margin: 0, padding: '8px 20px', fontSize: '13px', color: '#3D3D3D', background: '#F8F8F8', borderBottom: '1px solid #E6E6E6' }}
-            >
-              {!canReview ? (
-                <>You have <strong>{projectRole || "viewer"}</strong> access to this project. Viewers have read-only access and cannot re-run comparisons or generate AI review drafts.</>
-              ) : (
-                <>You have <strong>{projectRole}</strong> access to this project. Only editors, admins, and owners can re-run comparisons.</>
-              )}
-            </p>
-          )}
-          {/* Banners are now handled as transient non-blocking Toast popups */}
-          {/* Main diff content */}
-          <div style={{ flex: 1, overflowY: 'auto', padding: '28px 32px' }}>
-            {isDetailLoading ? (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', justifyContent: 'center', paddingTop: '60px' }}>
-                <div style={{ width: '18px', height: '18px', borderRadius: '50%', border: '3px solid #E6E6E6', borderTopColor: '#0A0A0A', animation: 'cwSpin 0.8s linear infinite' }} />
-                <span style={{ fontSize: '14px', color: '#6B6B6B' }}>Loading diff…</span>
-              </div>
-            ) : selectedChange ? (
-              <div key={selectedChange.id} className="cw-diff-area" style={{ maxWidth: '800px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-                {/* Change header */}
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
-                    {selectedChange.section_title ? null : (
-                      <span style={{ fontSize: '13px', fontWeight: 600, color: '#6B6B6B', }}>
-                        Clause #{selectedChange.id}
-                      </span>
-                    )}
-                    {(() => {
-                      const ct = selectedChange.change_type || 'modified';
-                      const cfg = { added: ['#EAF1FB', '#1D5FBF'], removed: ['#FFEDEA', '#C4242A'], modified: ['#EEEEEE', '#3D3D3D'] };
-                      const [bg, col] = cfg[ct] || cfg.modified;
-                      return <span style={{ fontSize: '13px', fontWeight: 600, padding: '2px 7px', borderRadius: '4px', background: bg, color: col, }}>{ct}</span>;
-                    })()}
-                  </div>
-                  <h1 aria-label="Compare Workspace" style={{ fontSize: '22px', fontWeight: 600, color: '#0A0A0A', lineHeight: 1.3, margin: 0 }}>
-                    {buildChangeHeadline(selectedChange)}
-                  </h1>
-                </div>
-                {/* InlineDiff */}
-                <div style={{ borderRadius: '12px', border: '1px solid #E6E6E6', background: '#fff', overflow: 'hidden', boxShadow: 'none' }}>
-                  <InlineDiff oldText={selectedChange.old_content} newText={selectedChange.new_content} />
-                </div>
-                {/* Structured diff */}
-                {structuredDiffItems.length > 0 && (
-                  <div style={{ padding: '16px', borderRadius: '10px', border: '1px solid #E6E6E6', background: '#fff' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '10px' }}>
-                      <FileDiff size={13} style={{ color: '#6B6B6B' }} />
-                      <span style={{ fontSize: '13px', fontWeight: 600, color: '#6B6B6B', }}>Row-level diff</span>
-                    </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                      {structuredDiffItems.map((itm, i) => (
-                        <div key={i} style={{ padding: '6px 10px', borderRadius: '6px', background: '#F8F8F8', fontSize: '13px', color: '#3D3D3D', fontFamily: 'inherit' }}>· {itm}</div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                {/* Context */}
-                {changeContext && (
-                  <div style={{ padding: '14px 16px', borderRadius: '10px', border: '1px solid #E6E6E6', background: '#F8F8F8' }}>
-                    <p style={{ fontSize: '13px', fontWeight: 600, color: '#6B6B6B', marginBottom: '5px' }}>Context</p>
-                    <p style={{ fontSize: '13px', color: '#3D3D3D' }}>
-                      Block type: <strong style={{ color: '#0A0A0A' }}>{changeContext.block_type || 'Unknown'}</strong>
-                      {selectedChange.table_key && <> · Table: <strong style={{ color: '#0A0A0A' }}>{selectedChange.table_key}</strong></>}
-                      {selectedChange.row_key && <> · Row: <strong style={{ color: '#0A0A0A' }}>{selectedChange.row_key}</strong></>}
-                    </p>
-                  </div>
-                )}
-              </div>
+              <p style={{ padding: "24px 16px", margin: 0, fontSize: "13px", color: "var(--muted)", textAlign: "center" }}>
+                No matching changes
+              </p>
             ) : (
-              /* Empty state */
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', paddingTop: '80px', gap: '12px' }}>
-                <div style={{ width: '54px', height: '54px', borderRadius: '14px', background: '#fff', border: '1px solid #E6E6E6', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: 'none' }}>
-                  <GitMerge size={24} style={{ color: '#6B6B6B' }} />
-                </div>
-                <p style={{ fontSize: '15px', fontWeight: 600, color: '#0A0A0A' }}>Select a change to review</p>
-                <p style={{ fontSize: '14px', color: '#6B6B6B' }}>Choose an item from the queue to see the clause diff.</p>
-                {filteredQueue.length > 0 && (
-                  <button type="button" onClick={() => updateQueueParams({ change: String(filteredQueue[0].id) })}
-                    style={{ marginTop: '6px', padding: '8px 20px', borderRadius: '8px', background: '#141414', color: '#FFFFFF', border: 'none', fontSize: '14px', fontWeight: 600, cursor: 'pointer', boxShadow: 'none' }}>
-                    View first change →
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        </section>
-        {/* ═══ RIGHT: AI Command Center 300px ═══════════════════════ */}
-        <aside className="ws-pane" style={{ width: '300px', flexShrink: 0, display: 'flex', flexDirection: 'column', height: '100%', background: '#fff', borderLeft: '1px solid #E6E6E6', overflowY: 'auto' }}>
-          {/* Header */}
-          <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: '8px', padding: '0 16px', height: '52px', borderBottom: '1px solid #E6E6E6' }}>
-            <div style={{ width: '24px', height: '24px', borderRadius: '6px', background: '#EEEEEE', border: '1px solid #E6E6E6', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <Sparkles size={13} style={{ color: '#3D3D3D' }} />
-            </div>
-            <h3 style={{ fontSize: '13px', fontWeight: 600, color: '#6B6B6B', margin: 0 }}>AI Review</h3>
-          </div>
-          {/* AI Draft */}
-          <div style={{ padding: '16px', borderBottom: '1px solid #E6E6E6' }}>
-            {selectedChange?.ai_review_draft ? (() => {
-              const risk = (selectedChange.ai_review_draft.risk_level || '').toLowerCase();
-              const cfg = { high: ['#FFEDEA', '#FFEDEA', '#C4242A'], medium: ['#EEEEEE', '#EEEEEE', '#3D3D3D'], low: ['#DCFAE5', '#DCFAE5', '#2E7D32'] };
-              const [bg, bdr, col] = cfg[risk] || cfg.medium;
-              return (
-                <div style={{ borderRadius: '10px', border: `1px solid ${bdr}`, background: bg, overflow: 'hidden' }}>
-                  <div style={{ padding: '10px 14px', borderBottom: `1px solid ${bdr}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <span style={{ fontSize: '13px', fontWeight: 600, color: col, }}>
-                      {selectedChange.ai_review_draft.risk_level ? `${selectedChange.ai_review_draft.risk_level} Risk` : 'AI Analysis'}
-                    </span>
-                    <span style={{ fontSize: '13px', color: '#6B6B6B' }}>{selectedChange.surface_key}</span>
-                  </div>
-                  {selectedChange.ai_review_draft.explanation && (
-                    <div style={{ padding: '12px 14px', borderBottom: `1px solid ${bdr}` }}>
-                      <p style={{ fontSize: '13px', color: '#3D3D3D', lineHeight: 1.65 }}>{selectedChange.ai_review_draft.explanation}</p>
-                      {selectedChange.ai_review_draft.provider_used && (
-                        <span style={{ marginTop: '6px', display: 'inline-block', fontSize: '13px', fontWeight: 600, padding: '1px 7px', borderRadius: '4px', background: '#EEEEEE', color: '#3D3D3D' }}>
-                          AI draft ({selectedChange.ai_review_draft.provider_used})
+              paginatedQueue.map((item) => {
+                const isSelected = item.id === selectedChangeId;
+                const glyph = getDeltaGlyph(item.change_type);
+                const surfaceBadge = formatQueueSurfaceBadge(item);
+
+                return (
+                  <button
+                    aria-label={item.summary || `${item.change_type} change`}
+                    className="cw-queue-item"
+                    data-change={item.change_type || "modified"}
+                    data-selected={isSelected ? "true" : "false"}
+                    key={item.id}
+                    onClick={() => updateQueueParams({ change: String(item.id) })}
+                    type="button"
+                  >
+                    <div aria-hidden="true" className="cw-queue-rail-bar" />
+                    <div className="cw-queue-inner">
+                      <div className="cw-queue-top">
+                        <span className="cw-queue-section" title={item.section_title || item.surface_key}>
+                          {item.section_title || item.surface_key}
                         </span>
-                      )}
-                    </div>
-                  )}
-                  {selectedChange.ai_review_draft.draft_comment && (
-                    <div style={{ padding: '12px 14px' }}>
-                      <p style={{ fontSize: '13px', fontWeight: 600, color: '#0A0A0A', marginBottom: '6px' }}>Suggested redline</p>
-                      <div style={{ padding: '10px', borderRadius: '7px', background: '#fff', border: '1px solid #E6E6E6' }}>
-                        <p style={{ fontSize: '13px', color: '#3D3D3D', fontFamily: 'inherit', lineHeight: 1.7 }}>
-                          {selectedChange.ai_review_draft.draft_comment}
-                        </p>
+                        <span aria-hidden="true" className={`cw-delta-glyph ${glyph.cls}`}>
+                          {glyph.symbol}
+                        </span>
+                      </div>
+                      <p className="cw-queue-summary">
+                        {item.summary || `${item.change_type} change`}
+                      </p>
+                      <div className="cw-queue-chips">
+                        <span className={`cw-pill ${getReviewPillClass(item.review_status)}`}>
+                          {formatReviewStatus(item.review_status)}
+                        </span>
+                        {item.ai_generation_status === "generated" ? (
+                          <span className="cw-pill cw-pill-meta">AI ready</span>
+                        ) : null}
+                        {surfaceBadge ? (
+                          <span className="cw-pill cw-pill-meta" style={{ fontFamily: "var(--font-app-mono)" }}>
+                            {surfaceBadge}
+                          </span>
+                        ) : null}
                       </div>
                     </div>
-                  )}
-                  {selectedChange.ai_review_draft.error_message && (
-                    <div style={{ padding: '10px 14px' }}>
-                      <p style={{ fontSize: '13px', color: '#C4242A' }}>Error: {selectedChange.ai_review_draft.error_message}</p>
-                    </div>
-                  )}
+                  </button>
+                );
+              })
+            )}
+          </div>
+
+          {/* Queue Pagination Footer */}
+          {queueTotalCount > QUEUE_PAGE_SIZE ? (
+            <div className="cw-pager cw-num">
+              <span>
+                Page {currentPage} of {totalPages}
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  aria-label="Previous page"
+                  className="cw-pager-btn"
+                  disabled={currentPage <= 1}
+                  onClick={() => updateQueueParams({ page: currentPage - 1 })}
+                  type="button"
+                >
+                  ‹
+                </button>
+                <button
+                  aria-label="Next page"
+                  className="cw-pager-btn"
+                  disabled={currentPage >= totalPages}
+                  onClick={() => updateQueueParams({ page: currentPage + 1 })}
+                  type="button"
+                >
+                  ›
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </section>
+
+        {/* ═══ CENTER WORKSPACE: Version Bar, Clause Header & Single-Border Diff ═══ */}
+        <section aria-label="Clause delta" className="ws-pane ws-pane-main cw-center">
+          {/* Primary Toolbar */}
+          <div className="ws-toolbar cw-toolbar">
+            <div className="ws-title cw-toolbar-left">
+              <div className="cw-version-pair">
+                <span className="cw-version-tag" title={compareRun?.source_version?.version_label}>
+                  <span
+                    aria-hidden="true"
+                    className="pw-status-dot"
+                    style={{ background: "var(--del)", width: "6px", height: "6px" }}
+                  />
+                  <span>{compareRun?.source_version?.version_label ?? "v1"}</span>
+                </span>
+                <ArrowRight aria-hidden="true" size={12} style={{ color: "var(--muted)", flexShrink: 0 }} />
+                <span className="cw-version-tag" title={compareRun?.target_version?.version_label}>
+                  <span
+                    aria-hidden="true"
+                    className="pw-status-dot"
+                    style={{ background: "var(--ins)", width: "6px", height: "6px" }}
+                  />
+                  <span>{compareRun?.target_version?.version_label ?? "v2"}</span>
+                </span>
+              </div>
+
+              {currentChangeIndex >= 0 && queueTotalCount > 0 ? (
+                <div className="cw-stepper">
+                  <button
+                    aria-label="Previous clause change"
+                    className="cw-step-btn"
+                    disabled={selectedQueueIndex <= 0}
+                    onClick={() => stepClause(-1)}
+                    title="Previous clause (K)"
+                    type="button"
+                  >
+                    <ChevronLeft aria-hidden="true" size={13} />
+                  </button>
+                  <span className="cw-step-count cw-num">
+                    <strong>{currentChangeIndex + 1}</strong> / {queueTotalCount}
+                  </span>
+                  <button
+                    aria-label="Next clause change"
+                    className="cw-step-btn"
+                    disabled={selectedQueueIndex < 0 || selectedQueueIndex >= filteredQueue.length - 1}
+                    onClick={() => stepClause(1)}
+                    title="Next clause (J)"
+                    type="button"
+                  >
+                    <ChevronRight aria-hidden="true" size={13} />
+                  </button>
+                  <span className="pw-kbd-hint" style={{ marginLeft: "4px" }}>
+                    <kbd className="pw-kbd">J</kbd>
+                    <kbd className="pw-kbd">K</kbd>
+                  </span>
                 </div>
-              );
-            })() : (
-              <div style={{ borderRadius: '10px', border: `1px dashed ${isGeneratingAiDrafts && selectedChange ? '#E6E6E6' : '#E6E6E6'}`, padding: '24px 16px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', textAlign: 'center', background: isGeneratingAiDrafts && selectedChange ? '#F8F8F8' : 'transparent', transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease' }}>
-                {isGeneratingAiDrafts && selectedChange ? (
+              ) : null}
+            </div>
+
+            <div className="ws-actions cw-toolbar-actions">
+              <button
+                className="pw-btn pw-btn-secondary pw-btn-sm"
+                disabled={isExporting || !compareRun || queue.length === 0}
+                onClick={handleExportReport}
+                type="button"
+              >
+                {isExporting ? (
                   <>
-                    <div style={{ width: '36px', height: '36px', borderRadius: '10px', background: '#EEEEEE', border: '1px solid #E6E6E6', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <div style={{ width: '16px', height: '16px', borderRadius: '50%', border: '2.5px solid #E6E6E6', borderTopColor: '#0A0A0A', animation: 'cwSpin 0.8s linear infinite' }} />
-                    </div>
-                    <p style={{ fontSize: '13px', color: '#3D3D3D', fontWeight: 600 }}>Analyzing this change…</p>
-                    <p style={{ fontSize: '13px', color: '#6B6B6B' }}>AI draft will appear here when ready</p>
+                    <span className="pw-spinner" />
+                    Exporting…
                   </>
                 ) : (
                   <>
-                    <div style={{ width: '36px', height: '36px', borderRadius: '10px', background: '#F8F8F8', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <Sparkles size={16} style={{ color: '#6B6B6B' }} />
-                    </div>
-                    <p style={{ fontSize: '13px', color: '#6B6B6B' }}>
-                      {selectedChange ? 'No AI draft for this change yet.' : 'Select a change to see AI analysis.'}
-                    </p>
-                    {canReview && selectedChange && (
-                      <button type="button" disabled={isGeneratingAiDrafts} onClick={handleGenerateAiDrafts}
-                        style={{ padding: '5px 14px', borderRadius: '6px', background: '#141414', color: '#FFFFFF', border: 'none', fontSize: '13px', fontWeight: 600, cursor: 'pointer', marginTop: '4px' }}>
-                        Generate AI Draft
-                      </button>
-                    )}
+                    <Download aria-hidden="true" size={12} />
+                    Export
                   </>
                 )}
+              </button>
+
+              {canEditContent ? (
+                <button
+                  className="pw-btn pw-btn-secondary pw-btn-sm"
+                  disabled={isRecomparing || !compareRun}
+                  onClick={handleRerunCompare}
+                  type="button"
+                >
+                  {isRecomparing ? (
+                    <>
+                      <span className="pw-spinner" />
+                      Re-running…
+                    </>
+                  ) : (
+                    <>
+                      <RefreshCw aria-hidden="true" size={12} />
+                      Re-run
+                    </>
+                  )}
+                </button>
+              ) : null}
+
+              {canReview ? (
+                <button
+                  className="pw-btn pw-btn-primary pw-btn-sm"
+                  disabled={isGeneratingAiDrafts || !compareRun || queue.length === 0}
+                  onClick={handleGenerateAiDrafts}
+                  type="button"
+                >
+                  {isGeneratingAiDrafts ? (
+                    <>
+                      <span className="pw-spinner pw-spinner-light" />
+                      Generating…
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles aria-hidden="true" size={12} />
+                      Generate AI
+                    </>
+                  )}
+                </button>
+              ) : null}
+            </div>
+          </div>
+
+          {/* Role Notice */}
+          {!canEditContent ? (
+            <p
+              role="note"
+              style={{
+                flexShrink: 0,
+                margin: 0,
+                padding: "8px 20px",
+                fontSize: "12px",
+                color: "var(--text-2)",
+                background: "var(--ground)",
+                borderBottom: "1px solid var(--border)"
+              }}
+            >
+              {!canReview ? (
+                <>
+                  You have <strong>{projectRole || "viewer"}</strong> access to this project. Viewers have
+                  read-only access and cannot re-run comparisons or generate AI review drafts.
+                </>
+              ) : (
+                <>
+                  You have <strong>{projectRole}</strong> access to this project. Only editors, admins, and
+                  owners can re-run comparisons.
+                </>
+              )}
+            </p>
+          ) : null}
+
+          {/* Main Diff Reading Canvas */}
+          <div className="cw-canvas-scroll">
+            {isDetailLoading ? (
+              <div className="flex items-center justify-center gap-2.5 py-16" style={{ color: "var(--muted)", fontSize: "13px" }}>
+                <span className="pw-spinner" />
+                <span>Loading diff…</span>
+              </div>
+            ) : selectedChange ? (
+              <div className="cw-canvas-inner" key={selectedChange.id}>
+                {/* Clause Header + Inline Metadata + Contextual Review/Trace Links */}
+                <div className="cw-clause-header">
+                  <div className="cw-clause-eyebrow">
+                    <div className="cw-clause-meta">
+                      <span className={`cw-pill ${getChangePillClass(selectedChange.change_type)}`}>
+                        {selectedChange.change_type || "modified"}
+                      </span>
+                      <span className={`cw-pill ${getReviewPillClass(selectedChange.review_status)}`}>
+                        {formatReviewStatus(selectedChange.review_status)}
+                      </span>
+                      {selectedChange.section_title ? (
+                        <span>§ {selectedChange.section_title}</span>
+                      ) : (
+                        <span className="cw-num">Clause #{selectedChange.id}</span>
+                      )}
+                      {changeContext?.block_type ? (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>{changeContext.block_type}</span>
+                        </>
+                      ) : null}
+                      {selectedChange.table_key ? (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span style={{ fontFamily: "var(--font-app-mono)" }}>{selectedChange.table_key}</span>
+                        </>
+                      ) : null}
+                      {selectedChange.row_key ? (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span style={{ fontFamily: "var(--font-app-mono)" }}>{selectedChange.row_key}</span>
+                        </>
+                      ) : null}
+                    </div>
+
+                    {hasValidCompareRunId && selectedChangeId ? (
+                      <div className="cw-clause-actions">
+                        <Link
+                          className="pw-btn pw-btn-secondary pw-btn-sm"
+                          style={{ textDecoration: "none" }}
+                          to={impactPath}
+                        >
+                          <Flag aria-hidden="true" size={12} />
+                          Trace
+                        </Link>
+                        <Link
+                          className="pw-btn pw-btn-secondary pw-btn-sm"
+                          style={{ textDecoration: "none" }}
+                          to={reviewPath}
+                        >
+                          <Eye aria-hidden="true" size={12} />
+                          Review
+                        </Link>
+                      </div>
+                    ) : null}
+                  </div>
+
+                  <h2 className="cw-clause-title">{buildChangeHeadline(selectedChange)}</h2>
+                </div>
+
+                {/* Single-Border InlineDiff Sheet */}
+                <InlineDiff newText={selectedChange.new_content} oldText={selectedChange.old_content} />
+
+                {/* Structured Field Diff Table */}
+                {structuredDiffRows.length > 0 ? (
+                  <div className="cw-card">
+                    <div className="cw-card-head">
+                      <span className="flex items-center gap-1.5">
+                        <FileDiff aria-hidden="true" size={13} />
+                        <span>Row-level diff</span>
+                      </span>
+                      <span className="cw-num">
+                        {structuredDiffRows.length} {structuredDiffRows.length === 1 ? "field" : "fields"}
+                      </span>
+                    </div>
+                    <div className="pw-table-scroll">
+                      <table aria-label="Row-level diff" className="cw-field-table">
+                        <thead>
+                          <tr>
+                            <th>Field</th>
+                            <th>Baseline</th>
+                            <th>Updated</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {structuredDiffRows.map((row) => (
+                            <tr key={row.key}>
+                              <td style={{ fontWeight: 600, color: "var(--text)" }}>
+                                <span className="sr-only">{row.summaryText}</span>
+                                <span aria-hidden="true">{row.label}</span>
+                              </td>
+                              <td>
+                                <span aria-hidden="true" className="cw-field-old">
+                                  {row.oldValue}
+                                </span>
+                              </td>
+                              <td>
+                                <span aria-hidden="true" className="cw-field-new">
+                                  {row.newValue}
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                ) : null}
+
+                {/* Traceability & Discussion Strip (when data exists) */}
+                {hasTraceabilityOrDiscussion ? (
+                  <div className="cw-card">
+                    <div className="cw-card-head">
+                      <span>Traceability & review context</span>
+                      {selectedChange.assignee_display_name ? (
+                        <span style={{ fontWeight: 500 }}>
+                          Assignee: <strong style={{ color: "var(--text)" }}>{selectedChange.assignee_display_name}</strong>
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="cw-trace-body">
+                      {linkedRequirements.length > 0 ? (
+                        <div className="cw-trace-row">
+                          <span style={{ fontSize: "12px", color: "var(--muted)", marginRight: "4px" }}>
+                            Obligations:
+                          </span>
+                          {linkedRequirements.map((req) => (
+                            <span
+                              className="cw-code-chip"
+                              key={req.requirement_id}
+                              title={req.title}
+                            >
+                              {req.requirement_code}
+                            </span>
+                          ))}
+                        </div>
+                      ) : null}
+
+                      {impactedTests.length > 0 ? (
+                        <div className="cw-trace-row">
+                          <span style={{ fontSize: "12px", color: "var(--muted)", marginRight: "4px" }}>
+                            Checks:
+                          </span>
+                          {impactedTests.map((tc) => (
+                            <span
+                              className="cw-code-chip"
+                              key={tc.test_case_id}
+                              title={tc.title}
+                            >
+                              {tc.test_case_code}
+                            </span>
+                          ))}
+                        </div>
+                      ) : null}
+
+                      {comments.length > 0 ? (
+                        <div className="cw-comment-preview">
+                          <div className="flex items-center justify-between gap-2 mb-1">
+                            <span className="flex items-center gap-1.5" style={{ fontWeight: 600, color: "var(--text)" }}>
+                              <MessageSquare aria-hidden="true" size={12} />
+                              <span>{comments[comments.length - 1].author_display_name || "Reviewer"}</span>
+                            </span>
+                            {hasValidCompareRunId ? (
+                              <Link className="pw-text-action" to={reviewPath}>
+                                {comments.length === 1 ? "Open in Review" : `View all ${comments.length} comments`}
+                              </Link>
+                            ) : null}
+                          </div>
+                          <span>{comments[comments.length - 1].content}</span>
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            ) : (
+              <div className="pw-empty-panel" style={{ maxWidth: "440px", margin: "56px auto 0" }}>
+                <GitMerge aria-hidden="true" size={26} style={{ color: "var(--muted)", opacity: 0.6 }} />
+                <p style={{ margin: "4px 0 0", fontSize: "15px", fontWeight: 600, color: "var(--text)" }}>
+                  Select a change to review
+                </p>
+                <p style={{ margin: 0, fontSize: "13px", color: "var(--muted)" }}>
+                  Choose a clause from the queue to inspect the word-level redline.
+                </p>
+                {filteredQueue.length > 0 ? (
+                  <button
+                    className="pw-btn pw-btn-primary pw-btn-sm"
+                    onClick={() => updateQueueParams({ change: String(filteredQueue[0].id) })}
+                    style={{ marginTop: "6px" }}
+                    type="button"
+                  >
+                    View first change
+                  </button>
+                ) : null}
               </div>
             )}
           </div>
-          {/* Run Health */}
-          <div style={{ padding: '16px', borderBottom: '1px solid #E6E6E6' }}>
-            <div style={{ padding: '12px 14px', borderRadius: '10px', border: '1px solid #E6E6E6', background: '#F8F8F8', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              <h3 style={{ fontSize: '13px', fontWeight: 600, color: '#6B6B6B', margin: 0 }}>Run Health</h3>
-              {/* AI progress bar */}
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '5px' }}>
-                  <span style={{ fontSize: '13px', color: '#3D3D3D', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '5px' }}>
-                    AI Generation
-                    {isGeneratingAiDrafts && (
-                      <span style={{ width: '10px', height: '10px', borderRadius: '50%', border: '2px solid #E6E6E6', borderTopColor: '#0A0A0A', animation: 'cwSpin 0.8s linear infinite', display: 'inline-block' }} />
-                    )}
-                  </span>
-                  <span style={{ fontSize: '13px', color: '#6B6B6B' }}>{aiGenerationSummary.generated}/{aiGenerationSummary.total}</span>
-                </div>
-                <div style={{ height: '6px', borderRadius: '99px', background: '#F3F3F3', overflow: 'hidden' }}>
-                  <div style={{ height: '100%', borderRadius: '99px', background: '#141414', width: `${aiGenerationSummary.total > 0 ? (aiGenerationSummary.generated / aiGenerationSummary.total) * 100 : 0}%`, transition: 'width 600ms ease' }} />
-                </div>
-                {aiBatchProgress && <p style={{ fontSize: '13px', color: '#6B6B6B', marginTop: '4px' }}>{aiBatchProgress}</p>}
-                {aiBatchScopeNotice && (
-                  <p style={{ fontSize: '13px', color: '#3D3D3D', marginTop: '4px', lineHeight: 1.45 }}>
-                    {aiBatchScopeNotice}
-                  </p>
-                )}
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
-                {[{ l: 'Status', v: compareStatusSummary.split(' with')[0] }, { l: 'AI State', v: aiBatchState }].map(({ l, v }) => (
-                  <div key={l} style={{ padding: '8px 10px', borderRadius: '7px', background: '#fff', border: '1px solid #E6E6E6' }}>
-                    <span style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#6B6B6B', marginBottom: '2px' }}>{l}</span>
-                    <span style={{ fontSize: '13px', fontWeight: 600, color: '#0A0A0A' }}>{v}</span>
-                  </div>
-                ))}
-              </div>
-              {compareWarnings.length > 0 && compareWarnings.map((w, i) => (
-                <div key={i} style={{ padding: '5px 8px', borderRadius: '6px', background: '#EEEEEE', fontSize: '13px', color: '#3D3D3D' }}>{w}</div>
-              ))}
-            </div>
+        </section>
+
+        {/* ═══ RIGHT RAIL: White-Surface AI Review, Run Health & Navigation ═══ */}
+        <aside className="ws-pane cw-right-rail">
+          <div className="pw-rail-header">
+            <Sparkles aria-hidden="true" size={14} style={{ color: "var(--text-2)", flexShrink: 0 }} />
+            <h3 style={{ margin: 0, fontSize: "13px", fontWeight: 600, color: "var(--text)" }}>AI Review</h3>
+            {aiDraft?.provider_used ? (
+              <span style={{ marginLeft: "auto", fontSize: "11px", color: "var(--muted)" }}>
+                {aiDraft.provider_used}
+              </span>
+            ) : null}
           </div>
-          {/* Quick Navigate */}
-          <div style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <p style={{ fontSize: '13px', fontWeight: 600, color: '#6B6B6B', }}>Quick Navigate</p>
-            {selectedChangeId ? [
-              { to: reviewPath, icon: Eye, label: 'Review Workspace' },
-              { to: impactPath, icon: Flag, label: 'Traceability Map' },
-              { to: summaryPath, icon: FileText, label: 'Summary & Export' },
-            ].map(({ to, icon: Icon, label }) => (
-              <Link key={label} to={to} className="cw-nav-link"
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '9px 12px', borderRadius: '8px', border: '1px solid #E6E6E6', color: '#3D3D3D', fontSize: '13px', fontWeight: 600, background: '#fff', textDecoration: 'none', transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease' }}>
-                {label} <Icon size={13} />
-              </Link>
-            )) : <p style={{ fontSize: '13px', color: '#6B6B6B' }}>Select a change first.</p>}
+
+          <div className="cw-right-scroll">
+            {/* Section 1: AI Review Card (White surface, semantic pill only) */}
+            <div className="cw-right-section">
+              {aiDraft ? (
+                <div className="cw-ai-card">
+                  <div className="cw-ai-card-head">
+                    <span className={`cw-risk-pill cw-risk-${riskMeta.tone}`}>{riskMeta.label}</span>
+                    <div className="flex items-center gap-2 cw-num" style={{ fontSize: "11px", color: "var(--muted)" }}>
+                      {aiConfidence !== null ? (
+                        <strong style={{ color: "var(--text)", fontWeight: 600 }}>{aiConfidence}%</strong>
+                      ) : null}
+                      {aiDraft.recommended_review_status ? (
+                        <span>→ {formatReviewStatus(aiDraft.recommended_review_status)}</span>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  {aiDraft.explanation ? (
+                    <div className="cw-ai-section">
+                      <p className="cw-ai-prose">{aiDraft.explanation}</p>
+                    </div>
+                  ) : null}
+
+                  {aiDraft.draft_comment ? (
+                    <div className="cw-ai-section">
+                      <div className="flex items-center justify-between gap-2">
+                        <span style={{ fontSize: "12px", fontWeight: 600, color: "var(--text)" }}>
+                          Suggested redline
+                        </span>
+                        <button
+                          aria-label="Copy redline"
+                          className="pw-text-action flex items-center gap-1"
+                          onClick={() => handleCopyRedline(aiDraft.draft_comment)}
+                          style={{ textDecoration: "none", fontWeight: 500, color: "var(--muted)" }}
+                          type="button"
+                        >
+                          {copiedRedline ? (
+                            <>
+                              <Check aria-hidden="true" size={12} style={{ color: "var(--positive)" }} />
+                              <span style={{ color: "var(--positive)" }}>Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy aria-hidden="true" size={12} />
+                              <span>Copy</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                      <div className="cw-redline-box">{aiDraft.draft_comment}</div>
+                    </div>
+                  ) : null}
+
+                  {aiDraft.suggested_checks ? (
+                    <div className="cw-ai-section">
+                      <span style={{ fontSize: "12px", fontWeight: 600, color: "var(--text)" }}>
+                        Suggested checks
+                      </span>
+                      <p className="cw-ai-prose">{aiDraft.suggested_checks}</p>
+                    </div>
+                  ) : null}
+
+                  {aiDraft.error_message ? (
+                    <div className="cw-ai-section">
+                      <p style={{ margin: 0, fontSize: "12px", color: "var(--negative)" }}>
+                        Error: {aiDraft.error_message}
+                      </p>
+                    </div>
+                  ) : null}
+                </div>
+              ) : (
+                <div className="pw-empty-panel" style={{ padding: "22px 16px" }}>
+                  {isGeneratingAiDrafts && selectedChange ? (
+                    <>
+                      <span className="pw-spinner" />
+                      <p style={{ margin: "2px 0 0", fontSize: "13px", fontWeight: 600, color: "var(--text)" }}>
+                        Analyzing clause…
+                      </p>
+                      <p style={{ margin: 0, fontSize: "12px", color: "var(--muted)" }}>
+                        AI draft will appear here once ready.
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles aria-hidden="true" size={18} style={{ color: "var(--muted)" }} />
+                      <p style={{ margin: 0, fontSize: "12px", color: "var(--muted)", lineHeight: 1.5 }}>
+                        {selectedChange
+                          ? "No AI draft for this clause yet."
+                          : "Select a clause to view AI risk analysis."}
+                      </p>
+                      {canReview && selectedChange ? (
+                        <button
+                          className="pw-btn pw-btn-secondary pw-btn-sm"
+                          disabled={isGeneratingAiDrafts}
+                          onClick={handleGenerateAiDrafts}
+                          style={{ marginTop: "4px" }}
+                          type="button"
+                        >
+                          Run AI analysis
+                        </button>
+                      ) : null}
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Section 2: Compact Key-Value Run Health */}
+            <div className="cw-right-section">
+              <h3 className="pw-section-label" style={{ margin: 0 }}>
+                <span>Run Health</span>
+                <span className="cw-num" style={{ fontWeight: 500 }}>
+                  {aiGenerationSummary.generated}/{aiGenerationSummary.total} AI
+                </span>
+              </h3>
+
+              <div className="pw-kv-well">
+                <div className="pw-kv-row" style={{ flexDirection: "column", alignItems: "stretch", gap: "6px" }}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="pw-kv-key flex items-center gap-1.5">
+                      <span>AI generation</span>
+                      {isGeneratingAiDrafts ? <span className="pw-spinner" style={{ width: "10px", height: "10px" }} /> : null}
+                    </span>
+                    <span className="pw-kv-val cw-num">{aiBatchState}</span>
+                  </div>
+                  <div className="cw-progress-track">
+                    <div
+                      style={{
+                        width: `${
+                          aiGenerationSummary.total > 0
+                            ? (aiGenerationSummary.generated / aiGenerationSummary.total) * 100
+                            : 0
+                        }%`,
+                        background: "var(--primary)"
+                      }}
+                    />
+                  </div>
+                  {aiBatchProgress ? (
+                    <span className="cw-num" style={{ fontSize: "11px", color: "var(--muted)" }}>
+                      {aiBatchProgress}
+                    </span>
+                  ) : null}
+                  {aiBatchScopeNotice ? (
+                    <p style={{ margin: 0, fontSize: "11px", color: "var(--text-2)", lineHeight: 1.45 }}>
+                      {aiBatchScopeNotice}
+                    </p>
+                  ) : null}
+                </div>
+
+                <div className="pw-kv-row">
+                  <span className="pw-kv-key">Compare status</span>
+                  <span className="pw-kv-val">{compareStatusLabel}</span>
+                </div>
+
+                {compareRun?.summary ? (
+                  <div className="pw-kv-row">
+                    <span className="pw-kv-key">Changes</span>
+                    <span className="pw-kv-val cw-num">
+                      +{compareRun.summary.added} · ~{compareRun.summary.modified} · −{compareRun.summary.removed}
+                    </span>
+                  </div>
+                ) : null}
+              </div>
+
+              {compareWarnings.length > 0 ? (
+                <div className="flex flex-col gap-1.5">
+                  {compareWarnings.map((warning, index) => (
+                    <div
+                      className="pw-notice-strip pw-notice-warning"
+                      key={index}
+                      style={{ padding: "8px 10px", fontSize: "12px" }}
+                    >
+                      <AlertTriangle aria-hidden="true" size={13} style={{ flexShrink: 0, marginTop: "2px" }} />
+                      <span>{warning}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+
+            {/* Section 3: Quick Navigate */}
+            <div className="cw-right-section">
+              <p className="pw-section-label" style={{ margin: 0 }}>
+                Quick Navigate
+              </p>
+              {hasValidCompareRunId && selectedChangeId ? (
+                <div className="cw-nav-list">
+                  {[
+                    { to: reviewPath, icon: Eye, label: "Review Workspace" },
+                    { to: impactPath, icon: Flag, label: "Traceability Map" },
+                    { to: summaryPath, icon: FileText, label: "Summary & Export" },
+                    ...(parserHref ? [{ to: parserHref, icon: FileSearch, label: "Inspect in Parser" }] : [])
+                  ].map(({ to, icon: Icon, label }) => (
+                    <Link className="cw-nav-item" key={label} to={to}>
+                      <span>{label}</span>
+                      <Icon aria-hidden="true" size={13} style={{ color: "var(--muted)" }} />
+                    </Link>
+                  ))}
+                </div>
+              ) : (
+                <p style={{ margin: 0, fontSize: "12px", color: "var(--muted)" }}>
+                  Select a change first.
+                </p>
+              )}
+            </div>
           </div>
         </aside>
       </div>
-      {/* Toast notifications — floating transient bottom-right overlay */}
-      {error && <Toast message={error} type="error" onClose={() => setError("")} />}
-      {aiMessage && <Toast message={aiMessage} type="success" onClose={() => setAiMessage("")} />}
+
+      {/* Transient Toasts */}
+      {error ? <Toast message={error} onClose={() => setError("")} type="error" /> : null}
+      {aiMessage ? <Toast message={aiMessage} onClose={() => setAiMessage("")} type="success" /> : null}
     </>
   );
 }

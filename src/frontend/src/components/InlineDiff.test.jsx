@@ -129,4 +129,28 @@ describe("InlineDiff", () => {
     expect(removed).toEqual(["mười"]);
     expect(added).toEqual(["ba mươi"]);
   });
+
+  test("exposes aria-pressed state on mode toggles and reports word-level delta counts", () => {
+    const { container } = render(
+      <InlineDiff
+        oldText="The cap is twelve months."
+        newText="The cap is six calendar months."
+      />
+    );
+
+    const sideBtn = within(container).getByRole("button", { name: /side-by-side/i });
+    const unifiedBtn = within(container).getByRole("button", { name: /unified/i });
+    const plainBtn = within(container).getByRole("button", { name: /plain/i });
+
+    expect(sideBtn).toHaveAttribute("aria-pressed", "true");
+    expect(unifiedBtn).toHaveAttribute("aria-pressed", "false");
+    expect(plainBtn).toHaveAttribute("aria-pressed", "false");
+
+    expect(within(container).getByText("+2")).toBeInTheDocument();
+    expect(within(container).getByText("−1")).toBeInTheDocument();
+
+    fireEvent.click(unifiedBtn);
+    expect(unifiedBtn).toHaveAttribute("aria-pressed", "true");
+    expect(sideBtn).toHaveAttribute("aria-pressed", "false");
+  });
 });
