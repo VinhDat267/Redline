@@ -215,6 +215,7 @@ class Settings(BaseSettings):
         self.auth_secret = auth_secret
         self.auth_cookie_samesite = auth_cookie_samesite
         self.upload_storage_backend = upload_storage_backend
+        self.google_client_id = _normalize_optional_identifier(self.google_client_id)
         self.cors_origins = tuple(_normalize_cors_origin(origin) for origin in self.cors_origins)
 
         if upload_storage_backend not in UPLOAD_STORAGE_BACKENDS:
@@ -412,6 +413,18 @@ def _normalize_optional_string(value: str | None) -> str | None:
     if value is None:
         return None
     normalized = value.strip()
+    return normalized or None
+
+
+def _normalize_optional_identifier(value: str | None) -> str | None:
+    normalized = _normalize_optional_string(value)
+    if normalized is None:
+        return None
+    if len(normalized) >= 2 and (
+        (normalized[0] == '"' and normalized[-1] == '"')
+        or (normalized[0] == "'" and normalized[-1] == "'")
+    ):
+        normalized = normalized[1:-1].strip()
     return normalized or None
 
 

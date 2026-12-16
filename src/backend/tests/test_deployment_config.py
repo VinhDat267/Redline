@@ -118,3 +118,49 @@ def test_backend_dockerfile_runs_as_non_root_and_does_not_reinstall_gunicorn():
     assert len(user_lines) == 1
     assert user_lines[0] != "USER root"
     assert "pip install --no-cache-dir gunicorn" not in dockerfile
+
+
+def test_vercel_headers_allow_google_identity_popup_and_fedcm():
+    import json
+
+    vercel_config = json.loads((REPO_ROOT / "src" / "frontend" / "vercel.json").read_text(encoding="utf-8"))
+    header_map = {
+        entry["key"].lower(): entry["value"]
+        for rule in vercel_config.get("headers", [])
+        for entry in rule.get("headers", [])
+    }
+
+    assert header_map.get("cross-origin-opener-policy") == "same-origin-allow-popups"
+    assert 'identity-credentials-get=(self "https://accounts.google.com")' in header_map.get("permissions-policy", "")
+    assert header_map.get("referrer-policy") in {"strict-origin-when-cross-origin", "no-referrer-when-downgrade"}
+    csp = header_map.get("content-security-policy", "")
+    assert "script-src 'none'" not in csp
+    assert "frame-src 'none'" not in csp
+
+
+def test_compose_does_not_clobber_google_client_id_from_env_files():
+    compose = (REPO_ROOT / "compose.yml").read_text(encoding="utf-8")
+    backend_section = compose.split("  backend:", 1)[1].split("  frontend:", 1)[0]
+    frontend_section = compose.split("  frontend:", 1)[1].split("volumes:", 1)[0]
+
+    assert "./src/backend/.env" in backend_section
+    assert "./src/frontend/.env" in frontend_section
+    assert "REDLINE_GOOGLE_CLIENT_ID" not in backend_section
+    assert "VITE_GOOGLE_CLIENT_ID" not in frontend_section
+
+
+def test_google_client_id_setting_strips_whitespace_and_surrounding_quotes():
+    assert (
+        Settings(_env_file=None, google_client_id="  client-123.apps.googleusercontent.com \n").google_client_id
+        == "client-123.apps.googleusercontent.com"
+    )
+    assert (
+        Settings(_env_file=None, google_client_id=' "quoted-client.apps.googleusercontent.com" ').google_client_id
+        == "quoted-client.apps.googleusercontent.com"
+    )
+    assert (
+        Settings(_env_file=None, google_client_id="'single-quoted.apps.googleusercontent.com'").google_client_id
+        == "single-quoted.apps.googleusercontent.com"
+    )
+    assert Settings(_env_file=None, google_client_id="   ").google_client_id is None
+    assert Settings(_env_file=None, google_client_id='""').google_client_id is None

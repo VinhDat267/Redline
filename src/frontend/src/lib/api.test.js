@@ -123,6 +123,36 @@ describe("humanizeError business-friendly mapping", () => {
         );
     });
 
+    // --- Google Auth errors ---
+    it.each([
+        [
+            "Google login is not configured",
+            "Google sign-in is not enabled on the server yet. Use email and password instead.",
+        ],
+        [
+            "Google login is not available",
+            "Google sign-in is temporarily unavailable. Please try again in a moment.",
+        ],
+        [
+            "Google login is temporarily unavailable",
+            "Google sign-in is temporarily unavailable. Please try again in a moment.",
+        ],
+        [
+            "Invalid Google credential",
+            "Google sign-in could not be verified. Please try signing in again.",
+        ],
+        [
+            "Google email is not verified",
+            "Your Google account email is not verified. Verify it with Google or sign in with a password.",
+        ],
+        [
+            "Google account is already linked",
+            "This Google account is already linked to another Redline user.",
+        ],
+    ])("maps Google auth error %s to friendly message", (raw, expected) => {
+        expect(humanizeError(raw)).toBe(expected);
+    });
+
     // --- Permission errors ---
     it("maps 'Project owner access required' to permission message", () => {
         expect(humanizeError("Project owner access required")).toBe(

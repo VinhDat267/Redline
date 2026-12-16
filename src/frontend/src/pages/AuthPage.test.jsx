@@ -28,12 +28,51 @@ function switchToRegisterMode() {
   fireEvent.click(toggleBtn);
 }
 
+function createMockGoogleIdentity({ credential = "google-id-token" } = {}) {
+  let latestCallback = null;
+  const prompt = vi.fn();
+  const initialize = vi.fn((options) => {
+    latestCallback = options.callback;
+  });
+  const renderButton = vi.fn((container, options = {}) => {
+    container.innerHTML = "";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = options.text === "signup_with" ? "Sign up with Google" : "Continue with Google";
+    btn.addEventListener("click", () => {
+      if (latestCallback) {
+        latestCallback({ credential });
+      }
+    });
+    container.appendChild(btn);
+  });
+
+  return {
+    api: {
+      accounts: {
+        id: {
+          initialize,
+          renderButton,
+          prompt
+        }
+      }
+    },
+    initialize,
+    renderButton,
+    prompt,
+    triggerCredential(nextCredential = credential) {
+      latestCallback?.({ credential: nextCredential });
+    }
+  };
+}
+
 describe("AuthPage", () => {
   beforeEach(() => {
     vi.stubGlobal("fetch", vi.fn());
     window.localStorage.clear();
     window.sessionStorage.clear();
     delete window.google;
+    document.querySelectorAll('script[src="https://accounts.google.com/gsi/client"]').forEach((node) => node.remove());
   });
 
   afterEach(() => {
@@ -42,6 +81,8 @@ describe("AuthPage", () => {
     vi.unstubAllEnvs();
     window.localStorage.clear();
     window.sessionStorage.clear();
+    delete window.google;
+    document.querySelectorAll('script[src="https://accounts.google.com/gsi/client"]').forEach((node) => node.remove());
   });
 
   test("opens the create-account form when the link asks for it", async () => {
@@ -142,48 +183,52 @@ describe("AuthPage", () => {
     expect(screen.queryByRole("button", { name: /continue with google/i })).not.toBeInTheDocument();
   });
 
-  test("renders Google login when Google client id is configured", async () => {
+  test("renders official Google Identity button via renderButton (never One Tap prompt) and switches text for register mode", async () => {
     vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "google-client-id");
-    const initialize = vi.fn();
-    const prompt = vi.fn();
-    window.google = {
-      accounts: {
-        id: {
-          initialize,
-          prompt
-        }
-      }
-    };
+    const mockGoogle = createMockGoogleIdentity();
+    window.google = mockGoogle.api;
 
     renderAuthPage();
 
     expect(await screen.findByRole("button", { name: /continue with google/i })).toBeInTheDocument();
     await waitFor(() =>
-      expect(initialize).toHaveBeenCalledWith(
+      expect(mockGoogle.initialize).toHaveBeenCalledWith(
         expect.objectContaining({
           client_id: "google-client-id",
+          ux_mode: "popup",
           callback: expect.any(Function)
         })
       )
     );
+    expect(mockGoogle.renderButton).toHaveBeenCalledWith(
+      expect.any(HTMLElement),
+      expect.objectContaining({
+        type: "standard",
+        theme: "outline",
+        size: "large",
+        text: "continue_with",
+        shape: "rectangular",
+        logo_alignment: "left"
+      })
+    );
+    expect(mockGoogle.prompt).not.toHaveBeenCalled();
+
+    switchToRegisterMode();
+
+    expect(await screen.findByRole("button", { name: /sign up with google/i })).toBeInTheDocument();
+    expect(mockGoogle.renderButton).toHaveBeenLastCalledWith(
+      expect.any(HTMLElement),
+      expect.objectContaining({
+        text: "signup_with"
+      })
+    );
+    expect(mockGoogle.prompt).not.toHaveBeenCalled();
   });
 
   test("commits a Redline session after Google credential succeeds", async () => {
     vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "google-client-id");
-    let googleCallback = null;
-    window.google = {
-      accounts: {
-        id: {
-          initialize: vi.fn((options) => {
-            googleCallback = options.callback;
-          }),
-          prompt: vi.fn(() => {
-            // Simulate Google returning a credential via the callback
-            googleCallback({ credential: "google-id-token" });
-          })
-        }
-      }
-    };
+    const mockGoogle = createMockGoogleIdentity({ credential: "google-id-token" });
+    window.google = mockGoogle.api;
     fetch.mockResolvedValueOnce(
       jsonResponse({
         data: {
@@ -205,11 +250,11 @@ describe("AuthPage", () => {
 
     renderAuthPage();
 
-    // The button stays disabled until the Google script is initialized; a click before that is ignored.
     const googleButton = await screen.findByRole("button", { name: /continue with google/i });
     await waitFor(() => expect(googleButton).toBeEnabled());
     fireEvent.click(googleButton);
 
+    expect(mockGoogle.prompt).not.toHaveBeenCalled();
     expect(fetch).toHaveBeenCalledWith(
       expect.stringContaining("/api/v1/auth/google"),
       expect.objectContaining({
@@ -229,6 +274,118 @@ describe("AuthPage", () => {
     expect(window.localStorage.getItem("redline.week7.session")).toBeNull();
   });
 
+  test("strips surrounding quotes and whitespace from VITE_GOOGLE_CLIENT_ID", async () => {
+    vi.stubEnv("VITE_GOOGLE_CLIENT_ID", ' "quoted-client-id.apps.googleusercontent.com" ');
+    const mockGoogle = createMockGoogleIdentity();
+    window.google = mockGoogle.api;
+
+    renderAuthPage();
+
+    expect(await screen.findByRole("button", { name: /continue with google/i })).toBeInTheDocument();
+    expect(mockGoogle.initialize).toHaveBeenCalledWith(
+      expect.objectContaining({
+        client_id: "quoted-client-id.apps.googleusercontent.com"
+      })
+    );
+  });
+
+  test("allows retrying Google sign-in after a transient script load failure", async () => {
+    vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "google-client-id");
+
+    renderAuthPage();
+
+    const firstScript = await waitFor(() => {
+      const node = document.querySelector('script[src="https://accounts.google.com/gsi/client"]');
+      expect(node).not.toBeNull();
+      return node;
+    });
+    fireEvent.error(firstScript);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/google sign-in failed to load/i);
+    const retryButton = await screen.findByRole("button", { name: /retry google sign-in/i });
+
+    const mockGoogle = createMockGoogleIdentity();
+    fireEvent.click(retryButton);
+
+    const retryScript = await waitFor(() => {
+      const node = document.querySelector('script[src="https://accounts.google.com/gsi/client"]');
+      expect(node).not.toBeNull();
+      return node;
+    });
+    window.google = mockGoogle.api;
+    fireEvent.load(retryScript);
+
+    expect(await screen.findByRole("button", { name: /continue with google/i })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  test("uses the latest nextPath redirect when Google callback fires after route state changes", async () => {
+    vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "google-client-id");
+    const mockGoogle = createMockGoogleIdentity({ credential: "google-id-token-2" });
+    window.google = mockGoogle.api;
+    fetch.mockResolvedValueOnce(
+      jsonResponse({
+        data: {
+          csrf_token: "google-redirect-csrf",
+          user: {
+            id: 9,
+            email: "invitee@example.com",
+            display_name: "Invitee",
+            has_password: false,
+            google_linked: true,
+            is_active: true
+          },
+          pending_project_invitations: []
+        }
+      })
+    );
+
+    const { useNavigate } = await import("react-router-dom");
+
+    function RedirectUpdater() {
+      const navigate = useNavigate();
+      return (
+        <button
+          type="button"
+          onClick={() => navigate("/login", { state: { from: "/invitations/42#token=secret-invite" } })}
+        >
+          Switch Redirect
+        </button>
+      );
+    }
+
+    function LocationEcho() {
+      const location = useLocation();
+      return <output data-testid="current-path">{location.pathname + location.search + location.hash}</output>;
+    }
+
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={["/login"]}>
+          <Routes>
+            <Route
+              path="/login"
+              element={
+                <>
+                  <RedirectUpdater />
+                  <AuthPage />
+                </>
+              }
+            />
+            <Route path="*" element={<LocationEcho />} />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>
+    );
+
+    expect(await screen.findByRole("button", { name: /continue with google/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /switch redirect/i }));
+
+    mockGoogle.triggerCredential("google-id-token-2");
+
+    expect(await screen.findByTestId("current-path")).toHaveTextContent("/invitations/42#token=secret-invite");
+  });
+
   test("does not render unsupported SSO and forgot-password actions", () => {
     renderAuthPage();
 
@@ -243,14 +400,8 @@ describe("AuthPage", () => {
     cleanup();
 
     vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "google-client-id");
-    window.google = {
-      accounts: {
-        id: {
-          initialize: vi.fn(),
-          prompt: vi.fn()
-        }
-      }
-    };
+    const mockGoogle = createMockGoogleIdentity();
+    window.google = mockGoogle.api;
     renderAuthPage();
     expect(await screen.findByText(/^or$/i)).toBeInTheDocument();
   });
