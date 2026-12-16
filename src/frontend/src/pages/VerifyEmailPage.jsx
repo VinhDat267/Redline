@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, Loader2, MailWarning } from "lucide-react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, Navigate, useLocation } from "react-router-dom";
 
 import { useAuth } from "../auth/AuthContext";
 import { ApiError } from "../lib/api";
@@ -14,16 +14,12 @@ function extractVerificationToken(location) {
       return hashToken.trim();
     }
   }
-  const queryToken = new URLSearchParams(location.search || "").get("token");
-  if (queryToken && queryToken.trim()) {
-    return queryToken.trim();
-  }
   return null;
 }
 
 export function VerifyEmailPage() {
   const location = useLocation();
-  const { isAuthenticated, verifyEmail } = useAuth();
+  const { isAuthenticated, isAuthReady, logout, user, verifyEmail } = useAuth();
   const [token] = useState(() => extractVerificationToken(location));
   const [status, setStatus] = useState(() => (token ? "verifying" : "error"));
   const [message, setMessage] = useState(() =>
@@ -31,17 +27,18 @@ export function VerifyEmailPage() {
   );
 
   useEffect(() => {
-    if (!token) {
+    if (!isAuthReady || !isAuthenticated || !token) {
       return undefined;
     }
 
     let cancelled = false;
-    let verificationPromise = inFlightVerifications.get(token);
+    const inflightKey = `${user?.id ?? ""}:${token}`;
+    let verificationPromise = inFlightVerifications.get(inflightKey);
     if (!verificationPromise) {
       verificationPromise = verifyEmail(token).finally(() => {
-        inFlightVerifications.delete(token);
+        inFlightVerifications.delete(inflightKey);
       });
-      inFlightVerifications.set(token, verificationPromise);
+      inFlightVerifications.set(inflightKey, verificationPromise);
     }
 
     verificationPromise
@@ -53,13 +50,17 @@ export function VerifyEmailPage() {
       })
       .catch((error) => {
         if (!cancelled) {
+          if (error instanceof ApiError && error.status === 401) {
+            logout();
+            return;
+          }
           setStatus("error");
           const baseMessage =
             error instanceof ApiError && error.message
               ? error.message
               : "This verification link is invalid or has expired.";
           setMessage(
-            `${baseMessage} Sign in and open Account settings to request a fresh verification link.`
+            `${baseMessage} Open Account settings to request a fresh verification link.`
           );
         }
       });
@@ -67,10 +68,28 @@ export function VerifyEmailPage() {
     return () => {
       cancelled = true;
     };
-  }, [token, verifyEmail]);
+  }, [isAuthenticated, isAuthReady, logout, token, user?.id, verifyEmail]);
+
+  if (!isAuthReady) {
+    return (
+      <main className="flex justify-center px-6 py-16">
+        <section className="max-w-md w-full rounded-2xl border border-[#E6E6E6] bg-white p-8 text-center" role="status">
+          <div className="w-12 h-12 mx-auto mb-4 flex items-center justify-center rounded-xl bg-[#EEEEEE] text-[#0A0A0A]" aria-hidden="true">
+            <Loader2 size={22} className="animate-spin" />
+          </div>
+          <p className="text-[14px] text-[#6B6B6B]">Checking your session…</p>
+        </section>
+      </main>
+    );
+  }
+
+  if (!isAuthenticated) {
+    const returnPath = `${location.pathname}${location.search}${location.hash}`;
+    return <Navigate replace state={{ from: returnPath }} to="/login" />;
+  }
 
   return (
-    <main className="min-h-screen flex items-center justify-center bg-[#F8F8F8] px-6 py-12">
+    <main className="flex justify-center px-6 py-16">
       <section
         aria-labelledby="verify-email-heading"
         className="max-w-md w-full rounded-2xl border border-[#E6E6E6] bg-white p-8 text-center"
@@ -102,10 +121,10 @@ export function VerifyEmailPage() {
         </p>
 
         <Link
-          to={isAuthenticated ? "/account" : "/login"}
+          to="/account"
           className="inline-flex items-center justify-center rounded-lg bg-[#0A0A0A] hover:bg-[#262626] text-white font-medium text-[14px] px-5 py-2.5 no-underline transition-colors"
         >
-          {isAuthenticated ? "Back to account" : "Go to sign in"}
+          Back to account
         </Link>
       </section>
     </main>

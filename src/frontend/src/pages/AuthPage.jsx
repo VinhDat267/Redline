@@ -215,6 +215,7 @@ export function AuthPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const nextPath = sanitizeNextPath(location.state?.from);
+  const isVerifyEmailRedirect = /^\/verify-email(?:[#]|$)/i.test(nextPath);
   const hasGoogleAuth = Boolean(getGoogleClientId());
 
   const handleGoogleCredential = useCallback(async (credential) => {
@@ -318,6 +319,15 @@ export function AuthPage() {
           <div className="w-full max-w-[380px]">
             <h1 className="text-[28px] font-semibold leading-tight tracking-[-0.01em]">{titles[mode].heading}</h1>
             <p className="mt-2 text-[15px] leading-relaxed text-[#4A4A4A]">{titles[mode].sub}</p>
+
+            {isVerifyEmailRedirect && (
+              <p
+                role="status"
+                className="mt-4 rounded-md border border-[#E6E6E6] bg-[#F8F8F8] px-3.5 py-2.5 text-[14px] leading-relaxed text-[#0A0A0A]"
+              >
+                Sign in to the account you registered to confirm this email address.
+              </p>
+            )}
 
             <form onSubmit={handleSubmit} className="mt-8 flex flex-col gap-5" noValidate>
               <div className="flex flex-col gap-2">

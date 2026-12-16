@@ -466,7 +466,11 @@ export function AuthProvider({ children, initialSession = null }) {
   const pollInvitationsRef = useRef(null);
 
   const verifyEmail = useCallback(async (verificationToken) => {
-    const result = await verifyEmailApi(verificationToken);
+    const csrfToken = sessionCsrfRef.current;
+    if (!csrfToken) {
+      throw new Error("Authentication required");
+    }
+    const result = await verifyEmailApi(csrfToken, verificationToken);
     if (result?.user && sessionUserIdRef.current === result.user.id) {
       commitUser(result.user);
       if (typeof pollInvitationsRef.current === "function") {

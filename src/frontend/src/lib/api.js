@@ -293,9 +293,10 @@ export function registerUser(payload) {
   });
 }
 
-export function verifyEmail(verificationToken) {
+export function verifyEmail(token, verificationToken) {
   return apiRequest("/api/v1/auth/verify-email", {
     method: "POST",
+    token,
     body: { token: verificationToken }
   });
 }

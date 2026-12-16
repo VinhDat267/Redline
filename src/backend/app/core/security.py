@@ -30,7 +30,6 @@ class AccessTokenClaims:
 class EmailVerificationClaims:
     user_id: int
     email: str
-    token_version: int
 
 
 EMAIL_VERIFICATION_PURPOSE = "email_verify"
@@ -162,7 +161,6 @@ def create_email_verification_token(
     user_id: int,
     email: str,
     *,
-    token_version: int = 0,
     expires_at: datetime | None = None,
 ) -> str:
     effective_expires_at = expires_at or (
@@ -172,7 +170,6 @@ def create_email_verification_token(
         "purpose": EMAIL_VERIFICATION_PURPOSE,
         "sub": str(user_id),
         "email": email.strip().lower(),
-        "ver": token_version,
         "exp": int(effective_expires_at.timestamp()),
     }
     encoded_payload = _urlsafe_b64encode(
@@ -216,13 +213,11 @@ def verify_email_verification_token(token: str) -> EmailVerificationClaims:
     exp = payload.get("exp")
     sub = payload.get("sub")
     email = payload.get("email")
-    token_version = payload.get("ver", 0)
     if (
         not isinstance(exp, int)
         or not isinstance(sub, str)
         or not isinstance(email, str)
         or not email.strip()
-        or not isinstance(token_version, int)
     ):
         raise ValueError("Invalid verification token")
 
@@ -237,7 +232,6 @@ def verify_email_verification_token(token: str) -> EmailVerificationClaims:
     return EmailVerificationClaims(
         user_id=user_id,
         email=email.strip().lower(),
-        token_version=token_version,
     )
 
 

@@ -172,16 +172,18 @@ def test_registration_dispatches_verification_email_and_verify_email_unlocks_inv
     assert resend.json()["data"]["already_verified"] is False
     assert len(sent_emails) == 2
 
-    # Invalid token fails with 400.
+    # Invalid token with owner session fails with 400.
     bad_verify = client.post(
         "/api/v1/auth/verify-email",
+        headers={"X-CSRF-Token": csrf_token},
         json={"token": "not-a-valid-token-at-all"},
     )
     assert bad_verify.status_code == 400
 
-    # Valid token verifies user email.
+    # Valid token with owner session verifies user email.
     ok_verify = client.post(
         "/api/v1/auth/verify-email",
+        headers={"X-CSRF-Token": csrf_token},
         json={"token": token},
     )
     assert ok_verify.status_code == 200
@@ -205,10 +207,13 @@ def test_registration_dispatches_verification_email_and_verify_email_unlocks_inv
     expired_token = security.create_email_verification_token(
         user_data["id"],
         "verifyme@example.com",
-        token_version=0,
         expires_at=datetime.now(UTC) - timedelta(minutes=5),
     )
-    exp_verify = client.post("/api/v1/auth/verify-email", json={"token": expired_token})
+    exp_verify = client.post(
+        "/api/v1/auth/verify-email",
+        headers={"X-CSRF-Token": csrf_token},
+        json={"token": expired_token},
+    )
     assert exp_verify.status_code == 400
 
 
@@ -274,9 +279,10 @@ def test_project_invitation_sends_email_with_hash_link_and_preserves_shareable_t
     assert inv2.json()["data"]["email_sent"] is False
 
 
-def test_email_verification_unlocks_email_bound_invitations_and_invalidates_after_password_change(
+def test_email_verification_requires_owner_session_and_survives_logout_and_password_change(
     client,
     auth_headers,
+    session_factory,
     monkeypatch,
 ):
     from app.core import security
@@ -323,29 +329,56 @@ def test_email_verification_unlocks_email_bound_invitations_and_invalidates_afte
     assert before.status_code == 200
     assert before.json()["data"] == []
 
-    # Create a verification token, then change password (bumps token_version).
-    stale_token = security.create_email_verification_token(
+    # Create a verification token (not bound to token_version).
+    verification_token = security.create_email_verification_token(
         invitee_user["id"],
         invitee_user["email"],
-        token_version=0,
     )
+    claims = security.verify_email_verification_token(verification_token)
+    assert not hasattr(claims, "token_version")
+
+    # Another user's session cannot verify this token (returns 400 Invalid verification token).
+    wrong_user_resp = client.post(
+        "/api/v1/auth/verify-email",
+        headers=auth_headers,
+        json={"token": verification_token},
+    )
+    assert wrong_user_resp.status_code == 400
+    assert wrong_user_resp.json()["detail"] == "Invalid verification token"
+    with session_factory() as session:
+        refreshed = session.get(User, invitee_user["id"])
+        assert refreshed is not None and refreshed.email_verified is False
+
+    # Log out (increments token_version) -> unauthenticated verify returns 401.
+    logout_resp = client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": invitee_csrf})
+    assert logout_resp.status_code == 204
+    anon_resp = client.post("/api/v1/auth/verify-email", json={"token": verification_token})
+    assert anon_resp.status_code == 401
+
+    # Sign back in -> change password (bumps token_version again) -> original link still works!
+    relogin = client.post(
+        "/api/v1/auth/login",
+        json={"email": "unlock@example.com", "password": "password123"},
+    )
+    assert relogin.status_code == 200
+    relogin_csrf = relogin.json()["data"]["csrf_token"]
+
     pw_change = client.post(
         "/api/v1/auth/me/password",
-        headers={"X-CSRF-Token": invitee_csrf},
+        headers={"X-CSRF-Token": relogin_csrf},
         json={"current_password": "password123", "new_password": "newpassword456"},
     )
     assert pw_change.status_code == 200
+    new_csrf = pw_change.json()["data"]["csrf_token"]
 
-    # Stale token from before password change is rejected.
-    assert client.post("/api/v1/auth/verify-email", json={"token": stale_token}).status_code == 400
-
-    # Fresh token with updated token_version=1 verifies the user and unlocks email-bound invitations.
-    fresh_token = security.create_email_verification_token(
-        invitee_user["id"],
-        invitee_user["email"],
-        token_version=1,
+    verify_ok = client.post(
+        "/api/v1/auth/verify-email",
+        headers={"X-CSRF-Token": new_csrf},
+        json={"token": verification_token},
     )
-    assert client.post("/api/v1/auth/verify-email", json={"token": fresh_token}).status_code == 200
+    assert verify_ok.status_code == 200
+    assert verify_ok.json()["data"]["verified"] is True
+    assert verify_ok.json()["data"]["user"]["email_verified"] is True
 
     after = client.get("/api/v1/auth/my-invitations")
     assert after.status_code == 200

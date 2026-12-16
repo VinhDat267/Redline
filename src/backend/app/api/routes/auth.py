@@ -124,7 +124,6 @@ def register_user(
             user_id=user.id,
             email=user.email,
             display_name=user.display_name,
-            token_version=user.token_version,
         )
     session_payload = auth_service.build_session_payload(database, user)
     response_body = _build_auth_session_response(response, session_payload)
@@ -183,17 +182,18 @@ def logout_user(
     return None
 
 
-@router.post("/auth/verify-email", dependencies=[Depends(enforce_auth_entry_csrf_guard)])
+@router.post("/auth/verify-email")
 def verify_email(
     payload: AuthVerifyEmailRequest,
     request: Request,
+    current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
     auth_rate_limit.enforce_email_verify_token_rate_limit(
         database,
         auth_rate_limit.get_client_ip(request),
     )
-    user = auth_service.verify_user_email(database, payload.token)
+    user = auth_service.verify_user_email(database, payload.token, current_user=current_user)
     return {
         "data": AuthEmailVerificationRead(
             user=UserRead.model_validate(user),
@@ -220,7 +220,6 @@ def resend_verification_email(
     user_id = current_user.id
     user_email = current_user.email
     user_display_name = current_user.display_name
-    user_token_version = current_user.token_version
     auth_rate_limit.enforce_email_verification_rate_limit(
         database,
         auth_rate_limit.get_client_ip(request),
@@ -230,7 +229,6 @@ def resend_verification_email(
         user_id=user_id,
         email=user_email,
         display_name=user_display_name,
-        token_version=user_token_version,
     )
     return {
         "data": AuthResendVerificationRead(

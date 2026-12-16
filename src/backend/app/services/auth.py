@@ -92,12 +92,10 @@ def dispatch_verification_email_for_identity(
     user_id: int,
     email: str,
     display_name: str,
-    token_version: int,
 ) -> email_service.EmailDeliveryResult:
     verification_token = create_email_verification_token(
         user_id,
         email,
-        token_version=token_version,
     )
     return email_service.send_verification_email(
         to_email=email,
@@ -113,35 +111,32 @@ def dispatch_verification_email(user: User) -> email_service.EmailDeliveryResult
         user_id=user.id,
         email=user.email,
         display_name=user.display_name,
-        token_version=user.token_version,
     )
 
 
-def verify_user_email(session: Session, token: str) -> User:
+def verify_user_email(session: Session, token: str, *, current_user: User) -> User:
     try:
         claims = verify_email_verification_token(token)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
-    user = session.get(User, claims.user_id)
     if (
-        user is None
-        or not user.is_active
-        or normalize_email(user.email) != claims.email
-        or user.token_version != claims.token_version
+        claims.user_id != current_user.id
+        or not current_user.is_active
+        or normalize_email(current_user.email) != claims.email
     ):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid verification token",
         )
 
-    if not user.email_verified:
-        user.email_verified = True
-        session.add(user)
+    if not current_user.email_verified:
+        current_user.email_verified = True
+        session.add(current_user)
         session.commit()
-        session.refresh(user)
-        logger.info("Auth event: email_verified user_id=%s", user.id)
-    return user
+        session.refresh(current_user)
+        logger.info("Auth event: email_verified user_id=%s", current_user.id)
+    return current_user
 
 
 def authenticate_user(session: Session, payload: AuthLoginRequest) -> User:

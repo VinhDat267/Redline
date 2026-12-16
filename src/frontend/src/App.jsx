@@ -143,7 +143,6 @@ export function AppRoutes() {
       <Routes>
         {/* Public routes — no navbar */}
         <Route path="/login" element={<AuthPage />} />
-        <Route path="/verify-email" element={<VerifyEmailPage />} />
         <Route path="/" element={<LandingOrDashboard />} />
 
         {/* Authenticated routes — shared AppLayout with navbar */}
@@ -156,6 +155,7 @@ export function AppRoutes() {
         >
           <Route path="/dashboard" element={<ProjectListPage />} />
           <Route path="/account" element={<AccountPage />} />
+          <Route path="/verify-email" element={<VerifyEmailPage />} />
           <Route path="/invitations/:invitationId" element={<InvitationAcceptPage />} />
           <Route path="/contracts" element={<WorkspaceGatewayPage section="contracts" />} />
           <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
