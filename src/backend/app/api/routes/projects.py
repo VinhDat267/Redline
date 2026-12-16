@@ -1,7 +1,8 @@
-from fastapi import APIRouter, Body, Depends, Query, Response, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user, get_db_session
+from app.core.config import settings
 from app.models import Project, User
 from app.schemas.auth import ProjectInvitationAcceptRequest
 from app.schemas.pagination import MAX_PAGE_LIMIT, build_pagination_meta
@@ -352,7 +353,8 @@ def regenerate_project_invitation_link(
     project_name = project.name
     actor_user_id = current_user.id
     actor_display_name = current_user.display_name
-    can_send_invite_email = auth_service.can_use_email_bound_invitations(current_user)
+    provider_enabled = (settings.email_provider or "disabled").strip().lower() != "disabled"
+    can_send_invite_email = provider_enabled and auth_service.can_use_email_bound_invitations(current_user)
     invitation = project_invitation_service.get_project_invitation_or_404(
         database,
         project_id,
@@ -361,7 +363,12 @@ def regenerate_project_invitation_link(
     invitation_role = project_access_service.normalize_project_role(invitation.role)
     invitation_email = invitation.email
     invitation_id_val = invitation.id
-    if send_email and can_send_invite_email:
+    if send_email and not can_send_invite_email:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Invitation emails are not available for this account.",
+        )
+    if send_email:
         auth_rate_limit.enforce_invitation_email_rate_limit(
             database,
             actor_user_id=actor_user_id,

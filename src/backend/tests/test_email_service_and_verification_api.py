@@ -592,14 +592,14 @@ def test_invitation_email_requires_verified_actor_rate_limits_and_explicit_rotat
     assert sent_emails == []
     inv_id = unverified_inv.json()["data"]["invitation"]["id"]
 
-    # Unverified actor opting in on rotate still does not send email.
+    # Unverified actor opting in on rotate gets 409 without sending email or rotating token.
     unverified_rot = client.post(
         f"/api/v1/projects/{project_id}/invitations/{inv_id}/link",
         json={"send_email": True},
         headers=auth_headers,
     )
-    assert unverified_rot.status_code == 200
-    assert unverified_rot.json()["data"]["email_sent"] is False
+    assert unverified_rot.status_code == 409
+    assert unverified_rot.json()["detail"] == "Invitation emails are not available for this account."
     assert sent_emails == []
 
     # 2. Verify actor -> rotate without opt-in sends nothing; rotate with send_email=True sends up to 3 emails.
@@ -816,6 +816,77 @@ def test_smtp_and_resend_failure_warnings_log_email_hash_not_plaintext_address(
     assert resend_res.delivered is False
     assert recipient not in caplog.text
     assert f"email_hash={expected_hash}" in caplog.text
+
+
+def test_can_send_invite_emails_flag_and_disabled_provider_409_preserves_old_invite_token(
+    client,
+    auth_headers,
+    session_factory,
+    monkeypatch,
+):
+    # 1. With email_provider="disabled" (default in tests), can_send_invite_emails is False even when verified.
+    me_unverified_disabled = client.get("/api/v1/auth/me", headers=auth_headers)
+    assert me_unverified_disabled.status_code == 200
+    assert me_unverified_disabled.json()["data"]["can_send_invite_emails"] is False
+
+    # 2. With email_provider="console", unverified password user is still False; verified user becomes True.
+    monkeypatch.setattr(settings, "email_provider", "console")
+    me_unverified_enabled = client.get("/api/v1/auth/me", headers=auth_headers)
+    assert me_unverified_enabled.status_code == 200
+    assert me_unverified_enabled.json()["data"]["can_send_invite_emails"] is False
+
+    _mark_user_verified(session_factory)
+    me_verified_enabled = client.get("/api/v1/auth/me", headers=auth_headers)
+    assert me_verified_enabled.status_code == 200
+    assert me_verified_enabled.json()["data"]["can_send_invite_emails"] is True
+
+    # Switching provider back to disabled turns can_send_invite_emails back to False.
+    monkeypatch.setattr(settings, "email_provider", "disabled")
+    me_verified_disabled = client.get("/api/v1/auth/me", headers=auth_headers)
+    assert me_verified_disabled.status_code == 200
+    assert me_verified_disabled.json()["data"]["can_send_invite_emails"] is False
+
+    # 3. Rotate with send_email=True while provider is disabled returns 409 and preserves old invite token.
+    proj = client.post("/api/v1/projects", json={"name": "Disabled Mail Project"}, headers=auth_headers)
+    assert proj.status_code == 201
+    project_id = proj.json()["data"]["id"]
+
+    inv = client.post(
+        f"/api/v1/projects/{project_id}/members",
+        json={"user_email": "keep-token@example.com", "role": "reviewer"},
+        headers=auth_headers,
+    )
+    assert inv.status_code == 201
+    inv_id = inv.json()["data"]["invitation"]["id"]
+    original_token = inv.json()["data"]["invite_token"]
+
+    rot_disabled = client.post(
+        f"/api/v1/projects/{project_id}/invitations/{inv_id}/link",
+        json={"send_email": True},
+        headers=auth_headers,
+    )
+    assert rot_disabled.status_code == 409
+    assert rot_disabled.json()["detail"] == "Invitation emails are not available for this account."
+
+    # Invitee registers (unverified local account) and accepts using the ORIGINAL invite token.
+    invitee_reg = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "keep-token@example.com",
+            "display_name": "Keep Token User",
+            "password": "password123",
+        },
+    )
+    assert invitee_reg.status_code == 201
+    invitee_csrf = invitee_reg.json()["data"]["csrf_token"]
+    accept = client.post(
+        f"/api/v1/auth/project-invitations/{inv_id}/accept",
+        headers={"X-CSRF-Token": invitee_csrf},
+        json={"invite_token": original_token},
+    )
+    assert accept.status_code == 200
+    assert accept.json()["data"]["member"]["project_id"] == project_id
+
 
 
 

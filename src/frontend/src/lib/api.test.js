@@ -117,6 +117,12 @@ describe("humanizeError business-friendly mapping", () => {
         );
     });
 
+    it("maps 'Invitation emails are not available for this account.' to friendly message", () => {
+        expect(humanizeError("Invitation emails are not available for this account.")).toBe(
+            "Invitation emails are not available right now. Share the invite link directly instead."
+        );
+    });
+
     // --- Permission errors ---
     it("maps 'Project owner access required' to permission message", () => {
         expect(humanizeError("Project owner access required")).toBe(

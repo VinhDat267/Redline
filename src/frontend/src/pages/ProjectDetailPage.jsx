@@ -1564,7 +1564,7 @@ export function ProjectDetailPage() {
                               <Link2 size={14} />
                             </button>
                           )}
-                          {canManageMembers && (
+                          {canManageMembers && user?.can_send_invite_emails === true && (
                             <button
                               aria-label={`Email the invite again to ${inv.email}`}
                               className="p-1.5 text-[#6B6B6B] bg-transparent border-none cursor-pointer hover:text-[#3D3D3D] disabled:opacity-50"

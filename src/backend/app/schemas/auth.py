@@ -86,6 +86,7 @@ class UserRead(ReadModel):
     has_password: bool
     google_linked: bool
     email_verified: bool = False
+    can_send_invite_emails: bool = False
     is_active: bool
     avatar_url: str | None = None
     created_at: datetime

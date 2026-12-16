@@ -641,21 +641,89 @@ describe("ProjectDetailPage", () => {
     expect(linkRequests).toHaveLength(1);
     expect(linkRequests[0].body).toBeNull();
     expect(screen.getByText(/earlier links for this invitation no longer work/i)).toBeInTheDocument();
+    // Mail resend button stays hidden when can_send_invite_emails is false/absent.
+    expect(
+      screen.queryByRole("button", { name: /email the invite again to colleague@example.com/i })
+    ).not.toBeInTheDocument();
 
-    const resendEmailButton = screen.getByRole("button", {
+    fireEvent.click(screen.getByRole("button", { name: /dismiss invite link/i }));
+    expect(screen.queryByLabelText(/invite link url/i)).not.toBeInTheDocument();
+  });
+
+  test("shows Email the invite again button only when user.can_send_invite_emails is true", async () => {
+    const invitations = [
+      buildInvitation({ id: 91, project_id: 1, email: "colleague@example.com", role: "reviewer" })
+    ];
+    const linkRequests = [];
+
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+      if (url.endsWith("/api/v1/projects/1") && method === "GET") {
+        return Promise.resolve(jsonResponse(buildProjectPayload({ current_user_role: "owner" })));
+      }
+      if (url.endsWith("/api/v1/projects/1/members") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      if (url.endsWith("/api/v1/projects/1/invitations") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: invitations }));
+      }
+      if (url.endsWith("/api/v1/projects/1/invitations/91/link") && method === "POST") {
+        const parsedBody = init.body ? JSON.parse(init.body) : null;
+        linkRequests.push(parsedBody);
+        return Promise.resolve(
+          jsonResponse({
+            data: {
+              invitation: invitations[0],
+              invite_token: "emailed-token",
+              email_sent: true
+            }
+          })
+        );
+      }
+      if (url.includes("/api/v1/projects/1/") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      if (url.includes("/api/v1/auth/my-invitations")) {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url} ${method}`));
+    });
+
+    const emailEnabledSession = {
+      ...session,
+      user: {
+        ...session.user,
+        email_verified: true,
+        can_send_invite_emails: true
+      }
+    };
+
+    render(
+      <AuthProvider initialSession={emailEnabledSession}>
+        <ActiveProjectProvider>
+          <MemoryRouter initialEntries={["/projects/1"]}>
+            <Routes>
+              <Route element={<ProjectDetailPage />} path="/projects/:projectId" />
+            </Routes>
+          </MemoryRouter>
+        </ActiveProjectProvider>
+      </AuthProvider>
+    );
+
+    const teamTab = await screen.findByRole("tab", { name: /team/i });
+    fireEvent.click(teamTab);
+
+    const resendEmailButton = await screen.findByRole("button", {
       name: /email the invite again to colleague@example.com/i
     });
     fireEvent.click(resendEmailButton);
 
     await waitFor(() => {
-      expect(screen.getByLabelText(/invite link url/i).value).toMatch(/#token=third-token$/);
+      expect(screen.getByLabelText(/invite link url/i).value).toMatch(/#token=emailed-token$/);
     });
-    expect(linkRequests).toHaveLength(2);
-    expect(linkRequests[1].body).toEqual({ send_email: true });
+    expect(linkRequests).toEqual([{ send_email: true }]);
     expect(screen.getByText(/new invite link created and emailed to colleague@example.com/i)).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: /dismiss invite link/i }));
-    expect(screen.queryByLabelText(/invite link url/i)).not.toBeInTheDocument();
   });
 
   test("manages requirement inventory from the project workspace", async () => {

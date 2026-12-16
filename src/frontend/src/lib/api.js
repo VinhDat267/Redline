@@ -83,6 +83,8 @@ const FRIENDLY_ERRORS = {
   "Test case code already exists": "A compliance check with this code already exists in this project. Please choose a different code.",
   "Member already exists": "This user is already a member of the project.",
   "Pending invitation already exists": "An invitation has already been sent to this user.",
+  "Invitation emails are not available for this account.":
+    "Invitation emails are not available right now. Share the invite link directly instead.",
 
   // Permission
   "Project admin access required": "You do not have permission to perform this action. Admin or owner access is required.",
