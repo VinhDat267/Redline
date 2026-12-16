@@ -518,4 +518,75 @@ describe("AuthPage", () => {
 
     expect(await screen.findByTestId("current-path")).toHaveTextContent("/projects/abc?tab=team#top");
   });
+
+  test("switches between Sign in and Create account using the top segmented tabs and keyboard arrows", () => {
+    renderAuthPage();
+
+    const signInTab = screen.getByRole("tab", { name: /^sign in$/i });
+    const createAccountTab = screen.getByRole("tab", { name: /^create account$/i });
+
+    expect(signInTab).toHaveAttribute("aria-selected", "true");
+    expect(createAccountTab).toHaveAttribute("aria-selected", "false");
+    expect(screen.queryByLabelText("Display name")).not.toBeInTheDocument();
+
+    fireEvent.click(createAccountTab);
+    expect(createAccountTab).toHaveAttribute("aria-selected", "true");
+    expect(signInTab).toHaveAttribute("aria-selected", "false");
+    expect(screen.getByLabelText("Display name")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /create your account/i })).toBeInTheDocument();
+
+    fireEvent.keyDown(createAccountTab, { key: "ArrowLeft" });
+    expect(signInTab).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByLabelText("Display name")).not.toBeInTheDocument();
+  });
+
+  test("places Google sign-in above the email/password form when configured", async () => {
+    vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "google-client-id");
+    const mockGoogle = createMockGoogleIdentity();
+    window.google = mockGoogle.api;
+
+    renderAuthPage();
+
+    const googleButton = await screen.findByRole("button", { name: /continue with google/i });
+    const emailInput = screen.getByLabelText("Email address");
+    expect(Boolean(googleButton.compareDocumentPosition(emailInput) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+  });
+
+  test("updates the interactive blackline workspace showcase when switching clauses", () => {
+    renderAuthPage();
+
+    const showcase = screen.getByLabelText(/example: compare workspace/i);
+    expect(showcase).toHaveTextContent(/twelve \(12\)/i);
+    expect(showcase).toHaveTextContent(/six \(6\)/i);
+    expect(showcase).toHaveTextContent(/risk: high/i);
+
+    const paymentClauseBtn = screen.getByRole("button", { name: /4\.2.*payment terms/i });
+    fireEvent.click(paymentClauseBtn);
+    expect(paymentClauseBtn).toHaveAttribute("aria-pressed", "true");
+    expect(showcase).toHaveTextContent(/thirty \(30\)/i);
+    expect(showcase).toHaveTextContent(/sixty \(60\)/i);
+    expect(showcase).toHaveTextContent(/risk: medium/i);
+
+    const dataSecurityBtn = screen.getByRole("button", { name: /5\.4.*data security/i });
+    fireEvent.click(dataSecurityBtn);
+    expect(dataSecurityBtn).toHaveAttribute("aria-pressed", "true");
+    expect(showcase).toHaveTextContent(/14 days/i);
+  });
+
+  test("shows live password length status only in register mode and sets email input ergonomics", () => {
+    renderAuthPage();
+
+    const emailInput = screen.getByLabelText("Email address");
+    expect(emailInput).toHaveAttribute("spellcheck", "false");
+    expect(emailInput).toHaveAttribute("autocapitalize", "none");
+    expect(emailInput).toHaveAttribute("inputmode", "email");
+    expect(screen.queryByText(/at least 8 characters/i)).not.toBeInTheDocument();
+
+    switchToRegisterMode();
+    const hint = screen.getByText(/at least 8 characters/i);
+    expect(hint.closest("[data-satisfied]")).toHaveAttribute("data-satisfied", "false");
+
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "redline123" } });
+    expect(hint.closest("[data-satisfied]")).toHaveAttribute("data-satisfied", "true");
+  });
 });
