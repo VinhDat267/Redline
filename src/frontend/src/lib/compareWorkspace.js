@@ -234,3 +234,96 @@ export function buildChangeHeadline(changeItem) {
 
   return changeItem.summary || `${formatChangeType(changeItem.change_type)} - ${changeItem.section_title || changeItem.surface_key}`;
 }
+
+export function buildStructuredDiffRows(structuredDiff) {
+  if (!structuredDiff || !Array.isArray(structuredDiff.changed_columns)) {
+    return [];
+  }
+
+  return structuredDiff.changed_columns.map((column, index) => {
+    const label = column?.header_text || column?.column_key || "Field";
+    const oldValue = column?.old_value || "empty";
+    const newValue = column?.new_value || "empty";
+    return {
+      key: `${column?.column_key || "field"}-${index}`,
+      label,
+      oldValue,
+      newValue,
+      summaryText: `${label}: ${oldValue} -> ${newValue}`
+    };
+  });
+}
+
+function countNonWhitespaceWords(text) {
+  const trimmed = String(text ?? "").trim();
+  if (!trimmed) {
+    return 0;
+  }
+  return trimmed.split(/\s+/).filter(Boolean).length;
+}
+
+export function summarizeWordDelta(parts = []) {
+  if (!Array.isArray(parts) || parts.length === 0) {
+    return { addedWords: 0, removedWords: 0 };
+  }
+
+  let addedWords = 0;
+  let removedWords = 0;
+
+  for (const part of parts) {
+    if (!part?.value) {
+      continue;
+    }
+    const words = countNonWhitespaceWords(part.value);
+    if (part.added) {
+      addedWords += words;
+    } else if (part.removed) {
+      removedWords += words;
+    }
+  }
+
+  return { addedWords, removedWords };
+}
+
+export function formatRiskLevelMeta(riskLevel) {
+  const normalized = String(riskLevel ?? "").trim().toLowerCase();
+  if (normalized === "high") {
+    return { label: "High risk", tone: "high" };
+  }
+  if (normalized === "medium") {
+    return { label: "Medium risk", tone: "medium" };
+  }
+  if (normalized === "low") {
+    return { label: "Low risk", tone: "low" };
+  }
+  return { label: "AI analysis", tone: "neutral" };
+}
+
+export function formatQueueSurfaceBadge(item) {
+  if (!item) {
+    return null;
+  }
+  if (item.table_key) {
+    return `Table ${item.table_key}`;
+  }
+  const surfaceType = String(item.surface_type ?? "").trim().toLowerCase();
+  if (surfaceType && surfaceType !== "body") {
+    return surfaceType.charAt(0).toUpperCase() + surfaceType.slice(1);
+  }
+  if (!item.section_title && item.surface_key) {
+    return item.surface_key;
+  }
+  return null;
+}
+
+export function formatConfidencePercent(confidence) {
+  if (confidence === null || confidence === undefined || confidence === "") {
+    return null;
+  }
+  const numeric = Number(confidence);
+  if (!Number.isFinite(numeric)) {
+    return null;
+  }
+  const percentage = numeric <= 1 && numeric >= 0 ? Math.round(numeric * 100) : Math.round(numeric);
+  return Math.max(0, Math.min(100, percentage));
+}

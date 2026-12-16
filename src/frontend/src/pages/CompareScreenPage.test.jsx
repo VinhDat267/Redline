@@ -1476,4 +1476,140 @@ describe("CompareScreenPage", () => {
     expect(screen.getByRole("button", { name: /^generate ai$/i })).toBeInTheDocument();
     expect(screen.queryByRole("note")).not.toBeInTheDocument();
   });
+
+  test("renders contract header link, clause stepper, structured field diff table, and traceability discussion strip", async () => {
+    const queueItems = [
+      buildQueueItem({ id: 900, summary: "First clause change" }),
+      buildQueueItem({ id: 901, summary: "Second clause change", section_title: "Security", sort_key: "0002" })
+    ];
+
+    const detail900 = buildChangeItemDetailPayload({
+      assignee_display_name: "Đạt Vinh",
+      linked_requirements: [
+        { requirement_id: 12, requirement_code: "OBL-LIA-007", title: "12-month minimum cap", link_type: "violates", mapped_test_cases: [] }
+      ],
+      impacted_tests: [
+        { test_case_id: 41, test_case_code: "CHK-LEGAL-04", title: "Verify gross negligence carve-out", priority: "high", status: "open" }
+      ],
+      comments: [
+        { id: 1, author_user_id: 1, author_display_name: "Đạt Vinh", content: "Escalate before signing.", created_at: "2026-12-16T09:20:00Z" }
+      ]
+    });
+
+    fetch.mockImplementation((input) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/compare-runs/55")) {
+        return Promise.resolve(
+          jsonResponse(
+            buildCompareRunPayload({
+              summary: { total_changes: 2, added: 0, removed: 0, modified: 2 },
+              selected_change_item_id: 900
+            })
+          )
+        );
+      }
+      if (url.includes("/api/v1/compare-runs/55/change-items")) {
+        return Promise.resolve(jsonResponse(buildQueuePagePayload(queueItems)));
+      }
+      if (url.endsWith("/api/v1/change-items/900")) {
+        return Promise.resolve(jsonResponse(detail900));
+      }
+      if (url.endsWith("/api/v1/change-items/901")) {
+        return Promise.resolve(jsonResponse(buildChangeItemDetailPayload(queueItems[1])));
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url}`));
+    });
+
+    function SearchProbe() {
+      const location = useLocation();
+      return <span data-testid="search-probe">{location.search}</span>;
+    }
+
+    render(
+      <AuthProvider initialSession={session}>
+        <MemoryRouter initialEntries={["/compare-runs/55"]}>
+          <SearchProbe />
+          <Routes>
+            <Route element={<CompareScreenPage />} path="/compare-runs/:compareRunId" />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>
+    );
+
+    const backLink = await screen.findByRole("link", { name: /back to contract/i });
+    expect(backLink.getAttribute("href")).toBe(`/contracts/${encodeId(10)}`);
+    expect(screen.getByText("Software Requirements Specification")).toBeInTheDocument();
+
+    // Structured field diff table renders visual columns while keeping accessible summary text
+    const fieldTable = await screen.findByRole("table", { name: /row-level diff/i });
+    expect(within(fieldTable).getByText("Baseline")).toBeInTheDocument();
+    expect(within(fieldTable).getByText("Updated")).toBeInTheDocument();
+    expect(screen.getByText(/title: login/i)).toBeInTheDocument();
+
+    // Traceability & discussion strip surfaces linked obligations, impacted tests, and latest comment
+    expect(screen.getByText("OBL-LIA-007")).toBeInTheDocument();
+    expect(screen.getByText("CHK-LEGAL-04")).toBeInTheDocument();
+    expect(screen.getByText(/escalate before signing\./i)).toBeInTheDocument();
+
+    // Inline clause stepper advances to item 901
+    fireEvent.click(screen.getByRole("button", { name: /next clause change/i }));
+    await waitFor(() => {
+      const params = new URLSearchParams(screen.getByTestId("search-probe").textContent || "");
+      expect(params.get("change")).toBe(encodeId(901));
+    });
+  });
+
+  test("renders AI Review risk pill, confidence percent, suggested checks, and copies suggested redline", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true
+    });
+
+    fetch.mockImplementation((input) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/compare-runs/55")) {
+        return Promise.resolve(jsonResponse(buildCompareRunPayload()));
+      }
+      if (url.includes("/api/v1/compare-runs/55/change-items")) {
+        return Promise.resolve(jsonResponse(buildQueuePagePayload()));
+      }
+      if (url.endsWith("/api/v1/change-items/900")) {
+        return Promise.resolve(
+          jsonResponse(
+            buildChangeItemDetailPayload({
+              ai_review_draft: {
+                id: 77,
+                recommended_review_status: "in_review",
+                explanation: "Cap halved from 12 to 6 months.",
+                risk_level: "high",
+                draft_comment: "Restore 12-month cap.",
+                suggested_checks: "Verify against cyber liability policy.",
+                confidence: 0.93,
+                generation_status: "generated",
+                provider_used: "gemini",
+                fallback_used: false,
+                error_message: null
+              }
+            })
+          )
+        );
+      }
+      return Promise.reject(new Error(`Unhandled request: ${url}`));
+    });
+
+    renderCompareScreen();
+
+    expect(await screen.findByText("High risk")).toBeInTheDocument();
+    expect(screen.getByText("93%")).toBeInTheDocument();
+    expect(screen.getByText("Verify against cyber liability policy.")).toBeInTheDocument();
+
+    const copyBtn = screen.getByRole("button", { name: /copy redline/i });
+    fireEvent.click(copyBtn);
+
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith("Restore 12-month cap.");
+    });
+    expect(await screen.findByText(/copied/i)).toBeInTheDocument();
+  });
 });
