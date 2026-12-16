@@ -769,6 +769,8 @@ def test_smtp_and_resend_failure_warnings_log_email_hash_not_plaintext_address(
     caplog,
 ):
     import logging
+    import smtplib
+    import httpx
     from app.services import auth as auth_service
     from app.services import email as email_service
     from app.services.email_utils import email_log_hash
@@ -777,11 +779,13 @@ def test_smtp_and_resend_failure_warnings_log_email_hash_not_plaintext_address(
     expected_hash = email_log_hash(recipient)
     assert auth_service._email_log_hash("  PRIVATE-RECIPIENT@CORP.EXAMPLE ") == expected_hash
 
-    # 1. SMTP failure logs email_hash, never plaintext recipient address.
-    def exploding_smtp(*args, **kwargs):
-        raise OSError("SMTP connection refused")
+    # 1. SMTP SMTPRecipientsRefused includes recipient in exception message; log & error must scrub message text.
+    def refused_smtp(*args, **kwargs):
+        raise smtplib.SMTPRecipientsRefused(
+            {recipient: (550, f"5.1.1 {recipient}: User unknown".encode())}
+        )
 
-    monkeypatch.setattr(email_service.smtplib, "SMTP", exploding_smtp)
+    monkeypatch.setattr(email_service.smtplib, "SMTP", refused_smtp)
     monkeypatch.setattr(settings, "email_provider", "smtp")
     monkeypatch.setattr(settings, "smtp_host", "smtp.example.com")
     monkeypatch.setattr(settings, "smtp_port", 587)
@@ -795,14 +799,36 @@ def test_smtp_and_resend_failure_warnings_log_email_hash_not_plaintext_address(
             text_body="Body",
         )
     assert smtp_res.delivered is False
+    assert smtp_res.error == "SMTPRecipientsRefused (smtp_code=550)"
     assert recipient not in caplog.text
+    assert "User unknown" not in caplog.text
     assert f"email_hash={expected_hash}" in caplog.text
+    assert "SMTPRecipientsRefused (smtp_code=550)" in caplog.text
 
-    # 2. Resend failure logs email_hash, never plaintext recipient address.
-    def exploding_post(*args, **kwargs):
-        raise RuntimeError("Resend timeout")
+    # 2. SMTP generic OSError logs and returns class name only (no message text).
+    def exploding_smtp(*args, **kwargs):
+        raise OSError(f"Connection refused for {recipient} on secret-internal-relay")
 
-    monkeypatch.setattr(email_service.httpx, "post", exploding_post)
+    monkeypatch.setattr(email_service.smtplib, "SMTP", exploding_smtp)
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        os_res = email_service.send_email(
+            to_email=recipient,
+            subject="Verify",
+            text_body="Body",
+        )
+    assert os_res.delivered is False
+    assert os_res.error == "OSError"
+    assert recipient not in caplog.text
+    assert "secret-internal-relay" not in caplog.text
+
+    # 3. Resend HTTPStatusError logs and returns class name + http_status only (no message/address).
+    def status_error_post(url, **kwargs):
+        req = httpx.Request("POST", url)
+        resp = httpx.Response(422, request=req, text=f"Invalid recipient {recipient}")
+        raise httpx.HTTPStatusError(f"422 for {recipient}", request=req, response=resp)
+
+    monkeypatch.setattr(email_service.httpx, "post", status_error_post)
     monkeypatch.setattr(settings, "email_provider", "resend")
     monkeypatch.setattr(settings, "resend_api_key", "re_test_key")
 
@@ -814,8 +840,11 @@ def test_smtp_and_resend_failure_warnings_log_email_hash_not_plaintext_address(
             text_body="Body",
         )
     assert resend_res.delivered is False
+    assert resend_res.error == "HTTPStatusError (http_status=422)"
     assert recipient not in caplog.text
+    assert "Invalid recipient" not in caplog.text
     assert f"email_hash={expected_hash}" in caplog.text
+    assert "HTTPStatusError (http_status=422)" in caplog.text
 
 
 def test_can_send_invite_emails_flag_and_disabled_provider_409_preserves_old_invite_token(

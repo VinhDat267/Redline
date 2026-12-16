@@ -115,6 +115,25 @@ def send_email(
     return EmailDeliveryResult(delivered=False, provider=provider, error="Unsupported email provider")
 
 
+def _format_delivery_error(exc: Exception) -> str:
+    exc_name = type(exc).__name__
+    smtp_code = getattr(exc, "smtp_code", None)
+    if isinstance(smtp_code, int):
+        return f"{exc_name} (smtp_code={smtp_code})"
+
+    if isinstance(exc, smtplib.SMTPRecipientsRefused) and isinstance(exc.recipients, dict):
+        for entry in exc.recipients.values():
+            if isinstance(entry, tuple) and entry and isinstance(entry[0], int):
+                return f"{exc_name} (smtp_code={entry[0]})"
+
+    response = getattr(exc, "response", None)
+    http_status = getattr(response, "status_code", None)
+    if isinstance(http_status, int):
+        return f"{exc_name} (http_status={http_status})"
+
+    return exc_name
+
+
 def _send_via_smtp(
     *,
     to_email: str,
@@ -150,8 +169,9 @@ def _send_via_smtp(
             message_id=f"smtp-{secrets.token_hex(8)}",
         )
     except Exception as exc:
-        logger.warning("SMTP email delivery failed email_hash=%s: %s", email_log_hash(to_email), exc)
-        return EmailDeliveryResult(delivered=False, provider="smtp", error=str(exc)[:255])
+        safe_error = _format_delivery_error(exc)
+        logger.warning("SMTP email delivery failed email_hash=%s error=%s", email_log_hash(to_email), safe_error)
+        return EmailDeliveryResult(delivered=False, provider="smtp", error=safe_error)
 
 
 def _send_via_resend(
@@ -196,8 +216,9 @@ def _send_via_resend(
             message_id=str(message_id) if message_id else None,
         )
     except Exception as exc:
-        logger.warning("Resend email delivery failed email_hash=%s: %s", email_log_hash(to_email), exc)
-        return EmailDeliveryResult(delivered=False, provider="resend", error=str(exc)[:255])
+        safe_error = _format_delivery_error(exc)
+        logger.warning("Resend email delivery failed email_hash=%s error=%s", email_log_hash(to_email), safe_error)
+        return EmailDeliveryResult(delivered=False, provider="resend", error=safe_error)
 
 
 def send_verification_email(

@@ -494,7 +494,7 @@ export function AccountPage() {
                     type="button"
                     onClick={handleResendVerification}
                     disabled={isSendingVerification}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-semibold border border-[#E6E6E6] bg-[#FFF8E6] text-[#8A5A00] hover:bg-[#FEF0C7] transition-colors cursor-pointer disabled:opacity-60"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-semibold border border-[#E6E6E6] bg-[#F8F8F8] text-[#0A0A0A] hover:bg-[#EEEEEE] transition-colors cursor-pointer disabled:opacity-60"
                     style={{ borderRadius: "6px" }}
                   >
                     <Mail size={12} />

@@ -560,7 +560,13 @@ describe("AccountPage", () => {
     };
 
     renderAccountPage(unverifiedSession);
-    fireEvent.click(screen.getByRole("button", { name: /verify email/i }));
+    const verifyBtn = screen.getByRole("button", { name: /verify email/i });
+    expect(verifyBtn.className).toContain("bg-[#F8F8F8]");
+    expect(verifyBtn.className).toContain("border-[#E6E6E6]");
+    expect(verifyBtn.className).toContain("text-[#0A0A0A]");
+    expect(verifyBtn.className).not.toContain("#FFF8E6");
+    expect(verifyBtn.className).not.toContain("#8A5A00");
+    fireEvent.click(verifyBtn);
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/could not be delivered/i);

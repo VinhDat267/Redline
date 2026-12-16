@@ -1034,4 +1034,64 @@ describe("AuthProvider session security", () => {
       }
     }
   });
+
+  test("logout clears pending timed-out AI task job IDs so the next user starts fresh", async () => {
+    const { generateCompareRunAiSummaryDraft } = await import("../lib/api");
+    const storedSession = {
+      csrf_token: "user-a-csrf",
+      user: { id: 1, email: "a@example.com", display_name: "User A", is_active: true },
+      pending_project_invitations: []
+    };
+
+    let postCount = 0;
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+      if (url.endsWith("/api/v1/compare-runs/77/ai-summary-drafts/generate") && method === "POST") {
+        postCount += 1;
+        return Promise.resolve(
+          jsonResponse({ data: { job_id: postCount === 1 ? 501 : 502, status: "queued", active: true } }, 202)
+        );
+      }
+      if (url.endsWith("/api/v1/ai-jobs/501") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: { job_id: 501, status: "running", active: true } }));
+      }
+      if (url.endsWith("/api/v1/ai-jobs/502") && method === "GET") {
+        return Promise.resolve(
+          jsonResponse({
+            data: { job_id: 502, status: "completed", active: false, result: { summary_text: "Fresh user B summary" } }
+          })
+        );
+      }
+      if (url.endsWith("/api/v1/auth/logout") && method === "POST") {
+        return Promise.resolve(jsonResponse(null, 204));
+      }
+      return Promise.resolve(jsonResponse({ data: [] }));
+    });
+
+    // User A triggers an AI task that times out -> job 501 is cached in pendingTimedOutAiJobs.
+    await expect(
+      generateCompareRunAiSummaryDraft("user-a-csrf", 77, { pollIntervalMs: 1, timeoutMs: 0 })
+    ).rejects.toMatchObject({ status: 504 });
+
+    render(
+      <AuthProvider initialSession={storedSession}>
+        <AuthProbe />
+      </AuthProvider>
+    );
+    fireEvent.click(screen.getByRole("button", { name: /log out/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("auth-state")).toHaveTextContent("ready:signed-out");
+    });
+
+    // After logout, User B calling the same action starts a fresh POST (502) instead of querying job 501.
+    const nextResult = await generateCompareRunAiSummaryDraft("user-b-csrf", 77, {
+      pollIntervalMs: 1,
+      timeoutMs: 5000
+    });
+    expect(nextResult.summary_text).toBe("Fresh user B summary");
+    expect(postCount).toBe(2);
+    const job501Calls = fetch.mock.calls.filter(([url]) => String(url).endsWith("/api/v1/ai-jobs/501"));
+    expect(job501Calls).toHaveLength(1);
+  });
 });

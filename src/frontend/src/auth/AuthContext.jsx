@@ -5,6 +5,7 @@ import {
   acceptProjectInvitation,
   ApiError,
   changeCurrentUserPassword,
+  clearPendingAiTaskJobs,
   declineMyProjectInvitation,
   deleteAvatar as deleteAvatarApi,
   fetchCurrentUser,
@@ -246,6 +247,7 @@ export function AuthProvider({ children, initialSession = null }) {
             sessionPendingInvitationsRef.current = EMPTY_INVITATIONS;
             invitationsEpochRef.current += 1;
             clearCachedContractChatPartials();
+            clearPendingAiTaskJobs();
             writeStoredSession(null);
             startTransition(() => {
               setLiveInvitations(null);
@@ -303,6 +305,7 @@ export function AuthProvider({ children, initialSession = null }) {
       sessionPendingInvitationsRef.current = EMPTY_INVITATIONS;
       invitationsEpochRef.current += 1;
       clearCachedContractChatPartials();
+      clearPendingAiTaskJobs();
       writeStoredSession(null);
       startTransition(() => {
         setLiveInvitations(null);
@@ -330,6 +333,7 @@ export function AuthProvider({ children, initialSession = null }) {
     invitationsEpochRef.current += 1;
     clearStoredActiveProject();
     clearCachedContractChatPartials();
+    clearPendingAiTaskJobs();
     writeStoredSession(normalizedSession);
     startTransition(() => {
       setLiveInvitations(null);
@@ -533,6 +537,7 @@ export function AuthProvider({ children, initialSession = null }) {
     invitationsEpochRef.current += 1;
     clearStoredActiveProject();
     clearCachedContractChatPartials();
+    clearPendingAiTaskJobs();
     writeStoredSession(null);
     broadcastLogout();
     startTransition(() => {
