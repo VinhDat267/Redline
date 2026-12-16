@@ -2,7 +2,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from fastapi import HTTPException, UploadFile, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
@@ -45,10 +45,35 @@ def _sanitize_uploaded_filename(raw_filename: str | None, *, max_length: int = 2
     return cleaned[:max_length]
 
 
-def list_documents(session: Session, project_id: int) -> list[Document]:
-    return list(
-        session.scalars(select(Document).where(Document.project_id == project_id).order_by(Document.id))
-    )
+def list_documents(
+    session: Session,
+    project_id: int,
+    *,
+    document_type: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+) -> list[Document]:
+    stmt = select(Document).where(Document.project_id == project_id)
+    if document_type:
+        stmt = stmt.where(Document.document_type == document_type)
+    stmt = stmt.order_by(Document.id)
+    if offset:
+        stmt = stmt.offset(offset)
+    if limit is not None:
+        stmt = stmt.limit(limit)
+    return list(session.scalars(stmt))
+
+
+def count_documents(
+    session: Session,
+    project_id: int,
+    *,
+    document_type: str | None = None,
+) -> int:
+    stmt = select(func.count(Document.id)).where(Document.project_id == project_id)
+    if document_type:
+        stmt = stmt.where(Document.document_type == document_type)
+    return int(session.scalar(stmt) or 0)
 
 
 def get_document_or_404(session: Session, document_id: int) -> Document:
@@ -107,18 +132,38 @@ def delete_document(session: Session, document: Document) -> None:
         delete_stored_upload(stored_path)
 
 
-def list_document_versions(session: Session, document_id: int) -> list[DocumentVersion]:
-    return list(
-        session.scalars(
-            select(DocumentVersion)
-            .where(DocumentVersion.document_id == document_id)
-            .options(
-                joinedload(DocumentVersion.uploaded_by),
-                joinedload(DocumentVersion.active_parse_run),
-            )
-            .order_by(DocumentVersion.id)
-        )
-    )
+def list_document_versions(
+    session: Session,
+    document_id: int,
+    *,
+    parse_status: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+) -> list[DocumentVersion]:
+    stmt = select(DocumentVersion).where(DocumentVersion.document_id == document_id)
+    if parse_status:
+        stmt = stmt.where(DocumentVersion.parse_status == parse_status)
+    stmt = stmt.options(
+        joinedload(DocumentVersion.uploaded_by),
+        joinedload(DocumentVersion.active_parse_run),
+    ).order_by(DocumentVersion.id)
+    if offset:
+        stmt = stmt.offset(offset)
+    if limit is not None:
+        stmt = stmt.limit(limit)
+    return list(session.scalars(stmt))
+
+
+def count_document_versions(
+    session: Session,
+    document_id: int,
+    *,
+    parse_status: str | None = None,
+) -> int:
+    stmt = select(func.count(DocumentVersion.id)).where(DocumentVersion.document_id == document_id)
+    if parse_status:
+        stmt = stmt.where(DocumentVersion.parse_status == parse_status)
+    return int(session.scalar(stmt) or 0)
 
 
 def get_document_version_or_404(session: Session, version_id: int) -> DocumentVersion:

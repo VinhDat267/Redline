@@ -1,15 +1,19 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import ForeignKey, Index, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
 from app.models.mixins import utcnow
+from app.models.types import UTCDateTime
 
 
 class DocumentVersion(Base):
     __tablename__ = "document_versions"
-    __table_args__ = (UniqueConstraint("document_id", "version_label", name="uq_document_version_label"),)
+    __table_args__ = (
+        UniqueConstraint("document_id", "version_label", name="uq_document_version_label"),
+        Index("ix_document_versions_document_id_parse_status", "document_id", "parse_status"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -33,7 +37,7 @@ class DocumentVersion(Base):
         index=True,
     )
     parsed_snapshot: Mapped[str | None] = mapped_column(Text, nullable=True)
-    uploaded_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+    uploaded_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, nullable=False)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     document = relationship("Document", back_populates="versions")

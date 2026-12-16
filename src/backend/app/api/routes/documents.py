@@ -1,12 +1,13 @@
 import logging
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user, get_db_session
 from app.models import User
 from app.schemas.document import DocumentCreate, DocumentRead, DocumentUpdate
 from app.schemas.document_version import DocumentVersionRead, DocumentVersionUpdate
+from app.schemas.pagination import MAX_PAGE_LIMIT, build_pagination_meta
 from app.schemas.parser_workspace import ParserSurfaceDetailRead, ParserWorkspaceRead
 from app.services import activity_logs as activity_log_service
 from app.services import documents as document_service
@@ -25,12 +26,21 @@ router = APIRouter(tags=["documents"], dependencies=[Depends(get_current_user)])
 @router.get("/projects/{project_id}/documents")
 def list_documents(
     project_id: int,
+    document_type: str | None = Query(default=None),
+    limit: int | None = Query(default=None, ge=1, le=MAX_PAGE_LIMIT),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
     project_access_service.ensure_project_access_or_404(database, project_id, current_user.id)
-    documents = document_service.list_documents(database, project_id)
-    return {"data": [DocumentRead.model_validate(document).model_dump(mode="json") for document in documents]}
+    total = document_service.count_documents(database, project_id, document_type=document_type)
+    documents = document_service.list_documents(
+        database, project_id, document_type=document_type, limit=limit, offset=offset
+    )
+    return {
+        "data": [DocumentRead.model_validate(document).model_dump(mode="json") for document in documents],
+        "meta": build_pagination_meta(total=total, count=len(documents), limit=limit, offset=offset),
+    }
 
 
 @router.post("/projects/{project_id}/documents", status_code=status.HTTP_201_CREATED)
@@ -137,13 +147,20 @@ def delete_document(
 @router.get("/documents/{document_id}/versions")
 def list_document_versions(
     document_id: int,
+    parse_status: str | None = Query(default=None),
+    limit: int | None = Query(default=None, ge=1, le=MAX_PAGE_LIMIT),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
     project_access_service.ensure_document_access_or_404(database, document_id, current_user.id)
-    versions = document_service.list_document_versions(database, document_id)
+    total = document_service.count_document_versions(database, document_id, parse_status=parse_status)
+    versions = document_service.list_document_versions(
+        database, document_id, parse_status=parse_status, limit=limit, offset=offset
+    )
     return {
-        "data": [DocumentVersionRead.model_validate(version).model_dump(mode="json") for version in versions]
+        "data": [DocumentVersionRead.model_validate(version).model_dump(mode="json") for version in versions],
+        "meta": build_pagination_meta(total=total, count=len(versions), limit=limit, offset=offset),
     }
 
 

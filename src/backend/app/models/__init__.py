@@ -3,6 +3,7 @@ from app.models.ai_batch_job import AIBatchJob
 from app.models.ai_batch_job_item import AIBatchJobItem
 from app.models.ai_requirement_candidate import AIRequirementCandidate
 from app.models.ai_review_draft import AIReviewDraft
+from app.models.ai_task_job import AITaskJob
 from app.models.auth_rate_limit_bucket import AuthRateLimitBucket
 from app.models.base import Base
 from app.models.change_item import ChangeItem
@@ -36,6 +37,7 @@ __all__ = [
     "AIBatchJobItem",
     "AIRequirementCandidate",
     "AIReviewDraft",
+    "AITaskJob",
     "AuthRateLimitBucket",
     "Base",
     "ChangeItem",

@@ -167,11 +167,23 @@ function AuthMethodBadge({ icon: Icon, label, active }) {
 /* ─── Main AccountPage ─── */
 
 export function AccountPage() {
-  const { changePassword, setPassword, updateProfile, uploadAvatar, removeAvatar, user, logout } = useAuth();
+  const {
+    changePassword,
+    setPassword,
+    updateProfile,
+    uploadAvatar,
+    removeAvatar,
+    resendVerificationEmail,
+    user,
+    logout
+  } = useAuth();
   const [displayName, setDisplayName] = useState(user?.display_name ?? "");
   const [profileStatus, setProfileStatus] = useState("");
   const [profileError, setProfileError] = useState("");
   const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [isSendingVerification, setIsSendingVerification] = useState(false);
+  const [verificationStatus, setVerificationStatus] = useState("");
+  const [verificationError, setVerificationError] = useState("");
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -194,6 +206,30 @@ export function AccountPage() {
       return;
     }
     setError(error.message || fallbackMessage);
+  }
+
+  async function handleResendVerification() {
+    setVerificationError("");
+    setVerificationStatus("");
+    setIsSendingVerification(true);
+    try {
+      const result = await resendVerificationEmail();
+      if (result?.already_verified) {
+        setVerificationStatus("Your email address is already verified.");
+      } else if (result?.email_sent) {
+        setVerificationStatus("Verification email sent. Please check your inbox.");
+      } else if (result?.provider === "disabled") {
+        setVerificationError("Email delivery is not enabled on this server yet.");
+      } else {
+        setVerificationError(
+          `Verification email could not be delivered${result?.provider ? ` via ${result.provider}` : ""}. Please try again later.`
+        );
+      }
+    } catch (error) {
+      handleAccountError(error, setVerificationError, "Verification email could not be sent.");
+    } finally {
+      setIsSendingVerification(false);
+    }
   }
 
   async function handleProfileSubmit(event) {
@@ -430,7 +466,7 @@ export function AccountPage() {
               <p className="text-[14px] text-[#6B6B6B] m-0 mt-1">
                 {user?.email}
               </p>
-              <div className="flex items-center gap-3 mt-2">
+              <div className="flex flex-wrap items-center gap-3 mt-2">
                 <span
                   className="inline-flex items-center gap-1 px-2.5 py-0.5 text-[12px] font-semibold "
                   style={{
@@ -441,7 +477,41 @@ export function AccountPage() {
                 >
                   Member since {memberSince}
                 </span>
+                {user?.email_verified === true && (
+                  <span
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 text-[12px] font-semibold"
+                    style={{
+                      borderRadius: "6px",
+                      background: "#DCFAE5",
+                      color: "#2E7D32",
+                    }}
+                  >
+                    <CheckCircle2 size={12} /> Email verified
+                  </span>
+                )}
+                {user?.email_verified === false && (
+                  <button
+                    type="button"
+                    onClick={handleResendVerification}
+                    disabled={isSendingVerification}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-semibold border border-[#E6E6E6] bg-[#F8F8F8] text-[#0A0A0A] hover:bg-[#EEEEEE] transition-colors cursor-pointer disabled:opacity-60"
+                    style={{ borderRadius: "6px" }}
+                  >
+                    <Mail size={12} />
+                    {isSendingVerification ? "Sending..." : "Verify email"}
+                  </button>
+                )}
               </div>
+              {verificationError && (
+                <p role="alert" className="text-[12px] text-red-500 m-0 mt-1.5 font-medium">
+                  {verificationError}
+                </p>
+              )}
+              {verificationStatus && (
+                <p role="status" className="text-[12px] text-emerald-600 m-0 mt-1.5 font-medium">
+                  {verificationStatus}
+                </p>
+              )}
               {/* Avatar upload feedback */}
               {avatarError && (
                 <p className="text-[12px] text-red-500 m-0 mt-1.5 font-medium">{avatarError}</p>

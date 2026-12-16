@@ -611,3 +611,537 @@ def test_pdf_parser_recognizes_vietnamese_legal_headings_and_normalizes_nfc(monk
         (long_dieu_line, "paragraph", None),
     ]
 
+
+def test_realistic_contract_text_layer_with_natural_word_repetition_passes_without_ocr(
+    monkeypatch,
+    tmp_path: Path,
+):
+    file_path = tmp_path / "realistic-contract.pdf"
+    # Real legal prose easily has >45% token repetition due to function words and legal terms.
+    contract_page = "\n".join(
+        [
+            "1. Obligations of the Parties",
+            "The Supplier shall provide the Services to the Customer in accordance with the terms of this Agreement.",
+            "The Customer shall pay the Supplier the fees for the Services in accordance with the payment schedule of this Agreement.",
+            "Each Party shall comply with the applicable laws and the obligations of the Party under this Agreement.",
+            "The Supplier and the Customer agree that the terms of this Agreement govern the delivery of the Services.",
+            "No Party shall assign the rights or the obligations of the Party under this Agreement without the written consent of the other Party.",
+        ]
+    )
+    _write_text_pdf(file_path, [contract_page])
+
+    ocr_called = False
+
+    def fail_if_ocr_called(*args, **kwargs):
+        nonlocal ocr_called
+        ocr_called = True
+        raise AssertionError("OCR should not be invoked for a clean born-digital contract page")
+
+    monkeypatch.setattr(document_pdf_parser, "run_ocr_for_page", fail_if_ocr_called)
+
+    draft = document_pdf_parser.build_pdf_document_draft(file_path)
+
+    assert ocr_called is False
+    assert draft.quality_report.policy_result == "pass"
+    assert draft.pdf_summary.extraction_modes_by_page == {1: "text_layer"}
+    assert len(draft.surfaces) == 1
+
+
+def test_short_born_digital_cover_and_signature_pages_pass_without_ocr(
+    monkeypatch,
+    tmp_path: Path,
+):
+    file_path = tmp_path / "cover-and-signature.pdf"
+    _write_text_pdf(
+        file_path,
+        [
+            "MASTER SERVICES AGREEMENT",
+            "1. Scope\nThe Supplier provides cloud hosting services to the Customer under this agreement.",
+            "Signed: Jane Doe",
+        ],
+    )
+
+    monkeypatch.setattr(
+        document_pdf_parser,
+        "run_ocr_for_page",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("OCR must not run on digital short pages")),
+    )
+
+    draft = document_pdf_parser.build_pdf_document_draft(file_path)
+
+    assert draft.quality_report.policy_result == "pass"
+    assert draft.pdf_summary.extraction_modes_by_page == {
+        1: "text_layer",
+        2: "text_layer",
+        3: "text_layer",
+    }
+
+
+def test_garbled_repeated_token_text_layer_routes_to_ocr(monkeypatch, tmp_path: Path):
+    file_path = tmp_path / "garbled-font.pdf"
+    _write_text_pdf(file_path, [" ".join(["cid"] * 30)])
+
+    ocr_called = False
+
+    def fake_ocr(page, page_index, parser_settings):
+        nonlocal ocr_called
+        ocr_called = True
+        return document_pdf_parser.OcrPageResult(
+            text="1. Recovered Heading\nClean OCR text recovered after broken font mapping.",
+            average_confidence=88.0,
+            retained_token_count=12,
+            low_confidence_token_ratio=0.08,
+            languages="eng+vie",
+            dpi=200,
+        )
+
+    monkeypatch.setattr(document_pdf_parser, "run_ocr_for_page", fake_ocr)
+
+    draft = document_pdf_parser.build_pdf_document_draft(file_path)
+
+    assert ocr_called is True
+    assert draft.quality_report.policy_result == "warn"
+    assert draft.pdf_summary.extraction_modes_by_page == {1: "ocr"}
+
+
+def test_moderate_confidence_real_world_ocr_scan_passes_with_warning(
+    monkeypatch,
+    tmp_path: Path,
+):
+    file_path = tmp_path / "real-world-scan.pdf"
+    _write_blank_pdf(file_path)
+
+    def fake_ocr(page, page_index, parser_settings):
+        return document_pdf_parser.OcrPageResult(
+            text="1. Payment Terms\nCustomer shall pay undisputed invoices within thirty calendar days from receipt.",
+            average_confidence=72.0,
+            retained_token_count=15,
+            low_confidence_token_ratio=0.32,
+            languages="eng+vie",
+            dpi=200,
+        )
+
+    monkeypatch.setattr(document_pdf_parser, "run_ocr_for_page", fake_ocr)
+
+    draft = document_pdf_parser.build_pdf_document_draft(file_path)
+
+    assert draft.quality_report.policy_result == "warn"
+    assert len(draft.surfaces) == 1
+    assert "pdf_ocr_used" in _diagnostic_codes(draft)
+
+
+def test_multipage_pdf_with_unreadable_page_fails_and_names_failing_page(
+    monkeypatch,
+    tmp_path: Path,
+):
+    file_path = tmp_path / "contract-with-illegible-stamp-page.pdf"
+    document = fitz.open()
+    for page_text in [
+        "1. Definitions\nAgreement means this commercial services agreement between the parties.",
+        "2. Fees\nCustomer pays monthly subscription charges according to the fee schedule.",
+    ]:
+        page = document.new_page(width=612, height=792)
+        y = 72
+        for line in page_text.splitlines():
+            page.insert_text((72, y), line, fontsize=11)
+            y += 18
+    stamp_page = document.new_page(width=612, height=792)
+    stamp_page.draw_rect(fitz.Rect(72, 72, 260, 260), color=(0, 0, 0), fill=(0, 0, 0))
+    document.save(file_path)
+    document.close()
+
+    def fake_ocr(page, page_index, parser_settings):
+        return document_pdf_parser.OcrPageResult(
+            text="illegible smudge",
+            average_confidence=32.0,
+            retained_token_count=2,
+            low_confidence_token_ratio=1.0,
+            languages="eng+vie",
+            dpi=200,
+        )
+
+    monkeypatch.setattr(document_pdf_parser, "run_ocr_for_page", fake_ocr)
+
+    draft = document_pdf_parser.build_pdf_document_draft(file_path)
+
+    assert draft.quality_report.policy_result == "fail"
+    assert draft.surfaces == []
+    assert draft.pdf_summary.failed_page_count == 1
+    assert draft.pdf_summary.extraction_modes_by_page == {
+        1: "text_layer",
+        2: "text_layer",
+        3: "failed",
+    }
+    assert draft.quality_report.failure_message is not None
+    assert "page 3" in draft.quality_report.failure_message.lower()
+
+
+def test_cross_page_clause_continuation_stitches_paragraphs_and_hyphenation(tmp_path: Path):
+    file_path = tmp_path / "cross-page-clause.pdf"
+    _write_text_pdf(
+        file_path,
+        [
+            "\n".join(
+                [
+                    "1. Payment Terms",
+                    "The Customer shall pay all undisputed invoic-",
+                ]
+            ),
+            "\n".join(
+                [
+                    "es within thirty calendar days of receipt.",
+                    "",
+                    "2. Confidentiality",
+                    "Each party shall protect confidential information.",
+                ]
+            ),
+        ],
+    )
+
+    draft = document_pdf_parser.build_pdf_document_draft(file_path)
+
+    assert draft.quality_report.policy_result == "pass"
+    assert [surface.surface_key for surface in draft.surfaces] == ["pdf-page-1", "pdf-page-2"]
+    page1_texts = [block.normalized_content for block in draft.surfaces[0].blocks]
+    page2_texts = [block.normalized_content for block in draft.surfaces[1].blocks]
+    assert page1_texts == [
+        "1. Payment Terms",
+        "The Customer shall pay all undisputed invoices within thirty calendar days of receipt.",
+    ]
+    assert page2_texts == [
+        "2. Confidentiality",
+        "Each party shall protect confidential information.",
+    ]
+
+
+def test_cross_page_completed_sentence_and_page_number_are_not_stitched(tmp_path: Path):
+    file_path = tmp_path / "distinct-page-paragraphs.pdf"
+    _write_text_pdf(
+        file_path,
+        [
+            "\n".join(
+                [
+                    "1. Term",
+                    "This Agreement commences on the Effective Date and remains in force for one year.",
+                ]
+            ),
+            "\n".join(
+                [
+                    "Page 2",
+                    "",
+                    "Either party may renew this Agreement by written notice.",
+                ]
+            ),
+        ],
+    )
+
+    draft = document_pdf_parser.build_pdf_document_draft(file_path)
+
+    assert draft.quality_report.policy_result == "pass"
+    page1_texts = [block.normalized_content for block in draft.surfaces[0].blocks]
+    page2_texts = [block.normalized_content for block in draft.surfaces[1].blocks]
+    assert page1_texts == [
+        "1. Term",
+        "This Agreement commences on the Effective Date and remains in force for one year.",
+    ]
+    assert "Either party may renew this Agreement by written notice." in page2_texts
+
+
+def test_cross_page_stitching_ignores_header_and_footer_page_numbers(tmp_path: Path):
+    file_path = tmp_path / "cross-page-with-page-numbers.pdf"
+    _write_text_pdf(
+        file_path,
+        [
+            "\n".join(
+                [
+                    "1. Payment Terms",
+                    "The Customer shall pay all undisputed invoices within",
+                    "Page 1 of 2",
+                ]
+            ),
+            "\n".join(
+                [
+                    "Trang 2 / 2",
+                    "30 days of invoice receipt.",
+                    "",
+                    "2. Liability",
+                    "Section 4 of this Agreement governs indirect damages.",
+                ]
+            ),
+        ],
+    )
+
+    draft = document_pdf_parser.build_pdf_document_draft(file_path)
+
+    assert draft.quality_report.policy_result == "pass"
+    page1_blocks = draft.surfaces[0].blocks
+    page2_blocks = draft.surfaces[1].blocks
+    assert [b.normalized_content for b in page1_blocks] == [
+        "1. Payment Terms",
+        "The Customer shall pay all undisputed invoices within 30 days of invoice receipt.",
+    ]
+    assert [b.normalized_content for b in page2_blocks] == [
+        "2. Liability",
+        "Section 4 of this Agreement governs indirect damages.",
+    ]
+    assert page2_blocks[1].block_type == "paragraph"
+    assert page2_blocks[1].section_title == "2. Liability"
+
+
+def test_cross_page_list_item_vietnamese_marker_and_unnumbered_titles():
+    pages = [
+        document_pdf_parser._PageText(
+            page_number=1,
+            text="\n".join(
+                [
+                    "1. Obligations",
+                    "(a) Vendor shall maintain audit records for",
+                    "Effective Date: January 15, 2026",
+                ]
+            ),
+            extraction_mode="text_layer",
+        ),
+        document_pdf_parser._PageText(
+            page_number=2,
+            text="\n".join(
+                [
+                    "2. Additional Terms",
+                    "(b) Bên B phải bảo mật dữ liệu khách hàng trong",
+                    "Page 2 of 3",
+                ]
+            ),
+            extraction_mode="text_layer",
+        ),
+        document_pdf_parser._PageText(
+            page_number=3,
+            text="\n".join(
+                [
+                    "Trang 3 / 3",
+                    "30 ngày kể từ ngày chấm dứt hợp đồng.",
+                    "đ) Bên B không được tiết lộ cho bên thứ ba.",
+                    "Điều 5 của Hợp đồng này có hiệu lực từ ngày ký.",
+                    "CONFIDENTIALITY",
+                ]
+            ),
+            extraction_mode="text_layer",
+        ),
+        document_pdf_parser._PageText(
+            page_number=4,
+            text="\n".join(
+                [
+                    "Each party shall treat pricing terms as strictly confidential.",
+                    "",
+                    "500.000 VND per transaction applies to late settlement.",
+                ]
+            ),
+            extraction_mode="text_layer",
+        ),
+    ]
+
+    surfaces, _ = document_pdf_parser._build_page_surfaces(pages)
+    all_blocks = [block for surface in surfaces for block in surface.blocks]
+    by_text = {block.normalized_content: block for block in all_blocks}
+
+    # Effective Date metadata line on page 1 must NOT stitch with page 2.
+    assert "Effective Date: January 15, 2026" in by_text
+    # List item (b) on page 2 stitches across footer/header page numbers with numeric continuation on page 3.
+    stitched_item = "(b) Bên B phải bảo mật dữ liệu khách hàng trong 30 ngày kể từ ngày chấm dứt hợp đồng."
+    assert stitched_item in by_text
+    assert by_text[stitched_item].block_type == "list_item"
+    # Vietnamese đ) list marker is classified as list_item.
+    assert "đ) Bên B không được tiết lộ cho bên thứ ba." in by_text
+    assert by_text["đ) Bên B không được tiết lộ cho bên thứ ba."].block_type == "list_item"
+    # Cross-reference sentence ending with period is paragraph, not heading.
+    assert by_text["Điều 5 của Hợp đồng này có hiệu lực từ ngày ký."].block_type == "paragraph"
+    # Standalone ALL-CAPS title is kept separate and not stitched onto next paragraph.
+    assert "CONFIDENTIALITY" in by_text
+    assert "Each party shall treat pricing terms as strictly confidential." in by_text
+    # Thousand-grouped currency line is paragraph, not heading.
+    assert by_text["500.000 VND per transaction applies to late settlement."].block_type == "paragraph"
+
+
+def test_bare_numbers_in_body_are_kept_while_edge_and_explicit_page_numbers_are_dropped():
+    # 1. Table numbers in the body of the page stay intact (not dropped, not block breaks),
+    #    while a footer "3" on the last line and a Vietnamese "Trang 2/5" footer are dropped.
+    table_pages = [
+        document_pdf_parser._PageText(
+            page_number=1,
+            text="\n".join(
+                [
+                    "Pricing Schedule",
+                    "Unit price",
+                    "500",
+                    "Quantity",
+                    "12",
+                    "Currency: USD",
+                    "3",
+                ]
+            ),
+            extraction_mode="text_layer",
+        ),
+        document_pdf_parser._PageText(
+            page_number=2,
+            text="\n".join(
+                [
+                    "Payment must be settled in full.",
+                    "Trang 2/5",
+                ]
+            ),
+            extraction_mode="text_layer",
+        ),
+    ]
+    surfaces, canonical = document_pdf_parser._build_page_surfaces(table_pages)
+    assert "500" in canonical
+    assert "12" in canonical
+    assert "Unit price 500 Quantity 12" in canonical
+    assert not any(block.normalized_content == "3" for s in surfaces for block in s.blocks)
+    assert "Trang 2/5" not in canonical
+
+    # 2. Cross-page stitching still merges a sentence across a bare footer page number "12".
+    stitch_pages = [
+        document_pdf_parser._PageText(
+            page_number=12,
+            text="\n".join(
+                [
+                    "1. Delivery",
+                    "Supplier shall deliver the completed work within",
+                    "12",
+                ]
+            ),
+            extraction_mode="text_layer",
+        ),
+        document_pdf_parser._PageText(
+            page_number=13,
+            text="\n".join(
+                [
+                    "13",
+                    "fifteen business days after milestone approval.",
+                ]
+            ),
+            extraction_mode="text_layer",
+        ),
+    ]
+    stitch_surfaces, _ = document_pdf_parser._build_page_surfaces(stitch_pages)
+    assert [b.normalized_content for b in stitch_surfaces[0].blocks] == [
+        "1. Delivery",
+        "Supplier shall deliver the completed work within fifteen business days after milestone approval.",
+    ]
+
+
+def test_all_caps_wrapped_paragraphs_stay_one_block_while_standalone_caps_titles_split():
+    warranty_page = document_pdf_parser._PageText(
+        page_number=1,
+        text="\n".join(
+            [
+                "EXCEPT AS EXPRESSLY PROVIDED HEREIN, NEITHER PARTY MAKES ANY",
+                "WARRANTIES, EXPRESS OR IMPLIED, INCLUDING",
+                "MERCHANTABILITY.",
+            ]
+        ),
+        extraction_mode="text_layer",
+    )
+    surfaces_w, _ = document_pdf_parser._build_page_surfaces([warranty_page])
+    assert [b.normalized_content for b in surfaces_w[0].blocks] == [
+        "EXCEPT AS EXPRESSLY PROVIDED HEREIN, NEITHER PARTY MAKES ANY WARRANTIES, EXPRESS OR IMPLIED, INCLUDING MERCHANTABILITY."
+    ]
+
+    definitions_page = document_pdf_parser._PageText(
+        page_number=1,
+        text="\n".join(
+            [
+                "This agreement takes effect upon signature by both parties.",
+                "DEFINITIONS",
+                "Confidential Information means any non-public business data.",
+            ]
+        ),
+        extraction_mode="text_layer",
+    )
+    surfaces_d, _ = document_pdf_parser._build_page_surfaces([definitions_page])
+    assert [b.normalized_content for b in surfaces_d[0].blocks] == [
+        "This agreement takes effect upon signature by both parties.",
+        "DEFINITIONS",
+        "Confidential Information means any non-public business data.",
+    ]
+
+    vn_page = document_pdf_parser._PageText(
+        page_number=1,
+        text="\n".join(
+            [
+                "ĐIỀU KHOẢN CHUNG",
+                "Các bên cam kết thực hiện đúng toàn bộ nghĩa vụ trong hợp đồng này.",
+            ]
+        ),
+        extraction_mode="text_layer",
+    )
+    surfaces_vn, _ = document_pdf_parser._build_page_surfaces([vn_page])
+    assert [b.normalized_content for b in surfaces_vn[0].blocks] == [
+        "ĐIỀU KHOẢN CHUNG",
+        "Các bên cam kết thực hiện đúng toàn bộ nghĩa vụ trong hợp đồng này.",
+    ]
+
+
+def test_scanned_page_stored_as_image_strips_triggers_ocr_while_small_logo_page_stays_reliable(
+    monkeypatch,
+    tmp_path: Path,
+):
+    from io import BytesIO
+    from PIL import Image
+
+    def _png_bytes() -> bytes:
+        buf = BytesIO()
+        Image.new("RGB", (40, 20), color=(20, 20, 20)).save(buf, format="PNG")
+        return buf.getvalue()
+
+    img_bytes = _png_bytes()
+
+    # 8 image strips of 12% page height each (96% total >= 25%) + Bates footer -> OCR runs.
+    striped_path = tmp_path / "striped-scan.pdf"
+    striped_doc = fitz.open()
+    striped_page = striped_doc.new_page(width=612, height=792)
+    strip_height = 792 * 0.12
+    for idx in range(8):
+        striped_page.insert_image(
+            fitz.Rect(0, idx * strip_height, 612, (idx + 1) * strip_height),
+            stream=img_bytes,
+        )
+    striped_page.insert_text((72, 775), "CONFIDENTIAL - ACME 000123", fontsize=9)
+    striped_doc.save(striped_path)
+    striped_doc.close()
+
+    ocr_pages: list[int] = []
+
+    def fake_ocr(page, page_index, parser_settings):
+        ocr_pages.append(page_index + 1)
+        return document_pdf_parser.OcrPageResult(
+            text="1. Master Agreement\nVendor shall deliver all scanned milestones in accordance with this contract.",
+            average_confidence=91.0,
+            retained_token_count=14,
+            low_confidence_token_ratio=0.05,
+            languages="eng+vie",
+            dpi=200,
+        )
+
+    monkeypatch.setattr(document_pdf_parser, "run_ocr_for_page", fake_ocr)
+    striped_draft = document_pdf_parser.build_pdf_document_draft(striped_path)
+    assert ocr_pages == [1]
+    assert striped_draft.pdf_summary.extraction_modes_by_page == {1: "ocr"}
+
+    # Normal text page with a small logo (~4% of page area) stays reliable without OCR.
+    logo_path = tmp_path / "text-with-logo.pdf"
+    logo_doc = fitz.open()
+    logo_page = logo_doc.new_page(width=612, height=792)
+    logo_page.insert_image(fitz.Rect(20, 20, 140, 180), stream=img_bytes)
+    logo_page.insert_text((72, 220), "1. Services", fontsize=11)
+    logo_page.insert_text((72, 240), "Vendor delivers software consulting services under this contract.", fontsize=11)
+    logo_doc.save(logo_path)
+    logo_doc.close()
+
+    ocr_pages.clear()
+    logo_draft = document_pdf_parser.build_pdf_document_draft(logo_path)
+    assert ocr_pages == []
+    assert logo_draft.quality_report.policy_result == "pass"
+    assert logo_draft.pdf_summary.extraction_modes_by_page == {1: "text_layer"}
+
+
+
+

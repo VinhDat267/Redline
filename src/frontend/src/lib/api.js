@@ -50,6 +50,8 @@ const FRIENDLY_ERRORS = {
   "CSRF token is required": "Your session has expired. Please sign in again.",
   "Invalid CSRF token": "Your session has expired. Please sign in again.",
   "Access token has been revoked": "Your session has expired. Please sign in again.",
+  "Invalid verification token": "This verification link is invalid or has already been replaced.",
+  "Verification token has expired": "This verification link has expired. Request a new one from your account settings.",
   "Internal Server Error": "A server error occurred while processing your request. Please try again later.",
 
   // Not found - resources
@@ -69,6 +71,7 @@ const FRIENDLY_ERRORS = {
   "Invitation has expired": "This invitation has expired. Ask a project admin to send a new invite link.",
   "Mapping not found": "This mapping could not be found. It may have already been removed.",
   "AI batch job not found": "The requested AI job could not be found.",
+  "AI job not found": "The requested AI job could not be found.",
   "Assignee user not found": "The specified assignee could not be found.",
   "Comment author not found": "The comment author could not be found.",
   "Superseded attempt not found": "The referenced message could not be found.",
@@ -80,6 +83,8 @@ const FRIENDLY_ERRORS = {
   "Test case code already exists": "A compliance check with this code already exists in this project. Please choose a different code.",
   "Member already exists": "This user is already a member of the project.",
   "Pending invitation already exists": "An invitation has already been sent to this user.",
+  "Invitation emails are not available for this account.":
+    "Invitation emails are not available right now. Share the invite link directly instead.",
 
   // Permission
   "Project admin access required": "You do not have permission to perform this action. Admin or owner access is required.",
@@ -183,12 +188,25 @@ function buildContractPayload(payload) {
   };
 }
 
-async function apiRequest(path, { method = "GET", token = null, body, headers = {} } = {}) {
+export function buildQueryString(params = {}) {
+  const searchParams = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === "") {
+      continue;
+    }
+    searchParams.set(key, String(value));
+  }
+  const encoded = searchParams.toString();
+  return encoded ? `?${encoded}` : "";
+}
+
+async function apiRequestWithStatus(path, { method = "GET", token = null, body, headers = {}, signal } = {}) {
   const requestHeaders = buildHeaders(token, headers, method);
   const requestInit = {
     method,
     headers: requestHeaders,
-    credentials: "include"
+    credentials: "include",
+    ...(signal ? { signal } : {})
   };
 
   if (body !== undefined) {
@@ -200,6 +218,9 @@ async function apiRequest(path, { method = "GET", token = null, body, headers = 
   try {
     response = await fetch(`${API_BASE_URL}${path}`, requestInit);
   } catch (err) {
+    if (err?.name === "AbortError") {
+      throw err;
+    }
     throw new ApiError("Unable to connect to the server. Please check your network connection and try again.", 0, err);
   }
   const payload = response.status === 204 ? null : await response.json().catch(() => ({}));
@@ -209,7 +230,25 @@ async function apiRequest(path, { method = "GET", token = null, body, headers = 
     throw new ApiError(message, response.status, payload);
   }
 
+  return { status: response.status, payload };
+}
+
+async function apiRequestRaw(path, options = {}) {
+  const { payload } = await apiRequestWithStatus(path, options);
+  return payload;
+}
+
+async function apiRequest(path, options = {}) {
+  const payload = await apiRequestRaw(path, options);
   return payload?.data ?? payload;
+}
+
+async function apiRequestWithMeta(path, options = {}) {
+  const payload = await apiRequestRaw(path, options);
+  return {
+    items: payload?.data ?? payload ?? [],
+    meta: payload?.meta ?? null
+  };
 }
 
 async function apiFormRequest(path, { method = "POST", token = null, formData, headers = {} } = {}) {
@@ -253,6 +292,21 @@ export function registerUser(payload) {
   return apiRequest("/api/v1/auth/register", {
     method: "POST",
     body: payload
+  });
+}
+
+export function verifyEmail(token, verificationToken) {
+  return apiRequest("/api/v1/auth/verify-email", {
+    method: "POST",
+    token,
+    body: { token: verificationToken }
+  });
+}
+
+export function resendVerificationEmail(token) {
+  return apiRequest("/api/v1/auth/resend-verification", {
+    method: "POST",
+    token
   });
 }
 
@@ -301,8 +355,14 @@ export function deleteAvatar(token) {
   return apiRequest("/api/v1/auth/me/avatar", { method: "DELETE", token });
 }
 
-export function listProjects(token) {
-  return apiRequest("/api/v1/projects", { token });
+export function listProjects(token, { limit, offset } = {}) {
+  const query = buildQueryString({ limit, offset });
+  return apiRequest(`/api/v1/projects${query}`, { token });
+}
+
+export function listProjectsPage(token, { limit = 50, offset = 0 } = {}) {
+  const query = buildQueryString({ limit, offset });
+  return apiRequestWithMeta(`/api/v1/projects${query}`, { token });
 }
 
 export function createProject(token, payload) {
@@ -343,12 +403,19 @@ export function getProjectAnalytics(token, projectId) {
   return apiRequest(`/api/v1/projects/${projectId}/analytics`, { token });
 }
 
-export function listProjectActivityLogs(token, projectId) {
-  return apiRequest(`/api/v1/projects/${projectId}/activity-logs`, { token });
+export function listProjectActivityLogs(token, projectId, { limit, offset } = {}) {
+  const query = buildQueryString({ limit, offset });
+  return apiRequest(`/api/v1/projects/${projectId}/activity-logs${query}`, { token });
 }
 
-export function listProjectMembers(token, projectId) {
-  return apiRequest(`/api/v1/projects/${projectId}/members`, { token });
+export function listProjectActivityLogsPage(token, projectId, { limit, offset } = {}) {
+  const query = buildQueryString({ limit, offset });
+  return apiRequestWithMeta(`/api/v1/projects/${projectId}/activity-logs${query}`, { token });
+}
+
+export function listProjectMembers(token, projectId, { limit, offset } = {}) {
+  const query = buildQueryString({ limit, offset });
+  return apiRequest(`/api/v1/projects/${projectId}/members${query}`, { token });
 }
 
 export function createProjectMember(token, projectId, payload) {
@@ -359,14 +426,16 @@ export function createProjectMember(token, projectId, payload) {
   });
 }
 
-export function listProjectInvitations(token, projectId) {
-  return apiRequest(`/api/v1/projects/${projectId}/invitations`, { token });
+export function listProjectInvitations(token, projectId, { limit, offset } = {}) {
+  const query = buildQueryString({ limit, offset });
+  return apiRequest(`/api/v1/projects/${projectId}/invitations${query}`, { token });
 }
 
-export function regenerateProjectInvitationLink(token, projectId, invitationId) {
+export function regenerateProjectInvitationLink(token, projectId, invitationId, { sendEmail = false } = {}) {
   return apiRequest(`/api/v1/projects/${projectId}/invitations/${invitationId}/link`, {
     method: "POST",
-    token
+    token,
+    ...(sendEmail ? { body: { send_email: true } } : {})
   });
 }
 
@@ -389,8 +458,9 @@ export function acceptProjectInvitation(token, invitationId, inviteToken) {
   });
 }
 
-export function listMyPendingInvitations(token) {
-  return apiRequest("/api/v1/auth/my-invitations", { token });
+export function listMyPendingInvitations(token, { limit, offset } = {}) {
+  const query = buildQueryString({ limit, offset });
+  return apiRequest(`/api/v1/auth/my-invitations${query}`, { token });
 }
 
 export function declineMyProjectInvitation(token, invitationId, inviteToken) {
@@ -410,9 +480,18 @@ export function deleteProjectMember(token, projectId, memberId) {
 
 // ── Notifications ──────────────────────────────────────────────────────────
 
-export function listNotifications(token, { unreadOnly = false } = {}) {
-  const query = unreadOnly ? "?unread_only=true" : "";
-  return apiRequest(`/api/v1/notifications${query}`, { token });
+export async function listNotifications(token, { unreadOnly = false, limit, offset } = {}) {
+  const query = buildQueryString({
+    unread_only: unreadOnly ? "true" : undefined,
+    limit,
+    offset
+  });
+  const payload = await apiRequestRaw(`/api/v1/notifications${query}`, { token });
+  const data = payload?.data ?? payload;
+  if (data && typeof data === "object" && !Array.isArray(data) && payload?.meta) {
+    return { ...data, meta: payload.meta };
+  }
+  return data;
 }
 
 export function markNotificationRead(token, notificationId) {
@@ -429,13 +508,24 @@ export function markAllNotificationsRead(token) {
   });
 }
 
-export function listProjectDocuments(token, projectId) {
-  return apiRequest(`/api/v1/projects/${projectId}/documents`, { token });
+export function listProjectDocuments(token, projectId, { documentType, limit, offset } = {}) {
+  const query = buildQueryString({ document_type: documentType, limit, offset });
+  return apiRequest(`/api/v1/projects/${projectId}/documents${query}`, { token });
 }
 
-export async function listProjectContracts(token, projectId) {
-  const payload = await apiRequest(`/api/v1/projects/${projectId}/contracts`, { token });
+export async function listProjectContracts(token, projectId, { contractType, limit, offset } = {}) {
+  const query = buildQueryString({ contract_type: contractType, limit, offset });
+  const payload = await apiRequest(`/api/v1/projects/${projectId}/contracts${query}`, { token });
   return Array.isArray(payload) ? payload.map(normalizeContract) : [];
+}
+
+export async function listProjectContractsPage(token, projectId, { contractType, limit = 50, offset = 0 } = {}) {
+  const query = buildQueryString({ contract_type: contractType, limit, offset });
+  const { items, meta } = await apiRequestWithMeta(`/api/v1/projects/${projectId}/contracts${query}`, { token });
+  return {
+    items: Array.isArray(items) ? items.map(normalizeContract) : [],
+    meta
+  };
 }
 
 export function createDocument(token, projectId, payload) {
@@ -495,12 +585,14 @@ export async function getContract(token, contractId) {
   return normalizeContract(contract);
 }
 
-export function listDocumentVersions(token, documentId) {
-  return apiRequest(`/api/v1/documents/${documentId}/versions`, { token });
+export function listDocumentVersions(token, documentId, { limit, offset } = {}) {
+  const query = buildQueryString({ limit, offset });
+  return apiRequest(`/api/v1/documents/${documentId}/versions${query}`, { token });
 }
 
-export async function listContractDrafts(token, contractId) {
-  const drafts = await apiRequest(`/api/v1/contracts/${contractId}/drafts`, { token });
+export async function listContractDrafts(token, contractId, { limit, offset } = {}) {
+  const query = buildQueryString({ limit, offset });
+  const drafts = await apiRequest(`/api/v1/contracts/${contractId}/drafts${query}`, { token });
   return Array.isArray(drafts) ? drafts.map(normalizeContractDraft) : [];
 }
 
@@ -593,16 +685,22 @@ export function getParserSurface(token, versionId, surfaceId) {
   return apiRequest(`/api/v1/document-versions/${versionId}/parser-surfaces/${surfaceId}`, { token });
 }
 
-export function listRequirementCandidates(token, versionId) {
-  return apiRequest(`/api/v1/document-versions/${versionId}/requirement-candidates`, { token });
+export function listRequirementCandidates(token, versionId, { limit, offset } = {}) {
+  const query = buildQueryString({ limit, offset });
+  return apiRequest(`/api/v1/document-versions/${versionId}/requirement-candidates${query}`, { token });
 }
 
-export function generateRequirementCandidates(token, versionId, payload = { force_regenerate: false }) {
-  return apiRequest(`/api/v1/document-versions/${versionId}/requirement-candidates/generate`, {
-    method: "POST",
+export function generateRequirementCandidates(
+  token,
+  versionId,
+  payload = { force_regenerate: false },
+  options = {}
+) {
+  return runAiTaskRequest(
     token,
-    body: payload
-  });
+    `/api/v1/document-versions/${versionId}/requirement-candidates/generate`,
+    { method: "POST", body: payload, ...options }
+  );
 }
 
 export function acceptRequirementCandidate(token, candidateId) {
@@ -644,6 +742,8 @@ export async function listContractCompareRuns(token, contractId, options = {}) {
   const params = new URLSearchParams();
   if (options.latestPerPair) params.set("latest_per_pair", "true");
   if (options.freshOnly) params.set("fresh_only", "true");
+  if (options.limit !== undefined && options.limit !== null) params.set("limit", String(options.limit));
+  if (options.offset !== undefined && options.offset !== null) params.set("offset", String(options.offset));
   const query = params.toString();
   const compareRuns = await apiRequest(
     `/api/v1/contracts/${contractId}/compare-runs${query ? `?${query}` : ""}`,
@@ -687,8 +787,9 @@ export function listCompareRunChangeItems(token, compareRunId, options = {}) {
   return apiRequest(`/api/v1/compare-runs/${compareRunId}/change-items${query ? `?${query}` : ""}`, { token });
 }
 
-export function listContractClauseChanges(token, compareRunId) {
-  return apiRequest(`/api/v1/contract-compare-runs/${compareRunId}/clause-changes`, { token });
+export function listContractClauseChanges(token, compareRunId, { limit, offset } = {}) {
+  const query = buildQueryString({ limit, offset });
+  return apiRequest(`/api/v1/contract-compare-runs/${compareRunId}/clause-changes${query}`, { token });
 }
 
 export async function exportReviewReport(token, compareRunId) {
@@ -726,6 +827,173 @@ export function getAiBatchJob(token, jobId) {
   return apiRequest(`/api/v1/ai-batch-jobs/${jobId}`, { token });
 }
 
+export function getAiTaskJob(token, jobId, { signal } = {}) {
+  return apiRequest(`/api/v1/ai-jobs/${jobId}`, { token, signal });
+}
+
+export function listProjectAiTaskJobs(token, projectId, { status, taskType, limit, offset } = {}) {
+  const query = buildQueryString({ status, task_type: taskType, limit, offset });
+  return apiRequestWithMeta(`/api/v1/projects/${projectId}/ai-jobs${query}`, { token });
+}
+
+function waitForPollDelay(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason || new DOMException("Aborted", "AbortError"));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    function onAbort() {
+      clearTimeout(timer);
+      reject(signal.reason || new DOMException("Aborted", "AbortError"));
+    }
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+const DEFAULT_AI_TASK_POLL_TIMEOUT_MS = 180000;
+const pendingTimedOutAiJobs = new Map();
+
+export function clearPendingAiTaskJobs() {
+  pendingTimedOutAiJobs.clear();
+}
+
+export async function pollAiTaskJob(
+  token,
+  jobId,
+  { intervalMs = 1000, timeoutMs = DEFAULT_AI_TASK_POLL_TIMEOUT_MS, signal, onUpdate } = {}
+) {
+  const deadline = Date.now() + timeoutMs;
+  while (true) {
+    const job = await getAiTaskJob(token, jobId, { signal });
+    if (typeof onUpdate === "function") {
+      onUpdate(job);
+    }
+    if (job?.status === "completed") {
+      return job.result;
+    }
+    if (job?.status === "failed") {
+      throw new ApiError(
+        job.error_message || "AI background task failed. Please try again.",
+        500,
+        job
+      );
+    }
+    if (Date.now() >= deadline) {
+      throw new ApiError(
+        "AI task is still running in the background. Try again to check its status and load the result.",
+        504,
+        { job_id: jobId, timed_out: true, job }
+      );
+    }
+    await waitForPollDelay(intervalMs, signal);
+  }
+}
+
+async function runAiTaskRequest(
+  token,
+  path,
+  {
+    method = "POST",
+    body,
+    asyncMode = true,
+    pollIntervalMs = 1000,
+    timeoutMs = DEFAULT_AI_TASK_POLL_TIMEOUT_MS,
+    signal,
+    onUpdate
+  } = {}
+) {
+  const jobCacheKey = `${method.toUpperCase()}:${path}`;
+  if (asyncMode && pendingTimedOutAiJobs.has(jobCacheKey)) {
+    const previousJobId = pendingTimedOutAiJobs.get(jobCacheKey);
+    let existingJob = null;
+    try {
+      existingJob = await getAiTaskJob(token, previousJobId, { signal });
+    } catch (lookupErr) {
+      if (lookupErr?.name === "AbortError") {
+        throw lookupErr;
+      }
+      if (lookupErr instanceof ApiError && lookupErr.status === 401) {
+        throw lookupErr;
+      }
+      pendingTimedOutAiJobs.delete(jobCacheKey);
+    }
+
+    if (existingJob) {
+      if (typeof onUpdate === "function") {
+        onUpdate(existingJob);
+      }
+      if (existingJob.status === "completed") {
+        pendingTimedOutAiJobs.delete(jobCacheKey);
+        return existingJob.result;
+      }
+      if (existingJob.status === "queued" || existingJob.status === "running") {
+        try {
+          const result = await pollAiTaskJob(token, previousJobId, {
+            intervalMs: pollIntervalMs,
+            timeoutMs,
+            signal,
+            onUpdate
+          });
+          pendingTimedOutAiJobs.delete(jobCacheKey);
+          return result;
+        } catch (pollErr) {
+          if (!(pollErr instanceof ApiError && pollErr.status === 504) && pollErr?.name !== "AbortError") {
+            pendingTimedOutAiJobs.delete(jobCacheKey);
+          }
+          throw pollErr;
+        }
+      }
+      pendingTimedOutAiJobs.delete(jobCacheKey);
+    }
+  }
+
+  const headers = asyncMode ? { Prefer: "respond-async" } : {};
+  const { status, payload } = await apiRequestWithStatus(path, {
+    method,
+    token,
+    body,
+    headers,
+    signal
+  });
+  const data = payload?.data ?? payload;
+  if (status === 202 && data && typeof data === "object" && data.job_id) {
+    if (data.status === "completed") {
+      pendingTimedOutAiJobs.delete(jobCacheKey);
+      return data.result;
+    }
+    if (data.status === "failed") {
+      pendingTimedOutAiJobs.delete(jobCacheKey);
+      throw new ApiError(
+        data.error_message || "AI background task failed. Please try again.",
+        500,
+        data
+      );
+    }
+    try {
+      const result = await pollAiTaskJob(token, data.job_id, {
+        intervalMs: pollIntervalMs,
+        timeoutMs,
+        signal,
+        onUpdate
+      });
+      pendingTimedOutAiJobs.delete(jobCacheKey);
+      return result;
+    } catch (pollErr) {
+      if (pollErr instanceof ApiError && pollErr.status === 504) {
+        pendingTimedOutAiJobs.set(jobCacheKey, data.job_id);
+      } else if (pollErr?.name !== "AbortError") {
+        pendingTimedOutAiJobs.delete(jobCacheKey);
+      }
+      throw pollErr;
+    }
+  }
+  return data;
+}
+
 export function getChangeItem(token, changeItemId) {
   return apiRequest(`/api/v1/change-items/${changeItemId}`, { token });
 }
@@ -749,20 +1017,22 @@ export function createChangeItemComment(token, changeItemId, payload) {
 export function regenerateChangeItemAiDraft(
   token,
   changeItemId,
-  payload = { force_regenerate: true }
+  payload = { force_regenerate: true },
+  options = {}
 ) {
-  return apiRequest(`/api/v1/change-items/${changeItemId}/ai-review-draft/generate`, {
-    method: "POST",
+  return runAiTaskRequest(
     token,
-    body: payload
-  });
+    `/api/v1/change-items/${changeItemId}/ai-review-draft/generate`,
+    { method: "POST", body: payload, ...options }
+  );
 }
 
-export function generateCompareRunAiSummaryDraft(token, compareRunId) {
-  return apiRequest(`/api/v1/compare-runs/${compareRunId}/ai-summary-drafts/generate`, {
-    method: "POST",
-    token
-  });
+export function generateCompareRunAiSummaryDraft(token, compareRunId, options = {}) {
+  return runAiTaskRequest(
+    token,
+    `/api/v1/compare-runs/${compareRunId}/ai-summary-drafts/generate`,
+    { method: "POST", ...options }
+  );
 }
 
 export async function exportCompareRunDocx(token, compareRunId, summaryText = null) {
@@ -790,8 +1060,9 @@ export async function exportCompareRunDocx(token, compareRunId, summaryText = nu
   URL.revokeObjectURL(url);
 }
 
-export function listProjectRequirements(token, projectId) {
-  return apiRequest(`/api/v1/projects/${projectId}/requirements`, { token });
+export function listProjectRequirements(token, projectId, { limit, offset } = {}) {
+  const query = buildQueryString({ limit, offset });
+  return apiRequest(`/api/v1/projects/${projectId}/requirements${query}`, { token });
 }
 
 export function createProjectRequirement(token, projectId, payload) {
@@ -833,11 +1104,12 @@ export function acceptTraceabilitySuggestion(token, changeItemId, requirementId,
   });
 }
 
-export function suggestTraceabilityLinks(token, changeItemId) {
-  return apiRequest(`/api/v1/change-items/${changeItemId}/suggest-links`, {
-    method: "POST",
-    token
-  });
+export function suggestTraceabilityLinks(token, changeItemId, options = {}) {
+  return runAiTaskRequest(
+    token,
+    `/api/v1/change-items/${changeItemId}/suggest-links`,
+    { method: "POST", ...options }
+  );
 }
 
 export function deleteRequirementLink(token, changeItemId, requirementId) {
@@ -847,8 +1119,9 @@ export function deleteRequirementLink(token, changeItemId, requirementId) {
   });
 }
 
-export function listProjectTestCases(token, projectId) {
-  return apiRequest(`/api/v1/projects/${projectId}/test-cases`, { token });
+export function listProjectTestCases(token, projectId, { limit, offset } = {}) {
+  const query = buildQueryString({ limit, offset });
+  return apiRequest(`/api/v1/projects/${projectId}/test-cases${query}`, { token });
 }
 
 export function createProjectTestCase(token, projectId, payload) {
@@ -874,8 +1147,9 @@ export function deleteTestCase(token, testCaseId) {
   });
 }
 
-export function listRequirementTestCaseMappings(token, requirementId) {
-  return apiRequest(`/api/v1/requirements/${requirementId}/test-case-mappings`, { token });
+export function listRequirementTestCaseMappings(token, requirementId, { limit, offset } = {}) {
+  const query = buildQueryString({ limit, offset });
+  return apiRequest(`/api/v1/requirements/${requirementId}/test-case-mappings${query}`, { token });
 }
 
 export function createRequirementTestCaseMapping(token, requirementId, testCaseId, notes = "") {
@@ -893,8 +1167,9 @@ export function deleteRequirementTestCaseMapping(token, requirementId, testCaseI
   });
 }
 
-export function listContractChatSessions(token, contractId) {
-  return apiRequest(`/api/v1/contracts/${contractId}/chat/sessions`, { token });
+export function listContractChatSessions(token, contractId, { limit, offset } = {}) {
+  const query = buildQueryString({ limit, offset });
+  return apiRequest(`/api/v1/contracts/${contractId}/chat/sessions${query}`, { token });
 }
 
 export function createContractChatSession(token, contractId, payload) {
@@ -905,8 +1180,9 @@ export function createContractChatSession(token, contractId, payload) {
   });
 }
 
-export function listContractChatMessages(token, contractId, sessionId) {
-  return apiRequest(`/api/v1/contracts/${contractId}/chat/sessions/${sessionId}/messages`, { token });
+export function listContractChatMessages(token, contractId, sessionId, { limit, offset } = {}) {
+  const query = buildQueryString({ limit, offset });
+  return apiRequest(`/api/v1/contracts/${contractId}/chat/sessions/${sessionId}/messages${query}`, { token });
 }
 
 export function sendContractChatMessage(token, contractId, sessionId, payload) {

@@ -1,5 +1,5 @@
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
@@ -23,14 +23,34 @@ def normalize_project_role(role: str | None) -> str:
     return (role or "").strip().lower()
 
 
-def list_projects_for_user(session: Session, user_id: int) -> list[Project]:
-    return list(
-        session.scalars(
-            select(Project)
+def list_projects_for_user(
+    session: Session,
+    user_id: int,
+    *,
+    limit: int | None = None,
+    offset: int = 0,
+) -> list[Project]:
+    stmt = (
+        select(Project)
+        .join(ProjectMember, ProjectMember.project_id == Project.id)
+        .where(ProjectMember.user_id == user_id)
+        .order_by(Project.id)
+    )
+    if offset:
+        stmt = stmt.offset(offset)
+    if limit is not None:
+        stmt = stmt.limit(limit)
+    return list(session.scalars(stmt))
+
+
+def count_projects_for_user(session: Session, user_id: int) -> int:
+    return int(
+        session.scalar(
+            select(func.count(Project.id))
             .join(ProjectMember, ProjectMember.project_id == Project.id)
             .where(ProjectMember.user_id == user_id)
-            .order_by(Project.id)
         )
+        or 0
     )
 
 

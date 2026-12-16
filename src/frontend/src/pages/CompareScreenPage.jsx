@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, ArrowRight, Eye, FileText, GitMerge, LogOut, Sparkles, FolderDown, ArrowUpToLine, FileDiff, Flag, List, CircleDashed, Clock, CheckCircle2, Bot, Activity, XCircle, FileCode, Edit, Code, Database, Info, GitCommit, FileWarning, Calendar, Hash, RefreshCw, Download } from "lucide-react";
+import { ArrowLeft, ArrowRight, Eye, FileText, GitMerge, LogOut, Sparkles, FileDiff, Flag, List, CircleDashed, Clock, CheckCircle2, Bot, Activity, XCircle, FileCode, Edit, Code, Database, Info, GitCommit, FileWarning, Calendar, Hash, RefreshCw, Download } from "lucide-react";
 import { decodeId, encodeId } from "../lib/idCodec";
 import { InlineDiff } from "../components/InlineDiff";
 import { useAuth } from "../auth/AuthContext";
@@ -20,23 +20,14 @@ import {
 } from "../lib/api";
 import {
   buildChangeHeadline,
-  buildCompareRunLabel,
   buildCompareRunPath,
   describeAiBatchState,
   formatAiBatchJobStatus,
-  formatAiGenerationStatus,
-  formatChangeType,
-  formatCompareRunCode,
   formatReviewStatus,
-  getAiGenerationTone,
-  getChangeTypeTone,
-  getReviewStatusTone,
-  getSelectedQueueItem,
   resolveSelectedChangeId,
   summarizeAiGeneration,
   summarizeReviewCounts
 } from "../lib/compareWorkspace";
-import { formatDateTime } from "../lib/formatters";
 // AI draft items are now rendered directly via structured layout
 function parseJsonField(value) {
   if (!value) {
@@ -174,7 +165,6 @@ export function CompareScreenPage() {
   const [isExporting, setIsExporting] = useState(false);
   const [error, setError] = useState("");
   const [aiMessage, setAiMessage] = useState("");
-  const requestedChangeId = searchParams.get("change");
   const queueSearch = searchParams.get("search") ?? "";
   const changeTypeFilter = searchParams.get("changeType") ?? "all";
   const reviewStatusFilter = searchParams.get("reviewStatus") ?? "all";
@@ -209,7 +199,6 @@ export function CompareScreenPage() {
     : Number.isInteger(requestedChangeNumber) && requestedChangeNumber > 0
       ? requestedChangeNumber
       : resolveSelectedChangeId(compareRun, filteredQueue, requestedChangeNumber);
-  const selectedQueueItem = getSelectedQueueItem(filteredQueue, selectedChangeId);
   const reviewCounts = isQueueMetaForCurrentScope
     ? (queueMeta.review_counts ?? summarizeReviewCounts(queue))
     : summarizeReviewCounts([]);
@@ -572,28 +561,6 @@ export function CompareScreenPage() {
   const projectRole = useProjectRole(compareRun?.document?.project_id);
   const canEditContent = !projectRole || canEditProjectContent(projectRole);
   const canReview = !projectRole || canReviewProject(projectRole);
-  const stats = [
-    {
-      label: "Source Version",
-      value: ((v) => !v || v.length <= 25 ? (v ?? 'Loading...') : v.slice(0, 25) + '…')(compareRun?.source_version?.version_label),
-      icon: FolderDown
-    },
-    {
-      label: "Target Version",
-      value: ((v) => !v || v.length <= 25 ? (v ?? 'Loading...') : v.slice(0, 25) + '…')(compareRun?.target_version?.version_label),
-      icon: ArrowUpToLine
-    },
-    {
-      label: "Changes",
-      value: compareRun ? String(compareRun.summary?.total_changes ?? "–") : "Loading...",
-      icon: FileDiff
-    },
-    {
-      label: "Open Items",
-      value: String(reviewCounts.open),
-      icon: Flag
-    }
-  ];
   const compareWarnings = Array.isArray(compareRun?.warnings) ? compareRun.warnings : [];
   const compareStatusSummary = compareRun
     ? `${formatParseStatus(compareRun.compare_status)} with ${formatWarningCount(compareRun.warning_count ?? 0)}`
@@ -601,14 +568,6 @@ export function CompareScreenPage() {
   const changeContext = parseJsonField(selectedChange?.change_context_json);
   const structuredDiff = parseJsonField(selectedChange?.structured_diff_json);
   const structuredDiffItems = buildStructuredDiffItems(structuredDiff);
-  const linkedRequirementItems =
-    selectedChange?.linked_requirements?.map(
-      (item) => `${item.requirement_code} - ${item.title} (${item.link_type})`
-    ) ?? [];
-  const impactedTestItems =
-    selectedChange?.impacted_tests?.map(
-      (item) => `${item.test_case_code} - ${item.title}${item.priority ? ` (${item.priority})` : ""}`
-    ) ?? [];
   const reviewPath = buildCompareRunPath(compareRunId, "/review", selectedChangeId);
   const impactPath = buildCompareRunPath(compareRunId, "/impact", selectedChangeId);
   const summaryPath = buildCompareRunPath(compareRunId, "/summary", selectedChangeId);

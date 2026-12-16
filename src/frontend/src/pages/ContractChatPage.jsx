@@ -210,7 +210,6 @@ export function ContractChatPage() {
   const [isStopping, setIsStopping] = useState(false);
   const [selectedCitationKey, setSelectedCitationKey] = useState("");
   const [error, setError] = useState("");
-  const [showSessions, setShowSessions] = useState(false);
 
   useEffect(() => {
     streamAbortRef.current?.abort();
@@ -233,7 +232,6 @@ export function ContractChatPage() {
     setError("");
     setIsSending(false);
     setIsStopping(false);
-    setShowSessions(false);
 
     return () => {
       streamAbortRef.current?.abort();
@@ -514,7 +512,7 @@ export function ContractChatPage() {
 
   async function handleSelectSession(sid) {
     const requestContractId = contractId;
-    setSelectedSessionId(String(sid)); setShowSessions(false);
+    setSelectedSessionId(String(sid));
     try {
       const s = sessions.find(s => s.id === sid);
       if (s) {
@@ -538,13 +536,12 @@ export function ContractChatPage() {
     }
   }
 
-  function handleNewSession() { resetConversationSelection(); setShowSessions(false); }
+  function handleNewSession() { resetConversationSelection(); }
 
   const displayed = streamingAnswer ? [...messages, streamingAnswer] : messages;
   const hasStream = Boolean(streamingAnswer?.streaming);
   const assistantMsgs = displayed.filter(m => m.role === "assistant");
   const retryable = [...assistantMsgs].reverse().find(m => m.stopped || m.failed);
-  const activeSession = sessions.find(s => String(s.id) === selectedSessionId) ?? null;
   const citationEvidence = useMemo(() => displayed.flatMap(m => m.role === "assistant" && Array.isArray(m.citations) ? m.citations.map(c => ({ ...c, key: `${m.id}-${c.compare_run_id ?? ""}-${c.change_item_id ?? ""}-${c.source_label ?? ""}-${c.block_id}-${c.block_key ?? ""}`, answer_id: m.id })) : []), [displayed]);
   const selectedCitation = citationEvidence.find(c => c.key === selectedCitationKey) ?? citationEvidence[0] ?? null;
 

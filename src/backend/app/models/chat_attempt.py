@@ -1,10 +1,11 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, String, Text, UniqueConstraint, text
+from sqlalchemy import ForeignKey, Index, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
 from app.models.mixins import TimestampMixin
+from app.models.types import UTCDateTime
 
 
 ACTIVE_CHAT_ATTEMPT_STATUSES = (
@@ -56,7 +57,7 @@ class ChatAttempt(TimestampMixin, Base):
     client_request_id: Mapped[str] = mapped_column(String(120), nullable=False)
     error_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
     error_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
-    cancel_requested_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    cancel_requested_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
 
     session = relationship("ChatSession", back_populates="attempts")
     draft = relationship("DocumentVersion", back_populates="chat_attempts")

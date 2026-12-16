@@ -1,7 +1,7 @@
 import logging
 import re
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user, get_db_session
@@ -9,10 +9,13 @@ from app.core.config import settings
 from app.core.security import clear_auth_session_cookie, set_auth_session_cookie
 from app.models import User
 from app.schemas.auth import (
+    AuthEmailVerificationRead,
     AuthGoogleRequest,
     AuthLoginRequest,
     AuthRegisterRequest,
+    AuthResendVerificationRead,
     AuthSessionRead,
+    AuthVerifyEmailRequest,
     GoogleAuthSessionRead,
     PendingProjectInvitationAcceptanceRead,
     ProjectInvitationAcceptRequest,
@@ -22,6 +25,7 @@ from app.schemas.auth import (
     UserProfileUpdateRequest,
     UserRead,
 )
+from app.schemas.pagination import MAX_PAGE_LIMIT, build_pagination_meta, slice_sequence_page
 from app.schemas.project_invitation import ProjectInvitationRead
 from app.services import activity_logs as activity_log_service
 from app.services import auth as auth_service
@@ -105,6 +109,7 @@ def register_user(
     payload: AuthRegisterRequest,
     request: Request,
     response: Response,
+    background_tasks: BackgroundTasks,
     database: Session = Depends(get_db_session),
 ):
     auth_rate_limit.enforce_register_rate_limit(
@@ -112,9 +117,18 @@ def register_user(
         auth_rate_limit.get_client_ip(request),
         payload.email,
     )
-    user = auth_service.register_user(database, payload)
+    user = auth_service.register_user(database, payload, dispatch_verification=False)
+    if not user.email_verified:
+        background_tasks.add_task(
+            auth_service.dispatch_verification_email_for_identity,
+            user_id=user.id,
+            email=user.email,
+            display_name=user.display_name,
+        )
     session_payload = auth_service.build_session_payload(database, user)
-    return _build_auth_session_response(response, session_payload)
+    response_body = _build_auth_session_response(response, session_payload)
+    database.rollback()
+    return response_body
 
 
 @router.post("/auth/login", dependencies=[Depends(enforce_auth_entry_csrf_guard)])
@@ -166,6 +180,63 @@ def logout_user(
     clear_auth_session_cookie(response)
     logger.info("Auth event: logout user_id=%s", current_user.id)
     return None
+
+
+@router.post("/auth/verify-email")
+def verify_email(
+    payload: AuthVerifyEmailRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    database: Session = Depends(get_db_session),
+):
+    auth_rate_limit.enforce_email_verify_token_rate_limit(
+        database,
+        auth_rate_limit.get_client_ip(request),
+    )
+    user = auth_service.verify_user_email(database, payload.token, current_user=current_user)
+    return {
+        "data": AuthEmailVerificationRead(
+            user=UserRead.model_validate(user),
+            verified=True,
+        ).model_dump(mode="json")
+    }
+
+
+@router.post("/auth/resend-verification")
+def resend_verification_email(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    database: Session = Depends(get_db_session),
+):
+    if current_user.email_verified:
+        return {
+            "data": AuthResendVerificationRead(
+                email_sent=False,
+                already_verified=True,
+                provider=settings.email_provider,
+            ).model_dump(mode="json")
+        }
+
+    user_id = current_user.id
+    user_email = current_user.email
+    user_display_name = current_user.display_name
+    auth_rate_limit.enforce_email_verification_rate_limit(
+        database,
+        auth_rate_limit.get_client_ip(request),
+        user_id,
+    )
+    delivery = auth_service.dispatch_verification_email_for_identity(
+        user_id=user_id,
+        email=user_email,
+        display_name=user_display_name,
+    )
+    return {
+        "data": AuthResendVerificationRead(
+            email_sent=delivery.delivered,
+            already_verified=False,
+            provider=delivery.provider,
+        ).model_dump(mode="json")
+    }
 
 
 @router.get("/auth/me")
@@ -251,13 +322,22 @@ def accept_project_invitation(
 
 @router.get("/auth/my-invitations")
 def list_my_pending_invitations(
+    limit: int | None = Query(default=None, ge=1, le=MAX_PAGE_LIMIT),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
     if not auth_service.can_use_email_bound_invitations(current_user):
-        return {"data": []}
+        return {
+            "data": [],
+            "meta": build_pagination_meta(total=0, count=0, limit=limit, offset=offset),
+        }
     invitations = project_invitation_service.list_pending_invitations_for_email(database, current_user.email)
-    return {"data": [ProjectInvitationRead.model_validate(inv).model_dump(mode="json") for inv in invitations]}
+    page, meta = slice_sequence_page(invitations, limit=limit, offset=offset)
+    return {
+        "data": [ProjectInvitationRead.model_validate(inv).model_dump(mode="json") for inv in page],
+        "meta": meta,
+    }
 
 
 @router.post("/auth/project-invitations/{invitation_id}/decline", status_code=status.HTTP_200_OK)

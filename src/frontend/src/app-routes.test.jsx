@@ -122,6 +122,100 @@ describe("Redline authenticated routes", () => {
     expect(screen.getByRole("button", { name: /no account\? create one/i })).toBeInTheDocument();
   });
 
+  test("verifies email token on /verify-email when signed in", async () => {
+    fetch.mockImplementation((input, init = {}) => {
+      if (String(input).endsWith("/api/v1/auth/verify-email") && init.method === "POST") {
+        return Promise.resolve(
+          jsonResponse({
+            data: {
+              verified: true,
+              user: { ...session.user, email_verified: true }
+            }
+          })
+        );
+      }
+      return Promise.resolve(jsonResponse({ data: [] }));
+    });
+
+    renderRoutes("/verify-email#token=signed-verify-token", session);
+
+    expect(await screen.findByRole("heading", { name: /email verified/i })).toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringContaining("/api/v1/auth/verify-email"),
+      expect.objectContaining({
+        method: "POST",
+        headers: expect.objectContaining({ "X-CSRF-Token": "token-123" }),
+        body: JSON.stringify({ token: "signed-verify-token" })
+      })
+    );
+  });
+
+  test("redirects a signed-out visitor on /verify-email to sign in and completes verification after sign-in", async () => {
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/auth/login") && init.method === "POST") {
+        return Promise.resolve(
+          jsonResponse({
+            data: {
+              csrf_token: "csrf-verify-resume",
+              user: {
+                id: 14,
+                email: "owner@example.com",
+                display_name: "Owner User",
+                email_verified: false,
+                is_active: true
+              },
+              pending_project_invitations: []
+            }
+          })
+        );
+      }
+      if (url.endsWith("/api/v1/auth/verify-email") && init.method === "POST") {
+        return Promise.resolve(
+          jsonResponse({
+            data: {
+              verified: true,
+              user: {
+                id: 14,
+                email: "owner@example.com",
+                display_name: "Owner User",
+                email_verified: true,
+                is_active: true
+              }
+            }
+          })
+        );
+      }
+      return Promise.resolve(jsonResponse({ data: [] }));
+    });
+
+    renderRoutes("/verify-email#token=resume-verify-token");
+
+    expect(await screen.findByRole("heading", { name: /sign in/i })).toBeInTheDocument();
+    expect(
+      screen.getByText(/sign in to the account you registered to confirm this email address\./i)
+    ).toBeInTheDocument();
+    expect(
+      fetch.mock.calls.some(([url]) => String(url).includes("/api/v1/auth/verify-email"))
+    ).toBe(false);
+
+    fireEvent.change(screen.getByLabelText(/email address/i), { target: { value: "owner@example.com" } });
+    fireEvent.change(screen.getByLabelText(/^password$/i), { target: { value: "password123" } });
+    fireEvent.click(screen.getByRole("button", { name: /^sign in$/i }));
+
+    expect(await screen.findByRole("heading", { name: /email verified/i })).toBeInTheDocument();
+    const verifyCall = fetch.mock.calls.find(([url]) => String(url).endsWith("/api/v1/auth/verify-email"));
+    expect(verifyCall).toBeDefined();
+    expect(String(verifyCall[0])).not.toContain("resume-verify-token");
+    expect(verifyCall[1]).toEqual(
+      expect.objectContaining({
+        method: "POST",
+        headers: expect.objectContaining({ "X-CSRF-Token": "csrf-verify-resume" }),
+        body: JSON.stringify({ token: "resume-verify-token" })
+      })
+    );
+  });
+
   test("loads the live project list for an authenticated session", async () => {
     fetch.mockImplementation((input) => {
       const url = String(input);

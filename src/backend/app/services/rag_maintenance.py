@@ -145,7 +145,7 @@ def reembed_document_blocks(
             block.embedding_provider = next_provider
             block.embedding_vector = vector
             block.embedding_vector_json = None if uses_postgres else vector_json
-            block.embedding_generated_at = datetime.now(UTC).replace(tzinfo=None)
+            block.embedding_generated_at = datetime.now(UTC)
             session.add(block)
 
     if should_cancel is not None and should_cancel():

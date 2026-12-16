@@ -38,7 +38,6 @@ import {
 } from "../lib/api";
 import {
   buildChangeHeadline,
-  buildCompareRunLabel,
   buildCompareRunPath,
   formatCompareRunCode,
   formatReviewStatus,
@@ -70,11 +69,19 @@ export function TraceabilityImpactPage() {
   const [acceptingReqId, setAcceptingReqId] = useState(null);
   const activeChangeIdRef = useRef(null);
   activeChangeIdRef.current = changeItem?.id ?? null;
+  const suggestAbortRef = useRef(null);
 
   useEffect(() => {
+    suggestAbortRef.current?.abort();
+    suggestAbortRef.current = null;
     setAiSuggestions([]);
     setShowSuggestions(false);
+    setIsSuggesting(false);
     setAcceptingReqId(null);
+    return () => {
+      suggestAbortRef.current?.abort();
+      suggestAbortRef.current = null;
+    };
   }, [changeItem?.id]);
 
   useEffect(() => {
@@ -155,11 +162,16 @@ export function TraceabilityImpactPage() {
 
   const handleSuggestLinks = async () => {
     if (!changeItem) return;
+    suggestAbortRef.current?.abort();
+    const controller = new AbortController();
+    suggestAbortRef.current = controller;
     const targetChangeId = changeItem.id;
     setIsSuggesting(true); setError(""); setShowSuggestions(true);
     try {
-      const result = await suggestTraceabilityLinks(token, targetChangeId);
-      if (activeChangeIdRef.current !== targetChangeId) return;
+      const result = await suggestTraceabilityLinks(token, targetChangeId, {
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted || activeChangeIdRef.current !== targetChangeId) return;
       // Filter out already-linked requirements
       const alreadyLinked = new Set((changeItem.linked_requirements ?? []).map(r => r.requirement_id));
       const fresh = (result.suggestions ?? []).filter(s => !alreadyLinked.has(s.requirement_id));
@@ -167,12 +179,15 @@ export function TraceabilityImpactPage() {
       if (fresh.length === 0 && !result.error_message) setError("AI found no new obligation matches above 30% confidence.");
       if (result.error_message) setError(`AI error: ${result.error_message}`);
     } catch (e) {
-      if (activeChangeIdRef.current !== targetChangeId) return;
+      if (e?.name === "AbortError" || controller.signal.aborted || activeChangeIdRef.current !== targetChangeId) return;
       const didLogout = handleMutationError(e, "Unable to suggest links right now. Please try again.");
       if (!didLogout) setShowSuggestions(false);
     }
     finally {
-      if (activeChangeIdRef.current === targetChangeId) setIsSuggesting(false);
+      if (suggestAbortRef.current === controller) {
+        suggestAbortRef.current = null;
+      }
+      if (!controller.signal.aborted && activeChangeIdRef.current === targetChangeId) setIsSuggesting(false);
     }
   };
 

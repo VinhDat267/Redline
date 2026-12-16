@@ -27,6 +27,7 @@ from app.schemas.contract import (
     ContractRead,
     ContractUpdate,
 )
+from app.schemas.pagination import MAX_PAGE_LIMIT, build_pagination_meta, slice_sequence_page
 from app.services import ai_rate_limit
 from app.services import activity_logs as activity_log_service
 from app.services import compare as compare_service
@@ -57,13 +58,20 @@ def _ensure_contract_chat_streaming_enabled() -> None:
 @router.get("/projects/{project_id}/contracts")
 def list_contracts(
     project_id: int,
+    contract_type: str | None = Query(default=None),
+    limit: int | None = Query(default=None, ge=1, le=MAX_PAGE_LIMIT),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
     project_access_service.ensure_project_access_or_404(database, project_id, current_user.id)
-    contracts = document_service.list_documents(database, project_id)
+    total = document_service.count_documents(database, project_id, document_type=contract_type)
+    contracts = document_service.list_documents(
+        database, project_id, document_type=contract_type, limit=limit, offset=offset
+    )
     return {
-        "data": [ContractRead.model_validate(contract_service.serialize_contract(contract)).model_dump(mode="json") for contract in contracts]
+        "data": [ContractRead.model_validate(contract_service.serialize_contract(contract)).model_dump(mode="json") for contract in contracts],
+        "meta": build_pagination_meta(total=total, count=len(contracts), limit=limit, offset=offset),
     }
 
 
@@ -172,12 +180,21 @@ def delete_contract(
 @router.get("/contracts/{contract_id}/drafts")
 def list_contract_drafts(
     contract_id: int,
+    parse_status: str | None = Query(default=None),
+    limit: int | None = Query(default=None, ge=1, le=MAX_PAGE_LIMIT),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
     project_access_service.ensure_document_access_or_404(database, contract_id, current_user.id)
-    drafts = document_service.list_document_versions(database, contract_id)
-    return {"data": [ContractDraftRead.model_validate(contract_service.serialize_contract_draft(draft)).model_dump(mode="json") for draft in drafts]}
+    total = document_service.count_document_versions(database, contract_id, parse_status=parse_status)
+    drafts = document_service.list_document_versions(
+        database, contract_id, parse_status=parse_status, limit=limit, offset=offset
+    )
+    return {
+        "data": [ContractDraftRead.model_validate(contract_service.serialize_contract_draft(draft)).model_dump(mode="json") for draft in drafts],
+        "meta": build_pagination_meta(total=total, count=len(drafts), limit=limit, offset=offset),
+    }
 
 
 @router.post("/contracts/{contract_id}/drafts", status_code=status.HTTP_201_CREATED)
@@ -339,6 +356,8 @@ def list_contract_compare_runs(
     contract_id: int,
     latest_per_pair: bool = Query(False),
     fresh_only: bool = Query(False),
+    limit: int | None = Query(default=None, ge=1, le=MAX_PAGE_LIMIT),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
@@ -349,11 +368,13 @@ def list_contract_compare_runs(
         latest_per_pair=latest_per_pair,
         fresh_only=fresh_only,
     )
+    page, meta = slice_sequence_page(compare_runs, limit=limit, offset=offset)
     return {
         "data": [
             ContractCompareRunRead.model_validate(contract_service.serialize_contract_compare_run(compare_run)).model_dump(mode="json")
-            for compare_run in compare_runs
-        ]
+            for compare_run in page
+        ],
+        "meta": meta,
     }
 
 
@@ -371,12 +392,18 @@ def get_contract_compare_run(
 @router.get("/contract-compare-runs/{compare_run_id}/clause-changes")
 def list_clause_changes(
     compare_run_id: int,
+    limit: int | None = Query(default=None, ge=1, le=MAX_PAGE_LIMIT),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
     project_access_service.ensure_compare_run_access_or_404(database, compare_run_id, current_user.id)
     queue = compare_service.list_compare_run_change_items(database, compare_run_id)
-    return {"data": [ClauseChangeRead.model_validate(contract_service.serialize_clause_change(item)).model_dump(mode="json") for item in queue]}
+    page, meta = slice_sequence_page(queue, limit=limit, offset=offset)
+    return {
+        "data": [ClauseChangeRead.model_validate(contract_service.serialize_clause_change(item)).model_dump(mode="json") for item in page],
+        "meta": meta,
+    }
 
 
 @router.get("/contract-compare-runs/{compare_run_id}/export-review-report")
@@ -428,18 +455,26 @@ def create_chat_session(
 @router.get("/contracts/{contract_id}/chat/sessions")
 def list_chat_sessions(
     contract_id: int,
+    limit: int | None = Query(default=None, ge=1, le=MAX_PAGE_LIMIT),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
     project_access_service.ensure_document_access_or_404(database, contract_id, current_user.id)
-    sessions = contract_chat_service.list_chat_sessions(database, contract_id)
-    return {"data": [ChatSessionRead.model_validate(contract_service.serialize_chat_session(chat_session)).model_dump(mode="json") for chat_session in sessions]}
+    total = contract_chat_service.count_chat_sessions(database, contract_id)
+    sessions = contract_chat_service.list_chat_sessions(database, contract_id, limit=limit, offset=offset)
+    return {
+        "data": [ChatSessionRead.model_validate(contract_service.serialize_chat_session(chat_session)).model_dump(mode="json") for chat_session in sessions],
+        "meta": build_pagination_meta(total=total, count=len(sessions), limit=limit, offset=offset),
+    }
 
 
 @router.get("/contracts/{contract_id}/chat/sessions/{chat_session_id}/messages")
 def list_chat_messages(
     contract_id: int,
     chat_session_id: int,
+    limit: int | None = Query(default=None, ge=1, le=MAX_PAGE_LIMIT),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
@@ -447,12 +482,14 @@ def list_chat_messages(
     chat_session = contract_chat_service.get_chat_session_or_404(database, chat_session_id)
     if chat_session.contract_id != contract.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="This chat session could not be found. It may have been deleted.")
-    messages = contract_chat_service.list_chat_messages(database, chat_session_id)
+    total = contract_chat_service.count_chat_messages(database, chat_session_id)
+    messages = contract_chat_service.list_chat_messages(database, chat_session_id, limit=limit, offset=offset)
     return {
         "data": [
             ContractChatMessageRead.model_validate(contract_service.serialize_chat_message(message)).model_dump(mode="json")
             for message in messages
-        ]
+        ],
+        "meta": build_pagination_meta(total=total, count=len(messages), limit=limit, offset=offset),
     }
 
 

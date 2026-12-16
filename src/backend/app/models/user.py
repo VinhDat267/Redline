@@ -1,6 +1,7 @@
 from sqlalchemy import Boolean, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.config import settings
 from app.models.base import Base
 from app.models.mixins import TimestampMixin
 
@@ -29,6 +30,11 @@ class User(TimestampMixin, Base):
     @property
     def avatar_url(self) -> str | None:
         return f"/uploads/avatars/{self.avatar_path}" if self.avatar_path else None
+
+    @property
+    def can_send_invite_emails(self) -> bool:
+        provider = (settings.email_provider or "disabled").strip().lower()
+        return provider != "disabled" and bool(self.email_verified or self.google_sub)
 
     project_memberships = relationship(
         "ProjectMember",

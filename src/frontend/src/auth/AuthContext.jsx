@@ -5,6 +5,7 @@ import {
   acceptProjectInvitation,
   ApiError,
   changeCurrentUserPassword,
+  clearPendingAiTaskJobs,
   declineMyProjectInvitation,
   deleteAvatar as deleteAvatarApi,
   fetchCurrentUser,
@@ -13,9 +14,11 @@ import {
   loginWithGoogleCredential,
   logoutUser,
   registerUser,
+  resendVerificationEmail as resendVerificationEmailApi,
   setCurrentUserPassword,
   updateCurrentUserProfile,
-  uploadAvatar as uploadAvatarApi
+  uploadAvatar as uploadAvatarApi,
+  verifyEmail as verifyEmailApi
 } from "../lib/api";
 import { ACTIVE_PROJECT_CLEAR_EVENT, ACTIVE_PROJECT_STORAGE_KEY } from "../context/ActiveProjectContext";
 
@@ -244,6 +247,7 @@ export function AuthProvider({ children, initialSession = null }) {
             sessionPendingInvitationsRef.current = EMPTY_INVITATIONS;
             invitationsEpochRef.current += 1;
             clearCachedContractChatPartials();
+            clearPendingAiTaskJobs();
             writeStoredSession(null);
             startTransition(() => {
               setLiveInvitations(null);
@@ -301,6 +305,7 @@ export function AuthProvider({ children, initialSession = null }) {
       sessionPendingInvitationsRef.current = EMPTY_INVITATIONS;
       invitationsEpochRef.current += 1;
       clearCachedContractChatPartials();
+      clearPendingAiTaskJobs();
       writeStoredSession(null);
       startTransition(() => {
         setLiveInvitations(null);
@@ -328,6 +333,7 @@ export function AuthProvider({ children, initialSession = null }) {
     invitationsEpochRef.current += 1;
     clearStoredActiveProject();
     clearCachedContractChatPartials();
+    clearPendingAiTaskJobs();
     writeStoredSession(normalizedSession);
     startTransition(() => {
       setLiveInvitations(null);
@@ -453,6 +459,31 @@ export function AuthProvider({ children, initialSession = null }) {
     setPasswordRemovedNotice(false);
   }, []);
 
+  const resendVerificationEmail = useCallback(async () => {
+    const csrfToken = sessionCsrfRef.current;
+    if (!csrfToken) {
+      throw new Error("Authentication required");
+    }
+    return resendVerificationEmailApi(csrfToken);
+  }, []);
+
+  const pollInvitationsRef = useRef(null);
+
+  const verifyEmail = useCallback(async (verificationToken) => {
+    const csrfToken = sessionCsrfRef.current;
+    if (!csrfToken) {
+      throw new Error("Authentication required");
+    }
+    const result = await verifyEmailApi(csrfToken, verificationToken);
+    if (result?.user && sessionUserIdRef.current === result.user.id) {
+      commitUser(result.user);
+      if (typeof pollInvitationsRef.current === "function") {
+        void pollInvitationsRef.current();
+      }
+    }
+    return result;
+  }, [commitUser]);
+
   const mutatePendingInvitations = useCallback(async (apiRequestFn, invitationId, inviteToken) => {
     const csrfToken = sessionCsrfRef.current;
     if (!csrfToken) {
@@ -506,6 +537,7 @@ export function AuthProvider({ children, initialSession = null }) {
     invitationsEpochRef.current += 1;
     clearStoredActiveProject();
     clearCachedContractChatPartials();
+    clearPendingAiTaskJobs();
     writeStoredSession(null);
     broadcastLogout();
     startTransition(() => {
@@ -547,6 +579,7 @@ export function AuthProvider({ children, initialSession = null }) {
     }
   }, [csrfToken, currentUserId]);
 
+  pollInvitationsRef.current = pollInvitations;
   useVisibilityInterval(pollInvitations, 30_000, { enabled: Boolean(csrfToken) });
 
   // Merge: prefer liveInvitations (poll) over session snapshot
@@ -572,6 +605,8 @@ export function AuthProvider({ children, initialSession = null }) {
       removeAvatar,
       changePassword,
       setPassword,
+      resendVerificationEmail,
+      verifyEmail,
       acceptPendingProjectInvitation,
       declinePendingProjectInvitation,
       logout
@@ -590,10 +625,12 @@ export function AuthProvider({ children, initialSession = null }) {
       pendingProjectInvitations,
       register,
       removeAvatar,
+      resendVerificationEmail,
       session,
       setPassword,
       updateProfile,
-      uploadAvatar
+      uploadAvatar,
+      verifyEmail
     ]
   );
 

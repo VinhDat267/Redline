@@ -198,7 +198,7 @@ describe("ProjectEventsContext", () => {
     expect(SpyEventSource.instances[0].options).toEqual({ withCredentials: true });
 
     const notifCallsBeforeEvent = fetch.mock.calls.filter(([u]) =>
-      String(u).endsWith("/api/v1/notifications")
+      String(u).includes("/api/v1/notifications")
     ).length;
 
     act(() => {
@@ -228,7 +228,7 @@ describe("ProjectEventsContext", () => {
       await Promise.resolve();
     });
     expect(
-      fetch.mock.calls.filter(([u]) => String(u).endsWith("/api/v1/notifications")).length
+      fetch.mock.calls.filter(([u]) => String(u).includes("/api/v1/notifications")).length
     ).toBe(notifCallsBeforeEvent);
 
     await act(async () => {
@@ -236,7 +236,7 @@ describe("ProjectEventsContext", () => {
       await Promise.resolve();
     });
     expect(
-      fetch.mock.calls.filter(([u]) => String(u).endsWith("/api/v1/notifications")).length
+      fetch.mock.calls.filter(([u]) => String(u).includes("/api/v1/notifications")).length
     ).toBe(notifCallsBeforeEvent + 1);
 
     // Unmount subscriber while NotificationBell remains mounted -> EventSource stays open
@@ -256,7 +256,7 @@ describe("ProjectEventsContext", () => {
 
     // Emit event and unmount AppNavbar before 500ms debounce completes -> timer cleared & stream closed
     const notifCallsBeforeUnmount = fetch.mock.calls.filter(([u]) =>
-      String(u).endsWith("/api/v1/notifications")
+      String(u).includes("/api/v1/notifications")
     ).length;
 
     act(() => {
@@ -284,7 +284,7 @@ describe("ProjectEventsContext", () => {
     });
 
     expect(
-      fetch.mock.calls.filter(([u]) => String(u).endsWith("/api/v1/notifications")).length
+      fetch.mock.calls.filter(([u]) => String(u).includes("/api/v1/notifications")).length
     ).toBe(notifCallsBeforeUnmount);
   });
 

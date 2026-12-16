@@ -1,11 +1,17 @@
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user, get_db_session
+from app.core.config import settings
 from app.models import Project, User
 from app.schemas.auth import ProjectInvitationAcceptRequest
+from app.schemas.pagination import MAX_PAGE_LIMIT, build_pagination_meta
 from app.schemas.project import ProjectCreate, ProjectRead, ProjectUpdate
-from app.schemas.project_invitation import ProjectInvitationLinkRead, ProjectInvitationRead
+from app.schemas.project_invitation import (
+    ProjectInvitationLinkRead,
+    ProjectInvitationLinkRotateRequest,
+    ProjectInvitationRead,
+)
 from app.schemas.project_member import (
     ProjectMemberCreate,
     ProjectMemberCreateResultRead,
@@ -15,6 +21,8 @@ from app.schemas.project_member import (
 from app.services import activity_logs as activity_log_service
 from app.services import analytics as analytics_service
 from app.services import auth as auth_service
+from app.services import auth_rate_limit
+from app.services import email as email_service
 from app.services import project_access as project_access_service
 from app.services import project_invitations as project_invitation_service
 from app.services import projects as project_service
@@ -37,10 +45,13 @@ def _current_user_role(database: Session, project_id: int, user_id: int) -> str 
 
 @router.get("/projects")
 def list_projects(
+    limit: int | None = Query(default=None, ge=1, le=MAX_PAGE_LIMIT),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    projects = project_service.list_projects(database, current_user.id)
+    total = project_service.count_projects(database, current_user.id)
+    projects = project_service.list_projects(database, current_user.id, limit=limit, offset=offset)
     project_ids = [p.id for p in projects]
     doc_counts = project_service.count_projects_documents(database, project_ids)
     roles = project_access_service.get_project_roles_for_user(database, current_user.id, project_ids)
@@ -48,7 +59,8 @@ def list_projects(
         "data": [
             _project_read_data(project, doc_counts.get(project.id, 0), roles.get(project.id))
             for project in projects
-        ]
+        ],
+        "meta": build_pagination_meta(total=total, count=len(projects), limit=limit, offset=offset),
     }
 
 
@@ -131,12 +143,18 @@ def delete_project(
 @router.get("/projects/{project_id}/members")
 def list_project_members(
     project_id: int,
+    limit: int | None = Query(default=None, ge=1, le=MAX_PAGE_LIMIT),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
     project_access_service.ensure_project_access_or_404(database, project_id, current_user.id)
-    members = project_service.list_project_members(database, project_id)
-    return {"data": [ProjectMemberRead.model_validate(member).model_dump(mode="json") for member in members]}
+    total = project_service.count_project_members(database, project_id)
+    members = project_service.list_project_members(database, project_id, limit=limit, offset=offset)
+    return {
+        "data": [ProjectMemberRead.model_validate(member).model_dump(mode="json") for member in members],
+        "meta": build_pagination_meta(total=total, count=len(members), limit=limit, offset=offset),
+    }
 
 
 @router.post("/projects/{project_id}/members", status_code=status.HTTP_201_CREATED)
@@ -146,9 +164,13 @@ def create_project_member(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
-    project_access_service.ensure_project_admin_or_403(database, project_id, current_user.id)
-    result = project_service.create_project_member(database, project_id, payload, current_user.id)
-    response_data = ProjectMemberCreateResultRead.model_validate(result).model_dump(mode="json")
+    project = project_access_service.ensure_project_admin_or_403(database, project_id, current_user.id)
+    project_name = project.name
+    actor_user_id = current_user.id
+    actor_display_name = current_user.display_name
+    can_send_invite_email = auth_service.can_use_email_bound_invitations(current_user)
+    result = project_service.create_project_member(database, project_id, payload, actor_user_id)
+    response_model = ProjectMemberCreateResultRead.model_validate({**result, "email_sent": False})
     if result.get("result_type") == "member_added":
         member = result.get("member")
         member_name = activity_log_service.member_label(getattr(member, "user_display_name", None))
@@ -158,33 +180,57 @@ def create_project_member(
         activity_log_service.record(
             database,
             project_id=project_id,
-            user_id=current_user.id,
+            user_id=actor_user_id,
             action="added",
             entity_type="member",
             entity_id=getattr(member, "id", None),
             description=f"Added {member_name} as {member_role}",
         )
+        email_sent = False
     else:
         invitation = result.get("invitation")
+        invitation_id = getattr(invitation, "id", None)
+        invitation_email = getattr(invitation, "email", None)
         invitation_role = project_access_service.normalize_project_role(
             getattr(invitation, "role", None) or payload.role
         )
+        invite_token = result.get("invite_token")
         activity_log_service.record(
             database,
             project_id=project_id,
-            user_id=current_user.id,
+            user_id=actor_user_id,
             action="created",
             entity_type="invitation",
-            entity_id=getattr(invitation, "id", None),
+            entity_id=invitation_id,
             description=f"Invited a new member as {invitation_role}",
         )
+        email_sent = False
+        if invitation_id is not None and invitation_email and invite_token and can_send_invite_email:
+            retry_after = auth_rate_limit.check_invitation_email_rate_limit(
+                database,
+                actor_user_id=actor_user_id,
+                project_id=project_id,
+                recipient_email=invitation_email,
+            )
+            if retry_after is None:
+                database.rollback()
+                delivery = email_service.send_project_invitation_email(
+                    to_email=invitation_email,
+                    project_name=project_name,
+                    inviter_name=actor_display_name,
+                    role=invitation_role,
+                    invitation_id=invitation_id,
+                    invite_token=str(invite_token),
+                )
+                email_sent = delivery.delivered
+    response_data = response_model.model_copy(update={"email_sent": email_sent}).model_dump(mode="json")
     event_type = EVENT_MEMBER_ADDED if result.get("result_type") == "member_added" else EVENT_INVITATION_CREATED
     get_event_broker().publish(ProjectEvent(
         event_type=event_type,
         project_id=project_id,
         data={"email": payload.user_email, "role": payload.role},
-        actor_user_id=current_user.id,
-        actor_display_name=current_user.display_name,
+        actor_user_id=actor_user_id,
+        actor_display_name=actor_display_name,
     ))
     return {"data": response_data}
 
@@ -274,16 +320,22 @@ def delete_project_member(
 @router.get("/projects/{project_id}/invitations")
 def list_project_invitations(
     project_id: int,
+    limit: int | None = Query(default=None, ge=1, le=MAX_PAGE_LIMIT),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
     project_access_service.ensure_project_admin_or_403(database, project_id, current_user.id)
-    invitations = project_invitation_service.list_project_invitations(database, project_id)
+    total = project_invitation_service.count_project_invitations(database, project_id)
+    invitations = project_invitation_service.list_project_invitations(
+        database, project_id, limit=limit, offset=offset
+    )
     return {
         "data": [
             ProjectInvitationRead.model_validate(invitation).model_dump(mode="json")
             for invitation in invitations
-        ]
+        ],
+        "meta": build_pagination_meta(total=total, count=len(invitations), limit=limit, offset=offset),
     }
 
 
@@ -291,31 +343,66 @@ def list_project_invitations(
 def regenerate_project_invitation_link(
     project_id: int,
     invitation_id: int,
+    payload: ProjectInvitationLinkRotateRequest | None = Body(default=None),
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
     """Issue a new shareable invite-link token; previously shared links stop working."""
-    project_access_service.ensure_project_admin_or_403(database, project_id, current_user.id)
+    send_email = bool(payload.send_email) if payload is not None else False
+    project = project_access_service.ensure_project_admin_or_403(database, project_id, current_user.id)
+    project_name = project.name
+    actor_user_id = current_user.id
+    actor_display_name = current_user.display_name
+    provider_enabled = (settings.email_provider or "disabled").strip().lower() != "disabled"
+    can_send_invite_email = provider_enabled and auth_service.can_use_email_bound_invitations(current_user)
     invitation = project_invitation_service.get_project_invitation_or_404(
         database,
         project_id,
         invitation_id,
     )
     invitation_role = project_access_service.normalize_project_role(invitation.role)
+    invitation_email = invitation.email
+    invitation_id_val = invitation.id
+    if send_email and not can_send_invite_email:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Invitation emails are not available for this account.",
+        )
+    if send_email:
+        auth_rate_limit.enforce_invitation_email_rate_limit(
+            database,
+            actor_user_id=actor_user_id,
+            project_id=project_id,
+            recipient_email=invitation_email,
+        )
     raw_token = project_invitation_service.rotate_project_invitation_token(database, invitation)
-    response_data = ProjectInvitationLinkRead(
-        invitation=ProjectInvitationRead.model_validate(invitation),
-        invite_token=raw_token,
-    ).model_dump(mode="json")
+    serialized_invitation = ProjectInvitationRead.model_validate(invitation)
     activity_log_service.record(
         database,
         project_id=project_id,
-        user_id=current_user.id,
+        user_id=actor_user_id,
         action="link_rotated",
         entity_type="invitation",
         entity_id=invitation_id,
         description=f"Rotated invitation link for a {invitation_role} invitation",
     )
+    email_sent = False
+    if send_email and can_send_invite_email:
+        database.rollback()
+        delivery = email_service.send_project_invitation_email(
+            to_email=invitation_email,
+            project_name=project_name,
+            inviter_name=actor_display_name,
+            role=invitation_role,
+            invitation_id=invitation_id_val,
+            invite_token=raw_token,
+        )
+        email_sent = delivery.delivered
+    response_data = ProjectInvitationLinkRead(
+        invitation=serialized_invitation,
+        invite_token=raw_token,
+        email_sent=email_sent,
+    ).model_dump(mode="json")
     return {"data": response_data}
 
 

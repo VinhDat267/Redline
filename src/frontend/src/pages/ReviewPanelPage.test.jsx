@@ -420,6 +420,7 @@ describe("ReviewPanelPage", () => {
     expect(await screen.findByText(/openai/i)).toBeInTheDocument();
     expect(await screen.findByText(/fallback used/i)).toBeInTheDocument();
     expect(await screen.findByText(/ai error: fallback provider unavailable/i)).toBeInTheDocument();
+    expect(screen.queryByText(/ai draft refreshed\./i)).not.toBeInTheDocument();
   });
 
   test("sends null values when the reviewer clears assignee and summary", async () => {

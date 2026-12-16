@@ -1,5 +1,5 @@
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -9,15 +9,43 @@ from app.services.db_errors import is_unique_constraint_violation
 from app.services.projects import get_project_or_404
 
 
-def list_requirements(session: Session, project_id: int) -> list[Requirement]:
-    return list(
-        session.scalars(
-            select(Requirement)
-            .join(Document, Requirement.document_id == Document.id)
-            .where(Document.project_id == project_id)
-            .order_by(Requirement.id)
-        )
+def list_requirements(
+    session: Session,
+    project_id: int,
+    *,
+    status: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+) -> list[Requirement]:
+    stmt = (
+        select(Requirement)
+        .join(Document, Requirement.document_id == Document.id)
+        .where(Document.project_id == project_id)
     )
+    if status:
+        stmt = stmt.where(Requirement.status == status)
+    stmt = stmt.order_by(Requirement.id)
+    if offset:
+        stmt = stmt.offset(offset)
+    if limit is not None:
+        stmt = stmt.limit(limit)
+    return list(session.scalars(stmt))
+
+
+def count_requirements(
+    session: Session,
+    project_id: int,
+    *,
+    status: str | None = None,
+) -> int:
+    stmt = (
+        select(func.count(Requirement.id))
+        .join(Document, Requirement.document_id == Document.id)
+        .where(Document.project_id == project_id)
+    )
+    if status:
+        stmt = stmt.where(Requirement.status == status)
+    return int(session.scalar(stmt) or 0)
 
 
 def get_requirement_or_404(session: Session, requirement_id: int) -> Requirement:

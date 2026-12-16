@@ -1001,3 +1001,115 @@ def test_compare_treats_nfd_and_nfc_same_vietnamese_text_as_unchanged_but_report
     assert "bàn" in items[0]["new_content"]
 
 
+def test_compare_pdf_across_page_boundaries_handles_clause_wrapping_and_page_shifts(
+    client,
+    auth_headers,
+    tmp_path,
+):
+    import fitz
+
+    def _build_pdf_bytes(pages: list[str]) -> bytes:
+        pdf_path = tmp_path / f"cross-page-{len(pages)}-{abs(hash(tuple(pages)))}.pdf"
+        doc = fitz.open()
+        for page_text in pages:
+            page = doc.new_page(width=612, height=792)
+            y = 72
+            for line in page_text.splitlines():
+                page.insert_text((72, y), line, fontsize=11)
+                y += 18
+        doc.save(pdf_path)
+        doc.close()
+        return pdf_path.read_bytes()
+
+    project_resp = client.post(
+        "/api/v1/projects",
+        json={"name": "PDF Cross Page Compare"},
+        headers=auth_headers,
+    )
+    assert project_resp.status_code == 201
+    project_id = project_resp.json()["data"]["id"]
+
+    doc_resp = client.post(
+        f"/api/v1/projects/{project_id}/documents",
+        json={"title": "Cross-Page MSA", "document_type": "MSA"},
+        headers=auth_headers,
+    )
+    assert doc_resp.status_code == 201
+    document_id = doc_resp.json()["data"]["id"]
+
+    pdf_v1 = _build_pdf_bytes(
+        [
+            "\n".join(
+                [
+                    "1. Scope of Services",
+                    "Supplier shall deliver standard onboarding support.",
+                    "",
+                    "2. Payment Terms",
+                    "Customer shall pay all undisputed invoices within thirty days of receipt.",
+                    "",
+                    "3. Governing Law",
+                    "This Agreement is governed by the laws of Singapore.",
+                ]
+            ),
+        ]
+    )
+    # v2 edits Clause 1, wraps Clause 2 across page 1 -> page 2, and shifts Clause 3 onto page 2 unchanged.
+    pdf_v2 = _build_pdf_bytes(
+        [
+            "\n".join(
+                [
+                    "1. Scope of Services",
+                    "Supplier shall deliver enterprise onboarding and migration support.",
+                    "",
+                    "2. Payment Terms",
+                    "Customer shall pay all undisputed invoices within thirty",
+                ]
+            ),
+            "\n".join(
+                [
+                    "days of receipt.",
+                    "",
+                    "3. Governing Law",
+                    "This Agreement is governed by the laws of Singapore.",
+                ]
+            ),
+        ]
+    )
+
+    version_ids = []
+    for label, payload_bytes in (("v1", pdf_v1), ("v2", pdf_v2)):
+        upload_resp = client.post(
+            f"/api/v1/documents/{document_id}/versions",
+            data={"version_label": label},
+            files={"file": (f"{label}.pdf", payload_bytes, "application/pdf")},
+            headers=auth_headers,
+        )
+        assert upload_resp.status_code == 201
+        vid = upload_resp.json()["data"]["id"]
+        parse_resp = client.post(f"/api/v1/document-versions/{vid}/parse", headers=auth_headers)
+        assert parse_resp.status_code == 200
+        version_ids.append(vid)
+
+    compare_resp = client.post(
+        f"/api/v1/documents/{document_id}/compare-runs",
+        json={"source_version_id": version_ids[0], "target_version_id": version_ids[1]},
+        headers=auth_headers,
+    )
+    assert compare_resp.status_code == 201
+    compare_run_id = compare_resp.json()["data"]["id"]
+
+    items_resp = client.get(
+        f"/api/v1/compare-runs/{compare_run_id}/change-items",
+        headers=auth_headers,
+    )
+    assert items_resp.status_code == 200
+    items = items_resp.json()["data"]
+
+    assert len(items) == 1
+    assert items[0]["change_type"] == "modified"
+    assert items[0]["section_title"] == "1. Scope of Services"
+    assert "standard onboarding" in items[0]["old_content"]
+    assert "enterprise onboarding" in items[0]["new_content"]
+
+
+

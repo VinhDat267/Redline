@@ -96,6 +96,7 @@ def default_test_rag_embeddings(monkeypatch):
     monkeypatch.setattr(settings, "rag_embedding_batch_size", 64)
     monkeypatch.setattr(settings, "rag_embedding_fallback_to_local_hash", True)
     monkeypatch.setattr(settings, "contract_chat_llm_enabled", False)
+    monkeypatch.setattr(settings, "email_provider", "disabled")
 
 
 @pytest.fixture(scope="session")

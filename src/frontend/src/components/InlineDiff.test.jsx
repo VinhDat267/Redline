@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import { afterEach, describe, expect, test } from "vitest";
 
 import { InlineDiff, VIEW_MODES } from "./InlineDiff";

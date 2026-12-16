@@ -1,8 +1,9 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user, get_db_session
 from app.models import User
+from app.schemas.ai_task_job import AITaskJobRead
 from app.schemas.compare import (
     AISuggestedRequirementLinkCreate,
     ChangeItemDetailRead,
@@ -17,6 +18,7 @@ from app.schemas.compare import (
 from app.services import activity_logs as activity_log_service
 from app.services import ai_rate_limit
 from app.services import ai_review_drafts as ai_review_draft_service
+from app.services import ai_task_jobs as ai_task_job_service
 from app.services import ai_traceability as ai_traceability_service
 from app.services import change_items as change_item_service
 from app.services import compare as compare_service
@@ -235,13 +237,34 @@ def create_review_comment(
 
 @router.post("/change-items/{change_item_id}/ai-review-draft/generate")
 def generate_change_item_ai_review_draft(
+    request: Request,
+    response: Response,
     change_item_id: int,
     payload: AIReviewDraftGenerateRequest,
+    async_mode: bool = Query(default=False),
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
     change_item = project_access_service.ensure_change_item_access_or_404(database, change_item_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_REVIEWER)
     _ensure_change_item_can_be_mutated(database, change_item)
+    if ai_task_job_service.prefers_async_execution(request, async_mode=async_mode):
+        job = ai_task_job_service.enqueue_or_reuse_and_wake(
+            database,
+            request,
+            project_id=change_item.compare_run.source_version.document.project_id,
+            task_type=ai_task_job_service.TASK_TYPE_AI_REVIEW_DRAFT,
+            target_type=ai_task_job_service.TARGET_TYPE_CHANGE_ITEM,
+            target_id=change_item_id,
+            requested_by_user_id=current_user.id,
+            payload={
+                "force_regenerate": payload.force_regenerate,
+                "use_rag": payload.use_rag,
+            },
+            enforce_rate_limit=lambda: ai_rate_limit.enforce_ai_review_draft_rate_limit(database, current_user.id),
+        )
+        response.status_code = status.HTTP_202_ACCEPTED
+        return {"data": AITaskJobRead.model_validate(job).model_dump(mode="json")}
+
     ai_rate_limit.enforce_ai_review_draft_rate_limit(database, current_user.id)
     result = ai_review_draft_service.generate_change_item_ai_draft(
         database,
@@ -253,17 +276,94 @@ def generate_change_item_ai_review_draft(
     return {"data": ChangeItemAIGenerationResultRead.model_validate(result).model_dump(mode="json")}
 
 
+@router.post("/change-items/{change_item_id}/ai-review-draft/jobs", status_code=status.HTTP_202_ACCEPTED)
+def enqueue_change_item_ai_review_draft_job(
+    request: Request,
+    change_item_id: int,
+    payload: AIReviewDraftGenerateRequest | None = None,
+    current_user: User = Depends(get_current_user),
+    database: Session = Depends(get_db_session),
+):
+    change_item = project_access_service.ensure_change_item_access_or_404(
+        database,
+        change_item_id,
+        current_user.id,
+        minimum_role=project_access_service.PROJECT_ROLE_REVIEWER,
+    )
+    _ensure_change_item_can_be_mutated(database, change_item)
+    effective_payload = payload or AIReviewDraftGenerateRequest()
+    job = ai_task_job_service.enqueue_or_reuse_and_wake(
+        database,
+        request,
+        project_id=change_item.compare_run.source_version.document.project_id,
+        task_type=ai_task_job_service.TASK_TYPE_AI_REVIEW_DRAFT,
+        target_type=ai_task_job_service.TARGET_TYPE_CHANGE_ITEM,
+        target_id=change_item_id,
+        requested_by_user_id=current_user.id,
+        payload={
+            "force_regenerate": effective_payload.force_regenerate,
+            "use_rag": effective_payload.use_rag,
+        },
+        enforce_rate_limit=lambda: ai_rate_limit.enforce_ai_review_draft_rate_limit(database, current_user.id),
+    )
+    return {"data": AITaskJobRead.model_validate(job).model_dump(mode="json")}
+
+
 @router.post("/change-items/{change_item_id}/suggest-links")
 def suggest_traceability_links(
+    request: Request,
+    response: Response,
     change_item_id: int,
+    async_mode: bool = Query(default=False),
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
     change_item = project_access_service.ensure_change_item_access_or_404(database, change_item_id, current_user.id, minimum_role=project_access_service.PROJECT_ROLE_EDITOR)
     _ensure_change_item_can_be_mutated(database, change_item)
+    if ai_task_job_service.prefers_async_execution(request, async_mode=async_mode):
+        job = ai_task_job_service.enqueue_or_reuse_and_wake(
+            database,
+            request,
+            project_id=change_item.compare_run.source_version.document.project_id,
+            task_type=ai_task_job_service.TASK_TYPE_AI_TRACEABILITY,
+            target_type=ai_task_job_service.TARGET_TYPE_CHANGE_ITEM,
+            target_id=change_item_id,
+            requested_by_user_id=current_user.id,
+            enforce_rate_limit=lambda: ai_rate_limit.enforce_ai_traceability_suggest_rate_limit(database, current_user.id),
+        )
+        response.status_code = status.HTTP_202_ACCEPTED
+        return {"data": AITaskJobRead.model_validate(job).model_dump(mode="json")}
+
     ai_rate_limit.enforce_ai_traceability_suggest_rate_limit(database, current_user.id)
     result = ai_traceability_service.suggest_traceability_links(database, change_item_id)
     return {"data": TraceabilitySuggestResponse.model_validate(result).model_dump(mode="json")}
+
+
+@router.post("/change-items/{change_item_id}/suggest-links/jobs", status_code=status.HTTP_202_ACCEPTED)
+def enqueue_traceability_suggest_job(
+    request: Request,
+    change_item_id: int,
+    current_user: User = Depends(get_current_user),
+    database: Session = Depends(get_db_session),
+):
+    change_item = project_access_service.ensure_change_item_access_or_404(
+        database,
+        change_item_id,
+        current_user.id,
+        minimum_role=project_access_service.PROJECT_ROLE_EDITOR,
+    )
+    _ensure_change_item_can_be_mutated(database, change_item)
+    job = ai_task_job_service.enqueue_or_reuse_and_wake(
+        database,
+        request,
+        project_id=change_item.compare_run.source_version.document.project_id,
+        task_type=ai_task_job_service.TASK_TYPE_AI_TRACEABILITY,
+        target_type=ai_task_job_service.TARGET_TYPE_CHANGE_ITEM,
+        target_id=change_item_id,
+        requested_by_user_id=current_user.id,
+        enforce_rate_limit=lambda: ai_rate_limit.enforce_ai_traceability_suggest_rate_limit(database, current_user.id),
+    )
+    return {"data": AITaskJobRead.model_validate(job).model_dump(mode="json")}
 
 
 @router.post("/change-items/{change_item_id}/requirement-links/ai-suggested", status_code=status.HTTP_201_CREATED)

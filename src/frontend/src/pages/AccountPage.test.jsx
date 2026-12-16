@@ -421,7 +421,7 @@ describe("AccountPage", () => {
   });
 
   test("shows error for oversized avatar file", async () => {
-    fetch.mockImplementation((input, init = {}) => {
+    fetch.mockImplementation((input) => {
       const url = String(input);
       if (url.includes("/invitations") || url.includes("/my-invitations")) {
         return Promise.resolve(jsonResponse([]));
@@ -448,7 +448,7 @@ describe("AccountPage", () => {
   });
 
   test("shows error for unsupported avatar file type", async () => {
-    fetch.mockImplementation((input, init = {}) => {
+    fetch.mockImplementation((input) => {
       const url = String(input);
       if (url.includes("/invitations") || url.includes("/my-invitations")) {
         return Promise.resolve(jsonResponse([]));
@@ -506,5 +506,69 @@ describe("AccountPage", () => {
     renderAccountPage(googleOnlySession);
     expect(screen.getByLabelText(/^new password$/i)).toHaveAttribute("autocomplete", "new-password");
     expect(screen.getByLabelText(/^confirm password$/i)).toHaveAttribute("autocomplete", "new-password");
+  });
+
+  test("shows verify email button for unverified accounts and triggers resend endpoint", async () => {
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+      if (url.endsWith("/api/v1/auth/resend-verification") && method === "POST") {
+        return Promise.resolve(
+          jsonResponse({ data: { email_sent: true, already_verified: false, provider: "resend" } })
+        );
+      }
+      return Promise.resolve(jsonResponse({ data: [] }));
+    });
+
+    const unverifiedSession = {
+      ...localSession,
+      user: {
+        ...localSession.user,
+        email_verified: false
+      }
+    };
+
+    renderAccountPage(unverifiedSession);
+    const verifyBtn = screen.getByRole("button", { name: /verify email/i });
+    fireEvent.click(verifyBtn);
+
+    expect(await screen.findByText(/verification email sent/i)).toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringContaining("/api/v1/auth/resend-verification"),
+      expect.objectContaining({
+        method: "POST",
+        headers: expect.objectContaining({ "X-CSRF-Token": "local-csrf-token" })
+      })
+    );
+  });
+
+  test("shows alert error instead of green status when verification email fails to deliver", async () => {
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+      if (url.endsWith("/api/v1/auth/resend-verification") && method === "POST") {
+        return Promise.resolve(
+          jsonResponse({ data: { email_sent: false, already_verified: false, provider: "resend" } })
+        );
+      }
+      return Promise.resolve(jsonResponse({ data: [] }));
+    });
+
+    const unverifiedSession = {
+      ...localSession,
+      user: { ...localSession.user, email_verified: false }
+    };
+
+    renderAccountPage(unverifiedSession);
+    const verifyBtn = screen.getByRole("button", { name: /verify email/i });
+    expect(verifyBtn.className).toContain("bg-[#F8F8F8]");
+    expect(verifyBtn.className).toContain("border-[#E6E6E6]");
+    expect(verifyBtn.className).toContain("text-[#0A0A0A]");
+    expect(verifyBtn.className).not.toContain("#FFF8E6");
+    expect(verifyBtn.className).not.toContain("#8A5A00");
+    fireEvent.click(verifyBtn);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/could not be delivered/i);
   });
 });

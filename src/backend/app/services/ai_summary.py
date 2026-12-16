@@ -17,7 +17,13 @@ def get_llm_adapter() -> LLMAdapter:
     return create_interactive_llm_adapter()
 
 
-def generate_ai_summary_draft(session: Session, compare_run_id: int) -> dict:
+def generate_ai_summary_draft(
+    session: Session,
+    compare_run_id: int,
+    *,
+    adapter: LLMAdapter | None = None,
+    release_session_before_llm: bool = False,
+) -> dict:
     compare_run = session.get(CompareRun, compare_run_id)
     if compare_run is not None:
         compare_service.ensure_compare_run_is_current(session, compare_run)
@@ -72,7 +78,10 @@ def generate_ai_summary_draft(session: Session, compare_run_id: int) -> dict:
         "change_items": relevant_items
     }
 
-    llm = get_llm_adapter()
+    if release_session_before_llm:
+        session.rollback()
+
+    llm = adapter or get_llm_adapter()
     draft = llm.generate_ai_summary_draft(payload)
 
     return {

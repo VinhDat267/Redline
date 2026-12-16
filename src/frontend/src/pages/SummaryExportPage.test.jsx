@@ -592,4 +592,47 @@ describe("SummaryExportPage", () => {
     expect(screen.getAllByRole("button", { name: /generate summary/i }).length).toBeGreaterThan(0);
     expect(screen.queryByRole("note")).not.toBeInTheDocument();
   });
+
+  test("surfaces soft AI provider error_message when summary_text is empty", async () => {
+    fetch.mockImplementation((input, init = {}) => {
+      const url = String(input);
+      const method = init.method || "GET";
+      if (url.endsWith("/api/v1/compare-runs/55") && method === "GET") {
+        return Promise.resolve(
+          jsonResponse({
+            data: {
+              id: 55,
+              compare_version: "v1",
+              compare_status: "completed",
+              document: { id: 10, project_id: 1, title: "Contract A" },
+              source_version: { id: 101, document_id: 10, version_label: "v1.0", parse_status: "parsed", active_parse_run_id: 301 },
+              target_version: { id: 102, document_id: 10, version_label: "v1.1", parse_status: "parsed", active_parse_run_id: 302 },
+              summary: { total_changes: 1, added: 0, removed: 0, modified: 1 },
+              selected_change_item_id: 900
+            }
+          })
+        );
+      }
+      if (url.endsWith("/api/v1/compare-runs/55/change-items") && method === "GET") {
+        return Promise.resolve(jsonResponse({ data: [] }));
+      }
+      if (url.endsWith("/api/v1/compare-runs/55/ai-summary-drafts/generate") && method === "POST") {
+        return Promise.resolve(
+          jsonResponse({
+            summary_text: "",
+            provider_used: "none",
+            fallback_used: false,
+            error_message: "Gemini API key is not configured."
+          })
+        );
+      }
+      return Promise.resolve(jsonResponse({ data: [] }));
+    });
+
+    renderSummaryPage();
+    const generateBtn = (await screen.findAllByRole("button", { name: /generate summary/i }))[0];
+    fireEvent.click(generateBtn);
+
+    expect(await screen.findByText(/gemini api key is not configured/i)).toBeInTheDocument();
+  });
 });

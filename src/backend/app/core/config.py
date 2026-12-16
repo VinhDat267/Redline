@@ -33,6 +33,7 @@ LOCAL_ENVIRONMENTS = {"local", "dev", "development", "test"}
 HOSTED_PLATFORM_ENV_VARS = ("DYNO", "RENDER", "FLY_APP_NAME", "RAILWAY_ENVIRONMENT_NAME", "K_SERVICE")
 LOCAL_CORS_HOSTS = {"127.0.0.1", "localhost", "::1"}
 UPLOAD_STORAGE_BACKENDS = {"local", "persistent-local", "ephemeral-demo", "object"}
+EMAIL_PROVIDERS = {"disabled", "console", "smtp", "resend"}
 
 
 class Settings(BaseSettings):
@@ -60,6 +61,25 @@ class Settings(BaseSettings):
     auth_password_change_rate_limit_max_attempts: int = 5
     auth_google_rate_limit_max_attempts: int = 10
     auth_avatar_upload_rate_limit_max_attempts: int = 20
+    auth_email_verification_rate_limit_max_attempts: int = 5
+    invitation_email_rate_limit_window_seconds: int = 86400
+    invitation_email_rate_limit_per_actor: int = 50
+    invitation_email_rate_limit_per_project: int = 50
+    invitation_email_rate_limit_per_recipient: int = 3
+    email_provider: str = "disabled"
+    email_from_address: str = "noreply@redline.local"
+    email_from_name: str = "Redline"
+    frontend_base_url: str | None = None
+    email_verification_ttl_hours: int = 24
+    email_timeout_seconds: float = 10.0
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_username: str | None = None
+    smtp_password: str | None = None
+    smtp_use_tls: bool = True
+    smtp_use_ssl: bool = False
+    resend_api_key: str | None = None
+    resend_api_base_url: str = "https://api.resend.com"
     trusted_proxy_hops: int = 0
     demo_seed_enabled: bool | None = None
     cors_origins: Annotated[tuple[str, ...], NoDecode] = LOCAL_CORS_ORIGINS
@@ -104,14 +124,14 @@ class Settings(BaseSettings):
     tesseract_cmd: str | None = None
     tessdata_prefix: str | None = None
     pdf_ocr_languages: str = "eng+vie"
-    pdf_ocr_min_confidence: float = 80.0
+    pdf_ocr_min_confidence: float = 65.0
     pdf_ocr_min_retained_tokens: int = 12
-    pdf_ocr_max_low_confidence_token_ratio: float = 0.25
+    pdf_ocr_max_low_confidence_token_ratio: float = 0.40
     pdf_ocr_dpi: int = 200
     pdf_text_min_chars_per_page: int = 40
     pdf_text_min_tokens_per_page: int = 8
     pdf_text_min_printable_ratio: float = 0.85
-    pdf_text_max_duplicate_token_ratio: float = 0.35
+    pdf_text_max_duplicate_token_ratio: float = 0.85
     pdf_blank_page_max_ink_ratio: float = 0.005
     docx_max_entries: int = 500
     docx_max_uncompressed_bytes: int = 100_000_000
@@ -283,6 +303,57 @@ class Settings(BaseSettings):
             raise ValueError("REDLINE_AUTH_COOKIE_SAMESITE must be one of: lax, strict, none")
         if auth_cookie_samesite == "none" and not self.auth_cookie_secure_enabled:
             raise ValueError("REDLINE_AUTH_COOKIE_SECURE must be true when SameSite=None")
+
+        email_provider = self.email_provider.strip().lower()
+        if email_provider not in EMAIL_PROVIDERS:
+            raise ValueError("REDLINE_EMAIL_PROVIDER must be one of: disabled, console, smtp, resend")
+        self.email_provider = email_provider
+        self.email_from_address = self.email_from_address.strip() or "noreply@redline.local"
+        self.email_from_name = self.email_from_name.strip() or "Redline"
+        self.frontend_base_url = _normalize_optional_url(self.frontend_base_url)
+        self.smtp_host = _normalize_optional_string(self.smtp_host)
+        self.smtp_username = _normalize_optional_string(self.smtp_username)
+        self.smtp_password = _normalize_optional_string(self.smtp_password)
+        self.resend_api_key = _normalize_optional_string(self.resend_api_key)
+        self.resend_api_base_url = _normalize_optional_url(self.resend_api_base_url) or "https://api.resend.com"
+
+        if self.invitation_email_rate_limit_window_seconds <= 0:
+            raise ValueError(
+                "REDLINE_INVITATION_EMAIL_RATE_LIMIT_WINDOW_SECONDS must be greater than 0"
+            )
+        if self.email_verification_ttl_hours <= 0:
+            raise ValueError("REDLINE_EMAIL_VERIFICATION_TTL_HOURS must be greater than 0")
+        if not math.isfinite(self.email_timeout_seconds) or self.email_timeout_seconds <= 0:
+            raise ValueError("REDLINE_EMAIL_TIMEOUT_SECONDS must be greater than 0")
+        if email_provider == "smtp":
+            if not self.smtp_host:
+                raise ValueError("REDLINE_SMTP_HOST is required when REDLINE_EMAIL_PROVIDER=smtp")
+            if self.smtp_port <= 0:
+                raise ValueError("REDLINE_SMTP_PORT must be greater than 0")
+            if self.smtp_use_tls and self.smtp_use_ssl:
+                raise ValueError("REDLINE_SMTP_USE_TLS and REDLINE_SMTP_USE_SSL cannot both be true")
+        if email_provider == "resend" and not self.resend_api_key:
+            raise ValueError("REDLINE_RESEND_API_KEY is required when REDLINE_EMAIL_PROVIDER=resend")
+
+        if normalized_environment not in LOCAL_ENVIRONMENTS:
+            if email_provider == "console":
+                raise ValueError("REDLINE_EMAIL_PROVIDER=console is only allowed in local development")
+            if email_provider in {"smtp", "resend"}:
+                if "@" not in self.email_from_address or self.email_from_address.lower().endswith(".local"):
+                    raise ValueError(
+                        "REDLINE_EMAIL_FROM_ADDRESS must be a routable non-.local email address "
+                        "outside local development"
+                    )
+            if self.frontend_base_url is not None:
+                parsed_frontend = urlparse(self.frontend_base_url)
+                if (
+                    parsed_frontend.scheme != "https"
+                    or not parsed_frontend.netloc
+                    or parsed_frontend.hostname in LOCAL_CORS_HOSTS
+                ):
+                    raise ValueError(
+                        "REDLINE_FRONTEND_BASE_URL must be an HTTPS non-localhost URL outside local development"
+                    )
 
         return self
 

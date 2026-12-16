@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models.activity_log import ActivityLog
@@ -44,14 +44,18 @@ def list_activity_logs(
     project_id: int,
     *,
     limit: int = 50,
+    offset: int = 0,
 ) -> list[dict]:
     """Return the most recent activity logs for a project, newest first."""
-    rows = session.execute(
+    stmt = (
         select(ActivityLog)
         .where(ActivityLog.project_id == project_id)
-        .order_by(ActivityLog.created_at.desc())
-        .limit(limit)
-    ).scalars().all()
+        .order_by(ActivityLog.created_at.desc(), ActivityLog.id.desc())
+    )
+    if offset:
+        stmt = stmt.offset(offset)
+    stmt = stmt.limit(limit)
+    rows = session.execute(stmt).scalars().all()
 
     return [
         {
@@ -66,3 +70,12 @@ def list_activity_logs(
         }
         for row in rows
     ]
+
+
+def count_activity_logs(session: Session, project_id: int) -> int:
+    return int(
+        session.scalar(
+            select(func.count(ActivityLog.id)).where(ActivityLog.project_id == project_id)
+        )
+        or 0
+    )

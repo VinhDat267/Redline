@@ -5,6 +5,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
 from app.models.mixins import utcnow
+from app.models.types import UTCDateTime
 
 
 class RequirementTestCaseMapping(Base):
@@ -24,7 +25,7 @@ class RequirementTestCaseMapping(Base):
     )
     mapping_type: Mapped[str] = mapped_column(String(50), default="manual", nullable=False)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(default=utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, nullable=False)
 
     requirement = relationship("Requirement", back_populates="test_case_mappings")
     test_case = relationship("TestCase", back_populates="requirement_mappings")

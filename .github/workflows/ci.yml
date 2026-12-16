@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - "feat/**"
       - "feature/**"
       - "fix/**"
       - "codex/**"
@@ -143,13 +144,17 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: npm
           cache-dependency-path: src/frontend/package-lock.json
 
       - name: Install frontend dependencies
         working-directory: src/frontend
         run: npm ci
+
+      - name: Lint frontend with ESLint
+        working-directory: src/frontend
+        run: npm run lint
 
       - name: Run frontend tests
         working-directory: src/frontend

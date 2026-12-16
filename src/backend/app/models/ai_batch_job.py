@@ -1,10 +1,11 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, text
+from sqlalchemy import Boolean, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
 from app.models.mixins import TimestampMixin
+from app.models.types import UTCDateTime
 
 
 class AIBatchJob(TimestampMixin, Base):
@@ -17,6 +18,7 @@ class AIBatchJob(TimestampMixin, Base):
             sqlite_where=text("status IN ('queued','running')"),
             postgresql_where=text("status IN ('queued','running')"),
         ),
+        Index("ix_ai_batch_jobs_compare_run_status", "compare_run_id", "status"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -39,9 +41,9 @@ class AIBatchJob(TimestampMixin, Base):
         index=True,
     )
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
-    started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    last_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    last_heartbeat_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
 
     compare_run = relationship("CompareRun", back_populates="ai_batch_jobs")
     requested_by = relationship(

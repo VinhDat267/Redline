@@ -314,15 +314,18 @@ function NotificationBell({ invitations: pendingInvitations, onAccept, onDecline
   const [isOpen, setIsOpen] = useState(false);
   const [processing, setProcessing] = useState(null); // { id, action }
   const [notifications, setNotifications] = useState([]);
-  const [unreadCount, setUnreadCount] = useState(0);
+  const [serverUnreadCount, setServerUnreadCount] = useState(0);
+  const [hasMoreNotifications, setHasMoreNotifications] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [activeToast, setActiveToast] = useState(null); // { id, message, type }
 
   const isFirstFetchRef = useRef(true);
   const notifiedIdsRef = useRef(new Set());
+  const extraPageIdsRef = useRef(new Set());
   const ref = useRef(null);
   const sseRefreshTimerRef = useRef(null);
 
-  // totalBadge is computed below after unreadNotifs is filtered (see line ~486)
+  // totalBadge is computed below after unreadNotifs is filtered (see line ~520)
 
   const close = useCallback(() => setIsOpen(false), []);
 
@@ -330,11 +333,32 @@ function NotificationBell({ invitations: pendingInvitations, onAccept, onDecline
     if (!token) return;
     try {
       const { listNotifications: listNotifs } = await import("../lib/api");
-      const result = await listNotifs(token, { unreadOnly: false });
+      const result = await listNotifs(token, { unreadOnly: true, limit: 50, offset: 0 });
       // Backend returns {items: [...], unread_count: N} after apiRequest unwrap
       const items = Array.isArray(result?.items) ? result.items : (Array.isArray(result) ? result : []);
-      setNotifications(items);
-      setUnreadCount(result?.unread_count ?? 0);
+      if (items.length === 0) {
+        extraPageIdsRef.current.clear();
+        setNotifications([]);
+        setHasMoreNotifications(false);
+      } else {
+        const page1Ids = new Set(items.map((n) => n.id));
+        page1Ids.forEach((id) => extraPageIdsRef.current.delete(id));
+        setNotifications((prev) => {
+          if (extraPageIdsRef.current.size === 0) {
+            return items;
+          }
+          const preservedOlder = prev.filter(
+            (n) => !n.is_read && !page1Ids.has(n.id) && extraPageIdsRef.current.has(n.id)
+          );
+          return [...items, ...preservedOlder];
+        });
+        if (extraPageIdsRef.current.size === 0) {
+          setHasMoreNotifications(Boolean(result?.meta?.has_more ?? result?.has_more));
+        } else if (typeof result?.meta?.total === "number") {
+          setHasMoreNotifications(items.length + extraPageIdsRef.current.size < result.meta.total);
+        }
+      }
+      setServerUnreadCount(result?.unread_count ?? 0);
 
       // System unread notifications (ignoring invites that are already handled in pendingInvitations)
       const systemUnread = items.filter(n => !n.is_read && n.notification_type !== "project_invite");
@@ -365,6 +389,34 @@ function NotificationBell({ invitations: pendingInvitations, onAccept, onDecline
       // silent
     }
   }, [token]);
+
+  const handleLoadMoreNotifications = useCallback(async () => {
+    if (!token || loadingMore || !hasMoreNotifications) return;
+    setLoadingMore(true);
+    try {
+      const { listNotifications: listNotifs } = await import("../lib/api");
+      const result = await listNotifs(token, {
+        unreadOnly: true,
+        limit: 50,
+        offset: notifications.length,
+      });
+      const moreItems = Array.isArray(result?.items) ? result.items : [];
+      setNotifications((prev) => {
+        const seen = new Set(prev.map((n) => n.id));
+        const appended = moreItems.filter((n) => !seen.has(n.id));
+        appended.forEach((n) => extraPageIdsRef.current.add(n.id));
+        return [...prev, ...appended];
+      });
+      if (typeof result?.unread_count === "number") {
+        setServerUnreadCount(result.unread_count);
+      }
+      setHasMoreNotifications(Boolean(result?.meta?.has_more ?? result?.has_more));
+    } catch {
+      // silent
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [token, loadingMore, hasMoreNotifications, notifications.length]);
 
   // Fetch on token load + setup 10s polling fallback (pauses while tab is hidden)
   useVisibilityInterval(fetchNotifs, 10000);
@@ -424,8 +476,9 @@ function NotificationBell({ invitations: pendingInvitations, onAccept, onDecline
     try {
       const { markNotificationRead } = await import("../lib/api");
       await markNotificationRead(token, notif.id);
-      setNotifications(prev => prev.map(n => n.id === notif.id ? { ...n, is_read: true } : n));
-      setUnreadCount(prev => Math.max(0, prev - 1));
+      extraPageIdsRef.current.delete(notif.id);
+      setNotifications(prev => prev.filter(n => n.id !== notif.id));
+      setServerUnreadCount(prev => Math.max(0, prev - 1));
     } catch {
       // silent
     }
@@ -460,8 +513,9 @@ function NotificationBell({ invitations: pendingInvitations, onAccept, onDecline
     try {
       const { markNotificationRead } = await import("../lib/api");
       await markNotificationRead(token, notif.id);
-      setNotifications(prev => prev.map(n => n.id === notif.id ? { ...n, is_read: true } : n));
-      setUnreadCount(prev => Math.max(0, prev - 1));
+      extraPageIdsRef.current.delete(notif.id);
+      setNotifications(prev => prev.filter(n => n.id !== notif.id));
+      setServerUnreadCount(prev => Math.max(0, prev - 1));
     } catch {
       // silent
     } finally {
@@ -473,8 +527,10 @@ function NotificationBell({ invitations: pendingInvitations, onAccept, onDecline
     try {
       const { markAllNotificationsRead } = await import("../lib/api");
       await markAllNotificationsRead(token);
-      setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
-      setUnreadCount(0);
+      extraPageIdsRef.current.clear();
+      setNotifications([]);
+      setServerUnreadCount(0);
+      setHasMoreNotifications(false);
     } catch {
       // silent
     }
@@ -484,17 +540,22 @@ function NotificationBell({ invitations: pendingInvitations, onAccept, onDecline
   // Filter out invite notifications that already have a matching pending invitation
   // (those are shown via the pendingInvitations list above — avoid duplicates)
   const pendingProjectIds = new Set(pendingInvitations.map(inv => inv.project_id));
+  const dedupedInviteNotifCount = notifications.filter(
+    n => !n.is_read && n.notification_type === "project_invite" && pendingProjectIds.has(n.project_id)
+  ).length;
   const unreadNotifs = notifications.filter(n => {
     if (n.is_read) return false;
     // Skip invite notifs that duplicated pending invitations
     if (n.notification_type === "project_invite" && pendingProjectIds.has(n.project_id)) return false;
     return true;
   });
-  // Total badge = pending invitations + unread system notifications (after dedup-filtering)
-  // Using unreadNotifs.length (not raw unreadCount) to avoid counting invite notifications
-  // that are already shown in the pending invitations section above.
-  const totalBadge = pendingInvitations.length + unreadNotifs.length;
-  const hasAny = pendingInvitations.length > 0 || unreadNotifs.length > 0;
+  // Total badge = pending invitations + unread system notifications (preserving server total when >1 page)
+  const totalUnreadSystem = Math.max(
+    unreadNotifs.length,
+    Math.max(0, serverUnreadCount - dedupedInviteNotifCount)
+  );
+  const totalBadge = pendingInvitations.length + totalUnreadSystem;
+  const hasAny = pendingInvitations.length > 0 || unreadNotifs.length > 0 || hasMoreNotifications;
 
   return (
     <div className="relative" ref={ref}>
@@ -666,6 +727,18 @@ function NotificationBell({ invitations: pendingInvitations, onAccept, onDecline
                   </li>
                 );
               })}
+              {hasMoreNotifications && (
+                <li className="px-4 py-2.5 text-center border-t border-[#F0F0F0]">
+                  <button
+                    type="button"
+                    disabled={loadingMore}
+                    onClick={handleLoadMoreNotifications}
+                    className="text-[12px] font-semibold text-[#3D3D3D] bg-transparent border-none cursor-pointer hover:text-[#0A0A0A] disabled:opacity-50"
+                  >
+                    {loadingMore ? "Loading…" : "Load more"}
+                  </button>
+                </li>
+              )}
             </ul>
           )}
         </div>

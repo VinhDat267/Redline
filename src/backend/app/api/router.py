@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from app.api.routes.activity_logs import router as activity_logs_router
 from app.api.routes.ai_batch_jobs import router as ai_batch_jobs_router
+from app.api.routes.ai_task_jobs import router as ai_task_jobs_router
 from app.api.routes.auth import router as auth_router
 from app.api.routes.change_items import router as change_items_router
 from app.api.routes.compare import router as compare_router
@@ -22,6 +23,7 @@ api_router = APIRouter()
 api_router.include_router(health_router)
 api_router.include_router(activity_logs_router, prefix="/api/v1")
 api_router.include_router(ai_batch_jobs_router, prefix="/api/v1")
+api_router.include_router(ai_task_jobs_router, prefix="/api/v1")
 api_router.include_router(auth_router, prefix="/api/v1")
 api_router.include_router(change_items_router, prefix="/api/v1")
 api_router.include_router(compare_router, prefix="/api/v1")

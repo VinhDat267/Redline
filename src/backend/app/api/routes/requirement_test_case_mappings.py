@@ -1,8 +1,9 @@
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user, get_db_session
 from app.models import User
+from app.schemas.pagination import MAX_PAGE_LIMIT, build_pagination_meta
 from app.schemas.requirement_test_case_mapping import (
     RequirementTestCaseMappingCreate,
     RequirementTestCaseMappingRead,
@@ -17,16 +18,20 @@ router = APIRouter(tags=["requirement-test-case-mappings"], dependencies=[Depend
 @router.get("/requirements/{requirement_id}/test-case-mappings")
 def list_requirement_test_case_mappings(
     requirement_id: int,
+    limit: int | None = Query(default=None, ge=1, le=MAX_PAGE_LIMIT),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_db_session),
 ):
     project_access_service.ensure_requirement_access_or_404(database, requirement_id, current_user.id)
-    mappings = mapping_service.list_mappings_for_requirement(database, requirement_id)
+    total = mapping_service.count_mappings_for_requirement(database, requirement_id)
+    mappings = mapping_service.list_mappings_for_requirement(database, requirement_id, limit=limit, offset=offset)
     return {
         "data": [
             RequirementTestCaseMappingRead.model_validate(m).model_dump(mode="json")
             for m in mappings
-        ]
+        ],
+        "meta": build_pagination_meta(total=total, count=len(mappings), limit=limit, offset=offset),
     }
 
 

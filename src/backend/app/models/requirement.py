@@ -1,4 +1,4 @@
-from sqlalchemy import ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import ForeignKey, Index, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
@@ -7,7 +7,10 @@ from app.models.mixins import TimestampMixin
 
 class Requirement(TimestampMixin, Base):
     __tablename__ = "requirements"
-    __table_args__ = (UniqueConstraint("document_id", "requirement_code", name="uq_requirement_code"),)
+    __table_args__ = (
+        UniqueConstraint("document_id", "requirement_code", name="uq_requirement_code"),
+        Index("ix_requirements_document_status", "document_id", "status"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True)

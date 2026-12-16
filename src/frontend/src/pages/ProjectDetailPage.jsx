@@ -3,7 +3,7 @@ import { KpiStrip } from "../components/KpiStrip";
 import { Link, useParams, useNavigate, useLocation } from "react-router-dom";
 import { encodeId, decodeId } from "../lib/idCodec";
 import { canEditProjectContent, canManageProjectMembers, normalizeProjectRole } from "../lib/projectRoles";
-import { ArrowLeft, BarChart3, CheckSquare, ClipboardList, Clock, FileText, FolderHeart, FolderOpen, History, Link2, LogOut, MessageSquare, Pencil, Plus, Trash2, X, Users, ShieldCheck, Activity } from "lucide-react";
+import { ArrowLeft, BarChart3, CheckSquare, ClipboardList, Clock, FileText, FolderHeart, FolderOpen, History, Link2, LogOut, Mail, MessageSquare, Pencil, Plus, Trash2, X, Users, ShieldCheck, Activity } from "lucide-react";
 
 import { useAuth } from "../auth/AuthContext";
 import { useOptionalActiveProject } from "../context/ActiveProjectContext";
@@ -29,7 +29,7 @@ import {
   listProjectRequirements,
   listProjectTestCases,
   deleteTestCase,
-  listProjectActivityLogs,
+  listProjectActivityLogsPage,
   regenerateProjectInvitationLink,
   updateRequirement,
   updateTestCase,
@@ -195,6 +195,8 @@ export function ProjectDetailPage() {
   const [requirements, setRequirements] = useState([]);
   const [testCases, setTestCases] = useState([]);
   const [activityLogs, setActivityLogs] = useState([]);
+  const [activityLogsMeta, setActivityLogsMeta] = useState(null);
+  const [isLoadingMoreActivity, setIsLoadingMoreActivity] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [showDocumentForm, setShowDocumentForm] = useState(false);
   const [editingDocumentId, setEditingDocumentId] = useState(null);
@@ -278,7 +280,7 @@ export function ProjectDetailPage() {
           listProjectInvitationsOrEmpty(token, projectId),
           listProjectRequirements(token, projectId),
           listProjectTestCases(token, projectId),
-          listProjectActivityLogs(token, projectId)
+          listProjectActivityLogsPage(token, projectId)
         ]);
 
         if (!isCurrent) {
@@ -292,7 +294,8 @@ export function ProjectDetailPage() {
         setInvitations(invitationPayload);
         setRequirements(requirementPayload);
         setTestCases(testCasePayload);
-        setActivityLogs(activityPayload);
+        setActivityLogs(Array.isArray(activityPayload?.items) ? activityPayload.items : []);
+        setActivityLogsMeta(activityPayload?.meta ?? null);
       } catch (loadError) {
         if (loadError instanceof ApiError && loadError.status === 401) {
           logout();
@@ -417,10 +420,52 @@ export function ProjectDetailPage() {
   const refreshActivityLogs = useCallback(async () => {
     if (!hasValidProjectId) return;
     try {
-      const activityPayload = await listProjectActivityLogs(token, projectId);
-      setActivityLogs(activityPayload);
+      const activityPayload = await listProjectActivityLogsPage(token, projectId);
+      const pageItems = Array.isArray(activityPayload?.items) ? activityPayload.items : [];
+      const pageMeta = activityPayload?.meta ?? null;
+      setActivityLogs((prev) => {
+        if (prev.length <= pageItems.length) {
+          return pageItems;
+        }
+        const pageIds = new Set(pageItems.map((entry) => entry.id));
+        return [...pageItems, ...prev.filter((entry) => !pageIds.has(entry.id))];
+      });
+      setActivityLogsMeta((prevMeta) => {
+        if (!pageMeta) return null;
+        if (!prevMeta || prevMeta.offset === 0) return pageMeta;
+        return {
+          ...prevMeta,
+          total: pageMeta.total,
+          has_more: prevMeta.offset + prevMeta.limit < pageMeta.total
+        };
+      });
     } catch { /* silent */ }
   }, [hasValidProjectId, projectId, token]);
+
+  const handleLoadMoreActivityLogs = useCallback(async () => {
+    if (!hasValidProjectId || isLoadingMoreActivity || !activityLogsMeta?.has_more) return;
+    setIsLoadingMoreActivity(true);
+    try {
+      const nextPage = await listProjectActivityLogsPage(token, projectId, {
+        limit: activityLogsMeta.limit || 50,
+        offset: activityLogs.length
+      });
+      const nextItems = Array.isArray(nextPage?.items) ? nextPage.items : [];
+      setActivityLogs((prev) => {
+        const seen = new Set(prev.map((entry) => entry.id));
+        return [...prev, ...nextItems.filter((entry) => !seen.has(entry.id))];
+      });
+      setActivityLogsMeta(nextPage?.meta ?? null);
+    } catch (loadError) {
+      if (loadError instanceof ApiError && loadError.status === 401) {
+        logout();
+        return;
+      }
+      setError(loadError instanceof ApiError ? loadError.message : "Failed to load more activity.");
+    } finally {
+      setIsLoadingMoreActivity(false);
+    }
+  }, [activityLogs.length, activityLogsMeta, hasValidProjectId, isLoadingMoreActivity, logout, projectId, token]);
 
   const refreshTestCaseInventory = useCallback(async () => {
     if (!hasValidProjectId) return false;
@@ -943,7 +988,11 @@ export function ProjectDetailPage() {
             email: invitedEmail,
             url: buildInviteLink(result.invitation.id, result.invite_token)
           });
-          setFeedback(`Invitation created for ${invitedEmail}. Share the invite link below with them.`);
+          setFeedback(
+            result.email_sent
+              ? `Invitation created and emailed to ${invitedEmail}. You can also share the invite link below.`
+              : `Invitation created for ${invitedEmail}. Share the invite link below with them.`
+          );
         } else {
           setFeedback(`Invitation created for ${invitedEmail}.`);
         }
@@ -961,7 +1010,7 @@ export function ProjectDetailPage() {
     }
   }
 
-  async function handleRegenerateInviteLink(invitation) {
+  async function handleRegenerateInviteLink(invitation, { sendEmail = false } = {}) {
     if (!hasValidProjectId) {
       setError("Invalid project ID format.");
       return;
@@ -971,13 +1020,19 @@ export function ProjectDetailPage() {
     setFeedback("");
 
     try {
-      const result = await regenerateProjectInvitationLink(token, projectId, invitation.id);
+      const result = await regenerateProjectInvitationLink(token, projectId, invitation.id, { sendEmail });
       setInviteLink({
         invitationId: invitation.id,
         email: invitation.email,
         url: buildInviteLink(invitation.id, result.invite_token)
       });
-      setFeedback(`New invite link created for ${invitation.email}. Earlier links for this invitation no longer work.`);
+      setFeedback(
+        result.email_sent
+          ? `New invite link created and emailed to ${invitation.email}. Earlier links for this invitation no longer work.`
+          : sendEmail
+            ? `New invite link created for ${invitation.email}, but the email could not be sent. Share the link below.`
+            : `New invite link created for ${invitation.email}. Earlier links for this invitation no longer work.`
+      );
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return logout();
       setError(err instanceof ApiError ? err.message : "Failed to create a new invite link.");
@@ -1037,7 +1092,6 @@ export function ProjectDetailPage() {
     }
   }
 
-  const selectedDocument = documents[0] ?? null;
   const filteredRequirements = requirements.filter((requirement) => {
     const query = requirementSearch.trim().toLowerCase();
     if (!query) {
@@ -1120,7 +1174,7 @@ export function ProjectDetailPage() {
             { key: "requirements", label: "Obligations", count: requirements.length },
             { key: "testcases", label: "Compliance Checks", count: testCases.length },
             { key: "team", label: "Team", count: members.length },
-            { key: "activity", label: "Activity", count: activityLogs.length },
+            { key: "activity", label: "Activity", count: activityLogsMeta?.total ?? activityLogs.length },
           ].map(tab => (
             <button
               key={tab.key}
@@ -1510,6 +1564,19 @@ export function ProjectDetailPage() {
                               <Link2 size={14} />
                             </button>
                           )}
+                          {canManageMembers && user?.can_send_invite_emails === true && (
+                            <button
+                              aria-label={`Email the invite again to ${inv.email}`}
+                              className="p-1.5 text-[#6B6B6B] bg-transparent border-none cursor-pointer hover:text-[#3D3D3D] disabled:opacity-50"
+                              style={{ borderRadius: "6px", transition: "color 200ms ease" }}
+                              disabled={regeneratingInvitationId === inv.id}
+                              onClick={() => handleRegenerateInviteLink(inv, { sendEmail: true })}
+                              type="button"
+                              title="Email the invite again with a fresh link (earlier links stop working)"
+                            >
+                              <Mail size={14} />
+                            </button>
+                          )}
                           {canManageMembers && (
                             <button
                               aria-label={`Revoke invitation ${inv.email}`}
@@ -1660,25 +1727,40 @@ export function ProjectDetailPage() {
 
         {/* ═══ ACTIVITY TAB ═══ */}
         {activeTab === "activity" && (
-          <Card title="Activity Log" aside={`${activityLogs.length} events`}>
+          <Card title="Activity Log" aside={`${activityLogsMeta?.total ?? activityLogs.length} events`}>
             {activityLogs.length > 0 ? (
-              <ul className="space-y-1 max-h-[60vh] overflow-y-auto pr-2" style={{ listStyle: "none", margin: 0, padding: 0 }}>
-                {activityLogs.map(entry => (
-                  <li key={entry.id} className="bg-white border border-transparent px-4 py-3 flex items-center justify-between" style={{ borderRadius: "8px", transition: "background-color 150ms ease, border-color 150ms ease, color 150ms ease" }} onMouseEnter={e => { e.currentTarget.style.background = "#F8F8F8"; e.currentTarget.style.borderColor = "#E6E6E6"; }} onMouseLeave={e => { e.currentTarget.style.background = "white"; e.currentTarget.style.borderColor = "transparent"; }}>
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 bg-[#F8F8F8] border border-[#E6E6E6] flex items-center justify-center flex-shrink-0 text-[#6B6B6B]" style={{ borderRadius: "8px" }}><History size={14} /></div>
-                      <div>
-                        <p className="font-semibold text-[14px] text-[#0A0A0A]">{entry.description}</p>
-                        <div className="flex items-center gap-2 mt-1">
-                          <span className="px-1.5 py-0.5 bg-[#141414]/10 border border-[#0A0A0A]/20 text-[#0A0A0A] text-[12px] font-semibold " style={{ borderRadius: "4px" }}>{String(entry.action || "").replace(/_/g, " ")}</span>
-                          <span className="px-1.5 py-0.5 bg-[#F8F8F8] border border-[#E6E6E6] text-[#6B6B6B] text-[12px] " style={{ borderRadius: "4px" }}>{entry.entity_type}</span>
+              <>
+                <ul className="space-y-1 max-h-[60vh] overflow-y-auto pr-2" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+                  {activityLogs.map(entry => (
+                    <li key={entry.id} className="bg-white border border-transparent px-4 py-3 flex items-center justify-between" style={{ borderRadius: "8px", transition: "background-color 150ms ease, border-color 150ms ease, color 150ms ease" }} onMouseEnter={e => { e.currentTarget.style.background = "#F8F8F8"; e.currentTarget.style.borderColor = "#E6E6E6"; }} onMouseLeave={e => { e.currentTarget.style.background = "white"; e.currentTarget.style.borderColor = "transparent"; }}>
+                      <div className="flex items-center gap-3">
+                        <div className="w-8 h-8 bg-[#F8F8F8] border border-[#E6E6E6] flex items-center justify-center flex-shrink-0 text-[#6B6B6B]" style={{ borderRadius: "8px" }}><History size={14} /></div>
+                        <div>
+                          <p className="font-semibold text-[14px] text-[#0A0A0A]">{entry.description}</p>
+                          <div className="flex items-center gap-2 mt-1">
+                            <span className="px-1.5 py-0.5 bg-[#141414]/10 border border-[#0A0A0A]/20 text-[#0A0A0A] text-[12px] font-semibold " style={{ borderRadius: "4px" }}>{String(entry.action || "").replace(/_/g, " ")}</span>
+                            <span className="px-1.5 py-0.5 bg-[#F8F8F8] border border-[#E6E6E6] text-[#6B6B6B] text-[12px] " style={{ borderRadius: "4px" }}>{entry.entity_type}</span>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                    <p className="text-[12px] text-[#6B6B6B] font-medium">{entry.created_at ? formatDateTime(entry.created_at) : ""}</p>
-                  </li>
-                ))}
-              </ul>
+                      <p className="text-[12px] text-[#6B6B6B] font-medium">{entry.created_at ? formatDateTime(entry.created_at) : ""}</p>
+                    </li>
+                  ))}
+                </ul>
+                {activityLogsMeta?.has_more && (
+                  <div className="pt-4 mt-2 border-t border-[#E6E6E6] flex justify-center">
+                    <button
+                      type="button"
+                      disabled={isLoadingMoreActivity}
+                      onClick={handleLoadMoreActivityLogs}
+                      className="px-4 py-2 bg-white border border-[#E6E6E6] text-[13px] font-semibold text-[#0A0A0A] cursor-pointer hover:bg-[#F8F8F8] disabled:opacity-50"
+                      style={{ borderRadius: "8px", transition: "background-color 150ms ease" }}
+                    >
+                      {isLoadingMoreActivity ? "Loading…" : "Load more"}
+                    </button>
+                  </div>
+                )}
+              </>
             ) : (
               <div className="flex flex-col items-center justify-center p-12 text-center border-2 border-dashed border-[#E6E6E6]" style={{ borderRadius: "12px" }}>
                 <History size={32} className="mb-3 text-[#6B6B6B]" />

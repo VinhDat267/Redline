@@ -1,10 +1,11 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, Float, ForeignKey, Index, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
 from app.models.mixins import utcnow
+from app.models.types import UTCDateTime
 
 
 class AIRequirementCandidate(Base):
@@ -17,6 +18,8 @@ class AIRequirementCandidate(Base):
             "source_block_key",
             name="uq_ai_requirement_candidate_source",
         ),
+        Index("ix_ai_req_candidates_version_status", "document_version_id", "status"),
+        Index("ix_ai_req_candidates_version_parse_id", "document_version_id", "parse_run_id", "id"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -51,8 +54,8 @@ class AIRequirementCandidate(Base):
     fallback_used: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     raw_ai_payload: Mapped[str | None] = mapped_column(Text, nullable=True)
-    generated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
-    decided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    generated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, nullable=False)
+    decided_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     document_version = relationship("DocumentVersion", back_populates="requirement_candidates")

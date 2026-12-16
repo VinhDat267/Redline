@@ -1,5 +1,4 @@
 from dataclasses import dataclass
-import hashlib
 import hmac
 import logging
 
@@ -11,8 +10,10 @@ from app.core.config import settings
 from app.core.security import (
     PBKDF2_ITERATIONS,
     create_access_token,
+    create_email_verification_token,
     generate_csrf_token,
     hash_password,
+    verify_email_verification_token,
     verify_password,
 )
 from app.models import ProjectInvitation, User
@@ -24,6 +25,9 @@ from app.schemas.auth import (
     UserPasswordSetRequest,
     UserProfileUpdateRequest,
 )
+from app.services import email as email_service
+from app.services.email_utils import email_log_hash as _email_log_hash
+from app.services.email_utils import normalize_email
 from app.services import project_invitations as project_invitation_service
 
 
@@ -42,14 +46,6 @@ class GoogleAuthResult:
     password_removed: bool = False
 
 
-def normalize_email(email: str) -> str:
-    return email.strip().lower()
-
-
-def _email_log_hash(email: str) -> str:
-    return hashlib.sha256(normalize_email(email).encode("utf-8")).hexdigest()[:12]
-
-
 def get_user_by_email(session: Session, email: str) -> User | None:
     return session.scalar(select(User).where(User.email == normalize_email(email)))
 
@@ -58,7 +54,12 @@ def get_user_by_google_sub(session: Session, google_sub: str) -> User | None:
     return session.scalar(select(User).where(User.google_sub == google_sub))
 
 
-def register_user(session: Session, payload: AuthRegisterRequest) -> User:
+def register_user(
+    session: Session,
+    payload: AuthRegisterRequest,
+    *,
+    dispatch_verification: bool = True,
+) -> User:
     email = normalize_email(payload.email)
     existing_user = get_user_by_email(session, email)
     if existing_user is not None:
@@ -74,7 +75,61 @@ def register_user(session: Session, payload: AuthRegisterRequest) -> User:
     session.add(user)
     session.commit()
     session.refresh(user)
+    if dispatch_verification:
+        dispatch_verification_email(user)
     return user
+
+
+def dispatch_verification_email_for_identity(
+    *,
+    user_id: int,
+    email: str,
+    display_name: str,
+) -> email_service.EmailDeliveryResult:
+    verification_token = create_email_verification_token(
+        user_id,
+        email,
+    )
+    return email_service.send_verification_email(
+        to_email=email,
+        display_name=display_name,
+        verification_token=verification_token,
+    )
+
+
+def dispatch_verification_email(user: User) -> email_service.EmailDeliveryResult:
+    if user.email_verified:
+        return email_service.EmailDeliveryResult(delivered=False, provider=settings.email_provider)
+    return dispatch_verification_email_for_identity(
+        user_id=user.id,
+        email=user.email,
+        display_name=user.display_name,
+    )
+
+
+def verify_user_email(session: Session, token: str, *, current_user: User) -> User:
+    try:
+        claims = verify_email_verification_token(token)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    if (
+        claims.user_id != current_user.id
+        or not current_user.is_active
+        or normalize_email(current_user.email) != claims.email
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid verification token",
+        )
+
+    if not current_user.email_verified:
+        current_user.email_verified = True
+        session.add(current_user)
+        session.commit()
+        session.refresh(current_user)
+        logger.info("Auth event: email_verified user_id=%s", current_user.id)
+    return current_user
 
 
 def authenticate_user(session: Session, payload: AuthLoginRequest) -> User:

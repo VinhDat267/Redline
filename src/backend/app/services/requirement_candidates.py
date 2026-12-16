@@ -45,6 +45,7 @@ def generate_requirement_candidates(
     *,
     force_regenerate: bool = False,
     adapter: LLMAdapter | None = None,
+    release_session_before_llm: bool = False,
 ) -> dict[str, object]:
     version_id = int(version.id)
     _ensure_version_is_parsed(version)
@@ -68,10 +69,21 @@ def generate_requirement_candidates(
             detail="Parsed version has no blocks available for requirement extraction",
         )
 
+    extraction_payload = _build_extraction_payload(version, active_parse_run_id, blocks)
+    if release_session_before_llm:
+        session.rollback()
+
     extraction_adapter = adapter or get_llm_adapter()
-    extraction_result = extraction_adapter.generate_requirement_candidates(
-        _build_extraction_payload(version, active_parse_run_id, blocks)
-    )
+    extraction_result = extraction_adapter.generate_requirement_candidates(extraction_payload)
+    if release_session_before_llm:
+        version = session.get(DocumentVersion, version_id)
+        if version is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Document version not found",
+            )
+        existing_candidates = _load_candidates_for_parse_run(session, version_id, active_parse_run_id)
+        blocks = _load_parse_blocks(session, active_parse_run_id)
     if extraction_result.error_message is not None:
         return {
             "summary": _build_summary(existing_candidates),
